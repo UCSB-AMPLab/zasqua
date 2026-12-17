@@ -8,10 +8,16 @@
   Structure:
   - Breadcrumb: Inicio > Entidades > display_name
   - detail-header with display_name + type badge + dates_of_existence
-  - Two-column: Identification / Functions / History / Authority IDs /
-    Control / Reuse on the left; timeline + graph toggle on the right
+  - Two-column: Identification / Functions / History / External
+    identifiers / Control / Reuse on the left; timeline + graph toggle on
+    the right
   - head block: force-graph CDN script
   - scripts block: /js/copy-url.js, /js/entity.js
+
+  The external identifiers come from the page's external_ids param and
+  the site's list of external resources (_partials/external-links.html):
+  a linked identifier reads entity.authorityLinks.viewIn with the
+  resource label in place of {label}.
 
   The Reuse block links the entity's EAC-CPF record at
   {eac_base_url}/{entity_code}.xml, with a copy button, when the site
@@ -41,7 +47,7 @@
   blob-only, no Spanish fallback. Spanish lives only in es.toml;
   en.toml mirrors.
 
-  Version: v1.6.0
+  Version: v1.7.0
 */}}
 {{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -150,17 +156,23 @@
           </div>
         {{ end }}
 
-        {{/* Section: Identificadores externos */}}
-        {{/* dbe_id is not linked: the DBE numbers in the data are not yet
-             checked against the biographies they name. */}}
-        {{ if .Params.viaf_id }}
+        {{/* Section: Identificadores externos — one row per resource in the
+             site's list that applies to entities and that the entity has an
+             identifier for (external-links.html). A resource without a
+             url_template shows its label and the identifier, unlinked. */}}
+        {{ with partial "external-links.html" (dict "ids" .Params.external_ids "kind" "entity") }}
           <section id="autoridades" class="detail-section">
             <h3 class="font-semibold text-stone-400">{{ i18n "entity.sections.authorityLinks" }}</h3>
             <ul class="detail-list text-stone-700">
-              {{ with .Params.viaf_id }}
+              {{ range . }}
+                {{ $parts := split (i18n "entity.authorityLinks.viewIn") "{label}" }}
                 <li>
-                  <a href="https://viaf.org/viaf/{{ . }}"
-                     target="_blank" rel="noopener">{{ i18n "entity.authorityLinks.viaf" }}</a>
+                  {{ if .url }}
+                    <a href="{{ .url }}"
+                       target="_blank" rel="noopener">{{ index $parts 0 }}{{ if .labelLang }}<span lang="{{ .labelLang }}">{{ .label }}</span>{{ else }}{{ .label }}{{ end }}{{ delimit (after 1 $parts) "" }}</a>
+                  {{ else }}
+                    {{ if .labelLang }}<span lang="{{ .labelLang }}">{{ .label }}</span>{{ else }}{{ .label }}{{ end }}: <span class="detail-value-mono">{{ .id }}</span>
+                  {{ end }}
                 </li>
               {{ end }}
             </ul>
@@ -307,4 +319,4 @@
   <script src="/js/copy-url.js"></script>
   <script src="/js/entity.js"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

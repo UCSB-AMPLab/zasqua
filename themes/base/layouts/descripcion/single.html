@@ -9,7 +9,8 @@
   - detail-header with title + level badge + date + reference code
   - Two-column layout:
     - Left: sections driven by the active standard profile (resolve-profile.html)
-      — Description, Bibliographic, Entities, Places, Access conditions,
+      — Description, Bibliographic, Entities, Places, External identifiers
+      (only when the record has one), Access conditions,
       Related materials, Notes, Control, How to cite (the publisher's
       record citation template, filled with this record's fields), Reuse (with copy-to-clipboard
       buttons for METS and IIIF URLs)
@@ -40,7 +41,7 @@
   and the publisher record; each falls back or is omitted when its field is
   empty, so a 1.0 export without them builds as before.
 
-  Version: v1.6.0
+  Version: v1.7.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -164,6 +165,16 @@
                 <a href="/{{ .place_code }}/">{{ .display_name }}</a>
               </div>
             {{ end }}
+          </div>
+        {{ end }}
+
+        {{/* Section: Identificadores externos — cross-standard, not a profile
+             field. Shown only when the description has an identifier for a
+             resource in the site's list that applies to descriptions. */}}
+        {{ with partial "external-links.html" (dict "ids" .Params.external_ids "kind" "description") }}
+          <div class="detail-section">
+            <h3>{{ i18n "description.externalIdsHeader" }}</h3>
+            {{ partial "external-rows.html" . }}
           </div>
         {{ end }}
 
@@ -453,4 +464,4 @@
     <script src="/js/tree.js"></script>
   {{ end }}
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

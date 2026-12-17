@@ -16,7 +16,8 @@
   - Contact strip (website, email, telephone), omitted when all are empty
   - A closed-by-default details bar "Sobre el repositorio" holding the
     institution record: Identification, Description, Access, Services,
-    Reuse, Funders, Control on the left and the address block on the
+    Reuse, Funders, Control, External identifiers (the site's list of
+    external resources, through _partials/external-links.html) on the left and the address block on the
     right. A field renders only when it has content; a section only when
     one of its rows does.
   - "Fondos y colecciones": search link and the Miller columns tree, or a
@@ -34,7 +35,7 @@
 
   <title> falls back to site.Title because no "title" block is defined.
 
-  Version: v1.6.0
+  Version: v1.7.0
 */}}
 {{ define "main" }}
 
@@ -295,6 +296,13 @@
             </div>
           {{ end }}
 
+          {{ with partial "external-links.html" (dict "ids" .Params.external_ids "kind" "repository") }}
+            <div class="detail-section">
+              <h3>{{ i18n "repository.sections.externalIds" }}</h3>
+              {{ partial "external-rows.html" . }}
+            </div>
+          {{ end }}
+
         </div>
 
         {{ if $showContact }}
@@ -337,4 +345,4 @@
 
 <script src="/js/tree.js"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

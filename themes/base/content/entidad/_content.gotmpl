@@ -29,6 +29,11 @@
   is absent the dates key is omitted so Hugo falls back to its
   build/git date rather than stamping the epoch zero-time.
 
+  external_ids is the record's map of external-resource identifiers, which
+  generate-content.js resolves (from the export's external_ids and, during
+  contract 1.x, from the legacy <key>_id fields) for the resources in the
+  site's list. The page template turns it into links.
+
   Hugo docs: https://gohugo.io/content-management/content-adapters/
 
   Version: v1.7.0
@@ -67,9 +72,7 @@
       "functions" .functions
       "dates_of_existence" .dates_of_existence
       "history" .history
-      "viaf_id" .viaf_id
-      "dbe_id" .dbe_id
-      "wikidata_id" .wikidata_id
+      "external_ids" .external_ids
       "date_formatted" .date_formatted
       "_linked_count" ._linked_count
   }}

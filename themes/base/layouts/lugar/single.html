@@ -9,8 +9,9 @@
   - Breadcrumb: Inicio > Lugares > display_name
   - Header with display_name + type badge
   - Two-column:
-    - Left: Identification, External IDs (Wikidata / TGN / WHG / HGIS),
-      Control, Reuse
+    - Left: Identification, External identifiers (the site's list of
+      external resources, through _partials/external-links.html), Control,
+      Reuse
     - Right: Map (when coordinates present) or no-coordinates notice;
       linked-descriptions list with chronological / alphabetical sort
   - head block: MapLibre GL CSS+JS (conditional on coordinates)
@@ -31,7 +32,7 @@
   attributes are single-quoted and their labels can come from the export,
   so each escapes the apostrophe as \u0027 after jsonify.
 
-  Version: v1.6.0
+  Version: v1.7.0
 */}}
 {{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -69,7 +70,9 @@
 {{ end }}
 
 {{ $hasCoords := and .Params.latitude .Params.longitude }}
-{{ $hasAuthority := or .Params.wikidata_id .Params.whg_id .Params.tgn_id .Params.hgis_id }}
+{{/* External identifiers: one row per resource in the site's list that
+     applies to places and that the place has an identifier for. */}}
+{{ $externalLinks := partial "external-links.html" (dict "ids" .Params.external_ids "kind" "place") }}
 {{ $inExplorer := or $hasCoords (gt (default 0 .Params._linked_count) 1) }}
 
 {{/* Breadcrumb */}}
@@ -126,38 +129,10 @@
         </div>
 
         {{/* Section: Identificadores externos */}}
-        {{ if $hasAuthority }}
+        {{ with $externalLinks }}
           <div class="detail-section">
             <h3 class="font-semibold text-stone-400">{{ i18n "place.sections.externalIds" }}</h3>
-            <div class="authority-rows">
-              {{ with .Params.wikidata_id }}
-                <a href="https://www.wikidata.org/wiki/{{ . }}" target="_blank" rel="noopener" class="authority-row">
-                  <span class="material-symbols-outlined authority-row-icon">open_in_new</span>
-                  <span class="authority-row-label">Wikidata</span>
-                  <span class="authority-row-code">{{ . }}</span>
-                </a>
-              {{ end }}
-              {{ with .Params.tgn_id }}
-                <a href="https://vocab.getty.edu/page/tgn/{{ . }}" target="_blank" rel="noopener" class="authority-row">
-                  <span class="material-symbols-outlined authority-row-icon">open_in_new</span>
-                  <span class="authority-row-label">TGN</span>
-                  <span class="authority-row-code">{{ . }}</span>
-                </a>
-              {{ end }}
-              {{ with .Params.whg_id }}
-                <a href="https://whgazetteer.org/places/{{ . }}/detail" target="_blank" rel="noopener" class="authority-row">
-                  <span class="material-symbols-outlined authority-row-icon">open_in_new</span>
-                  <span class="authority-row-label">WHG</span>
-                  <span class="authority-row-code">{{ . }}</span>
-                </a>
-              {{ end }}
-              {{ with .Params.hgis_id }}
-                <div class="authority-row authority-row-static">
-                  <span class="authority-row-label">HGIS</span>
-                  <span class="authority-row-code">{{ . }}</span>
-                </div>
-              {{ end }}
-            </div>
+            {{ partial "external-rows.html" . }}
           </div>
         {{ end }}
 
@@ -303,4 +278,4 @@
   <script src="/js/copy-url.js"></script>
   <script src="/js/place.js"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

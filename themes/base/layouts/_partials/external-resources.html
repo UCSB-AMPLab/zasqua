@@ -1,0 +1,126 @@
+{{/*
+  Zasqua external-resources list
+
+  Returns the external resources (authority files and gazetteers) the site
+  links records to, in display order. The templates never call it
+  directly: external-links.html calls it through partialCached, and the
+  entity, place, description and repository pages call that partial. It
+  reads hugo.Data, one site resource and site.Params, and no page state.
+
+  Output (via `return`): a slice of dicts with
+    key           the resource key, as records name it in external_ids
+    label         the label as given (a bilingual map or a string), or the
+                  key when no list gives one; external-links.html resolves
+                  it for the site language with external-label.html
+    url_template  the page address with {id}, or "" for a resource whose
+                  identifiers are shown without a link
+    applies_to    the record kinds it serves
+
+  The list starts from data/external_resources.yaml (the engine's default)
+  and applies, in turn, the authority_sources array of the export's
+  vocabulary.json (assets/hugo-data/vocabulary.json, copied by
+  generate-content.js) and the [[params.external_resources]] tables of
+  hugo.toml. Each entry is matched by key, field by field: a field an
+  entry gives replaces the earlier value, a field it omits keeps it.
+  applies_to is replaced as a whole, so [] turns a resource off; a key the
+  earlier lists lack is added after them. A label with no member that is
+  a non-empty string, a url_template that is a string without {id}, and an
+  applies_to that is not a list count as omitted; a null or blank url_template is a value and
+  removes the link. Deprecated entries are linked like any other. A list
+  with two keys that differ only in case stops the build with an error
+  naming both.
+  lib/external-resources.js applies the same rule for the Node scripts.
+
+  Version: v1.7.0
+*/}}
+{{ $s := newScratch }}
+{{ $order := slice }}
+
+{{ $defaults := slice }}
+{{ with hugo.Data.external_resources }}{{ with .resources }}{{ $defaults = . }}{{ end }}{{ end }}
+{{ $fromVocabulary := slice }}
+{{ with resources.Get "hugo-data/vocabulary.json" }}
+  {{ with (. | transform.Unmarshal).authority_sources }}{{ $fromVocabulary = . }}{{ end }}
+{{ end }}
+{{ $fromConfig := slice }}
+{{ with site.Params.external_resources }}{{ $fromConfig = . }}{{ end }}
+
+{{ range $list := slice $defaults $fromVocabulary $fromConfig }}
+  {{ if reflect.IsSlice $list }}
+    {{ range $entry := $list }}
+      {{ if reflect.IsMap $entry }}
+        {{ $key := "" }}
+        {{ with $entry.key }}{{ if not (reflect.IsMap .) }}{{ $key = strings.TrimSpace (printf "%v" .) }}{{ end }}{{ end }}
+        {{ if $key }}
+          {{ $slot := printf "r:%s" $key }}
+          {{ if not (in $order $key) }}
+            {{ $order = $order | append $key }}
+            {{ $s.SetInMap $slot "key" $key }}
+            {{ $s.SetInMap $slot "label" $key }}
+            {{ $s.SetInMap $slot "url_template" "" }}
+            {{ $s.SetInMap $slot "applies_to" (slice) }}
+          {{ end }}
+          {{ range $field, $value := $entry }}
+            {{ if eq $field "label" }}
+              {{ if (partial "external-label.html" $value).text }}{{ $s.SetInMap $slot "label" $value }}{{ end }}
+            {{ else if eq $field "url_template" }}
+              {{ if eq (printf "%T" $value) "<nil>" }}
+                {{ $s.SetInMap $slot "url_template" "" }}
+              {{ else if eq (printf "%T" $value) "string" }}
+                {{ $t := strings.TrimSpace $value }}
+                {{ if or (eq $t "") (strings.Contains $t "{id}") }}{{ $s.SetInMap $slot "url_template" $t }}{{ end }}
+              {{ end }}
+            {{ else if eq $field "applies_to" }}
+              {{ if reflect.IsSlice $value }}
+                {{ $kinds := slice }}
+                {{ range $value }}
+                  {{ if eq (printf "%T" .) "string" }}
+                    {{ with strings.TrimSpace . }}{{ $kinds = $kinds | append . }}{{ end }}
+                  {{ end }}
+                {{ end }}
+                {{ $s.SetInMap $slot "applies_to" $kinds }}
+              {{ end }}
+            {{ end }}
+          {{ end }}
+        {{ end }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+
+{{/* Keys are matched as written, and Hugo lowercases the keys of page
+     params, so two keys that differ only in case cannot be told apart on
+     the pages: such a list is refused, as lib/external-resources.js does. */}}
+{{ $lowered := dict }}
+{{ range $key := $order }}
+  {{ $lower := lower $key }}
+  {{ with index $lowered $lower }}
+    {{ errorf "the list of external resources has keys that differ only in case: %q and %q; rename one" . $key }}
+  {{ end }}
+  {{ $lowered = merge $lowered (dict $lower $key) }}
+{{ end }}
+
+{{/* The latest list that names a key sets its place: the hugo.toml keys in
+     their order, then the vocabulary's keys it does not name, then the
+     default's remaining keys. */}}
+{{ $final := slice }}
+{{ range $list := slice $fromConfig $fromVocabulary $defaults }}
+  {{ if reflect.IsSlice $list }}
+    {{ range $entry := $list }}
+      {{ if reflect.IsMap $entry }}
+        {{ with $entry.key }}
+          {{ if not (reflect.IsMap .) }}
+            {{ $key := strings.TrimSpace (printf "%v" .) }}
+            {{ if and $key (in $order $key) (not (in $final $key)) }}{{ $final = $final | append $key }}{{ end }}
+          {{ end }}
+        {{ end }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+
+{{ $merged := slice }}
+{{ range $final }}{{ $merged = $merged | append ($s.Get (printf "r:%s" .)) }}{{ end }}
+{{ return $merged }}
+
+{{/* Version: v1.7.0 */}}

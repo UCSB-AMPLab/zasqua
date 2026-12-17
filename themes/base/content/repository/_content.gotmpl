@@ -34,7 +34,12 @@
   When modified_at is absent the dates key is omitted so Hugo falls back
   to its build/git date rather than stamping the epoch zero-time.
 
-  Version: v1.6.0
+  external_ids is the record's map of external-resource identifiers, which
+  generate-content.js resolves (from the export's external_ids and, during
+  contract 1.x, from the legacy <key>_id fields) for the resources in the
+  site's list. The page template turns it into links.
+
+  Version: v1.7.0
 */}}
 
 {{ $data := slice }}
@@ -79,6 +84,7 @@
       "updated_at" .updated_at
       "modified_at" .modified_at
       "image_reproduction_text" .image_reproduction_text
+      "external_ids" .external_ids
   }}
   {{ $page := dict
       "kind" "page"
