@@ -40,10 +40,19 @@
  * happens after the inputs are read and checked, so a run that fails early leaves
  * the previous output in place.
  *
+ * Each identifier the entity carries for an external resource (an authority
+ * file such as VIAF) becomes an identity relation to that resource. Which
+ * resources there are, and the address each identifier resolves to, comes
+ * from the site's list of external resources: the engine's default, the
+ * export's vocabulary.json and hugo.toml (see lib/external-resources.js).
+ *
  * Reads:
  *   exports/entities.json   — the entity contract (one object per entity)
- *   hugo.toml [params]      — EAC config (see readEacConfig)
+ *   hugo.toml [params]      — EAC config (see readEacConfig) and
+ *                             external_resources
  *   exports/publisher.json  — optional; legal_name names the maintenance agency
+ *   exports/vocabulary.json — optional; authority_sources
+ *   zasqua.manifest.toml    — the site language, for the relation labels
  * Writes:
  *   {EAC_DIR}/{slug}.xml    — one EAC-CPF document per entity
  *     (slug = entity_code with ?, # and / stripped)
@@ -55,7 +64,7 @@
  *   DATA_DIR       — override the default exports directory (absolute path).
  *   EAC_DIR        — override the default public/eac output directory.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 const fs = require('fs');
@@ -63,6 +72,11 @@ const path = require('path');
 const { parse: parseToml } = require('smol-toml');
 const { readPublisher } = require('../lib/publisher');
 const { isUnderDir } = require('../lib/under-dir');
+const {
+  mergeResources, loadDefaultResources, loadExternalResources, externalLinks, matchesIdPattern,
+} = require('../lib/external-resources');
+const { siteLanguage } = require('../lib/site-language');
+const { loadManifest } = require('../lib/manifest');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -332,38 +346,44 @@ function functionsXml(entity) {
 // ---------------------------------------------------------------------------
 // External-authority relations
 //
-// Each populated authority id becomes an identity <cpfRelation> pointing at
-// the same entity in that authority file, VIAF first, then Wikidata. dbe_id
-// (the Diccionario Biográfico Español) is deliberately left out.
+// Each identifier the entity carries for a resource in the site's list of
+// external resources (lib/external-resources.js) that applies to entities
+// becomes an identity <cpfRelation> pointing at the same entity in that
+// authority file, in list order. The link is the resource's uri_template,
+// else its url_template; a resource without a url_template records
+// identifiers without linking them, so it gives no relation. When the
+// resource sets an id_pattern, an identifier that does not match it (a
+// pasted URL, for instance) would build a broken link, so it is reported and
+// left out.
 // ---------------------------------------------------------------------------
 
-// An id is linked only when it has the shape of that authority's
-// identifiers (VIAF: digits; Wikidata: Q and digits). Anything else, a
-// pasted URL for instance, would build a broken link, so it is reported and
-// left out.
-const AUTHORITY_LINKS = [
-  { field: 'viaf_id', label: 'VIAF', pattern: /^\d+$/, href: (id) => `https://viaf.org/viaf/${id}` },
-  { field: 'wikidata_id', label: 'Wikidata', pattern: /^Q\d+$/, href: (id) => `http://www.wikidata.org/entity/${id}` },
-];
+let defaultResources = null;
+
+// The engine's default list, read once, for callers that pass no list.
+function engineDefaultResources() {
+  if (!defaultResources) defaultResources = mergeResources(loadDefaultResources());
+  return defaultResources;
+}
 
 /**
- * Build the <relations> block, one identity cpfRelation per populated
- * authority id in AUTHORITY_LINKS order, or '' when there is none.
+ * Build the <relations> block, one identity cpfRelation per linked
+ * identifier in list order, or '' when there is none.
  *
  * @param {object} entity — one record from the entity contract
+ * @param {object[]} resources — the merged external-resources list
+ * @param {string} lang — the language of the relation labels (es, en)
  * @returns {string}
  */
-function relationsXml(entity) {
+function relationsXml(entity, resources, lang) {
   const lines = [];
-  for (const { field, label, pattern, href } of AUTHORITY_LINKS) {
-    if (isBlank(entity[field])) continue;
-    const id = String(entity[field]).trim();
-    if (!pattern.test(id)) {
-      console.warn(`[generate-eac] ${entity.entity_code}: ignoring ${field} "${id}"`);
+  for (const link of externalLinks(entity, 'entity', resources, lang)) {
+    if (link.uri === null) continue;
+    if (!matchesIdPattern(link.resource, link.id)) {
+      console.warn(`[generate-eac] ${entity.entity_code}: ignoring ${link.key} identifier "${link.id}"`);
       continue;
     }
-    lines.push(`      <cpfRelation cpfRelationType="identity" xlink:type="simple" xlink:href="${escapeAttr(href(id))}">`);
-    lines.push(`        <relationEntry>${escapeText(label)}</relationEntry>`);
+    lines.push(`      <cpfRelation cpfRelationType="identity" xlink:type="simple" xlink:href="${escapeAttr(link.uri)}">`);
+    lines.push(`        <relationEntry>${escapeText(link.label)}</relationEntry>`);
     lines.push('      </cpfRelation>');
   }
   if (lines.length === 0) return '';
@@ -374,8 +394,11 @@ function relationsXml(entity) {
  * Build the complete EAC-CPF 2010 document for one entity.
  *
  * @param {object} entity — one record from the entity contract
- * @param {{agencyName?: string, agencyCode?: string, languageCode?: string}} [opts]
- *   agencyName falls back to 'Zasqua' when unset or empty
+ * @param {{agencyName?: string, agencyCode?: string, languageCode?: string,
+ *   resources?: object[], lang?: string}} [opts]
+ *   agencyName falls back to 'Zasqua' when unset or empty; resources is the
+ *   merged external-resources list (the engine's default when unset) and
+ *   lang the language of its labels (default es)
  * @returns {string} the XML document
  */
 function buildEacCpf(input, opts = {}) {
@@ -456,7 +479,8 @@ function buildEacCpf(input, opts = {}) {
     lines.push('    </description>');
   }
   // relations: emitted only when at least one authority id is populated.
-  const relations = relationsXml(entity);
+  const resources = Array.isArray(opts.resources) ? opts.resources : engineDefaultResources();
+  const relations = relationsXml(entity, resources, opts.lang || 'es');
   if (relations !== '') lines.push(relations);
   lines.push('  </cpfDescription>');
   lines.push('</eac-cpf>');
@@ -680,7 +704,19 @@ async function main() {
   const removed = clearOutputDir(EAC_DIR);
   console.log(`[generate-eac] Removed ${removed} xml file${removed === 1 ? '' : 's'} from ${EAC_DIR} before writing`);
 
-  const opts = { agencyName, agencyCode, languageCode };
+  // The external resources the identity relations link to, labelled in the
+  // site's language.
+  const resources = loadExternalResources({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT });
+  let lang = siteLanguage().base;
+  try {
+    if (fs.existsSync(path.join(INSTANCE_ROOT, 'zasqua.manifest.toml'))) {
+      lang = siteLanguage(loadManifest(INSTANCE_ROOT)).base;
+    }
+  } catch (err) {
+    console.warn(`[generate-eac] WARN: could not read the site language (${err.message}); using "${lang}"`);
+  }
+
+  const opts = { agencyName, agencyCode, languageCode, resources, lang };
   const slugOwners = new Map();
   let written = 0;
   let skipped = 0;
@@ -705,7 +741,7 @@ async function main() {
 }
 
 module.exports = {
-  buildEacCpf, escapeText, escapeAttr, ENTITY_TYPE_MAP, gYear, existDatesXml, AUTHORITY_LINKS,
+  buildEacCpf, escapeText, escapeAttr, ENTITY_TYPE_MAP, gYear, existDatesXml, relationsXml,
   readEacConfig, eacSlug, planEacRecord, isUnderPublic,
 };
 
@@ -716,4 +752,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.6.0
+// Version: v1.7.0

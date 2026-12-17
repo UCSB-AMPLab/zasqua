@@ -28,6 +28,12 @@
  *     large-focal (Bolívar-class) graphs over CDN latency)
  *   exports/{entity-index,place-index,desc-entity-lookup,desc-place-lookup}.json
  *
+ * Each place in place-index.json carries `has_authority`: whether it has an
+ * identifier for any resource in the site's list of external resources that
+ * applies to places (lib/external-resources.js, which also reads
+ * exports/vocabulary.json and hugo.toml). The place explorer counts it for
+ * its authority facet when the map viewport filters the list.
+ *
  * Guarded reads: each optional-module input is gated on the capability
  * manifest loaded from `zasqua.manifest.toml` at the instance root.
  *
@@ -57,12 +63,13 @@
  * if the manifest was toggled between runs. Now both sides agree: the lookup
  * file is absent if and only if its module is disabled.
  *
- * @version v2.2.0
+ * @version v1.7.0
  */
 
 const fs = require('fs');
 const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
+const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -340,6 +347,7 @@ async function runGuardedMain(instanceRoot) {
     places = JSON.parse(placesRaw);
     console.log(`[precompute-links] places.json: ${places.length} records`);
 
+    const externalResources = loadExternalResources({ dataDir, instanceRoot: root });
     const placeIndexAll = places.map(p => ({
       id: p.id,
       display_name: p.display_name,
@@ -347,10 +355,9 @@ async function runGuardedMain(instanceRoot) {
       latitude: p.latitude,
       longitude: p.longitude,
       place_code: p.place_code,
-      has_wikidata: !!p.wikidata_id,
-      has_tgn: !!p.tgn_id,
-      has_whg: !!p.whg_id,
-      has_hgis: !!p.hgis_id,
+      // Whether the place has an identifier for any external resource that
+      // applies to places; the explorer counts it for the authority facet.
+      has_authority: hasExternalId(p, 'place', externalResources),
       linked_description_count: (byPlace.get(p.place_code) || []).length,
     }));
 
@@ -480,7 +487,7 @@ async function runGuardedMain(instanceRoot) {
 
 module.exports = { runGuardedMain };
 
-// Version: v2.2.0
+// Version: v1.7.0
 
 if (require.main === module) {
   runGuardedMain().catch(err => {

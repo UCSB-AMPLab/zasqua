@@ -32,6 +32,8 @@
  *   6. The contract schemas accept external_ids on the four record files
  *      with string, integer (0 to 9007199254740991) and null values, and
  *      reject anything else.
+ *   7. The Pagefind places facet has_authority and the explorer's
+ *      place-index.json has_authority follow the list.
  *
  * @version v1.7.0
  */
@@ -412,6 +414,53 @@ describe('contract schemas: external_ids', () => {
 
   it('accepts uri_template and id_pattern on a vocabulary authority source', () => {
     expect(check('vocabulary', { authority_sources: [{ key: 'tgn', label: { es: 'TGN' }, uri_template: 'http://x/{id}', id_pattern: '[0-9]+' }] })).toBe(true);
+  });
+});
+
+describe('has_authority in the places index', () => {
+  it('Pagefind: true for an identifier of a resource that applies to places, from either field', () => {
+    const { FIELD_MAP } = require('../scripts/generate-pagefind-indices.js');
+    const facet = (r) => FIELD_MAP.places.filters(r).has_authority[0];
+    expect(facet({ tgn_id: '1000' })).toBe('true');
+    expect(facet({ external_ids: { geonames: '3686110' } })).toBe('true');
+    expect(facet({ viaf_id: '1', hgis_id: 'h:1', external_ids: { dbe: '2' } })).toBe('false');
+    expect(facet({ wikidata_id: '', whg_id: null })).toBe('false');
+  });
+
+  it('place-index.json: has_authority from the list, the vocabulary applied', async () => {
+    const { runGuardedMain } = require('../scripts/precompute-links.js');
+    const smoke = path.join(__dirname, 'fixtures', 'engine-smoke');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-extres-index-'));
+    fs.cpSync(smoke, dir, { recursive: true });
+    const manifestPath = path.join(dir, 'zasqua.manifest.toml');
+    fs.writeFileSync(manifestPath, fs.readFileSync(manifestPath, 'utf8').replace(/^places = false$/m, 'places = true'));
+    const placesPath = path.join(dir, 'exports', 'places.json');
+    const places = JSON.parse(fs.readFileSync(placesPath, 'utf8'));
+    // nl-smoke-p1 keeps only an HGIS identifier, which the vocabulary adds
+    // to the list; nl-smoke-r1 gets coordinates, so the index keeps it, and
+    // only an identifier the list does not name.
+    places[0].whg_id = '';
+    places[0].hgis_id = 'h:1';
+    places[1].latitude = 5;
+    places[1].longitude = -73;
+    places[1].external_ids = { dbe: '2' };
+    fs.writeFileSync(placesPath, JSON.stringify(places));
+    fs.writeFileSync(path.join(dir, 'exports', 'vocabulary.json'), JSON.stringify({
+      authority_sources: [{ key: 'hgis', label: { es: 'HGIS' }, url_template: null, applies_to: ['place'] }],
+    }));
+    const saved = process.env.DATA_DIR;
+    delete process.env.DATA_DIR;
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runGuardedMain(dir);
+    } finally {
+      if (saved !== undefined) process.env.DATA_DIR = saved;
+    }
+    const index = JSON.parse(fs.readFileSync(path.join(dir, 'exports', 'place-index.json'), 'utf8'));
+    const flag = Object.fromEntries(index.map((p) => [p.place_code, p.has_authority]));
+    expect(flag).toEqual({ 'nl-smoke-p1': true, 'nl-smoke-r1': false });
+    for (const p of index) expect(p).not.toHaveProperty('has_tgn');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 

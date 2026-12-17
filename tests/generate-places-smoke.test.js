@@ -6,7 +6,9 @@
  * writing to a temp PLACES_DIR), to cover what the pure-function unit tests
  * cannot: the file I/O path, one file per place named by place_code plus the
  * corpus index.json (only the features that carry a when), the attested years taken from the linked descriptions,
- * determinism across runs, the type terms read from vocabulary.json, and a record that fails to build, or whose
+ * determinism across runs, the type terms read from vocabulary.json, the
+ * closeMatch links following the site's external-resources list from
+ * vocabulary.json and hugo.toml, and a record that fails to build, or whose
  * filename is already taken, being skipped with a warning rather than
  * stopping the run or overwriting the earlier file.
  *
@@ -16,7 +18,7 @@
  * links to), two place links to the existing smoke descriptions, the site
  * title "Smoke Test Archive" and no places_* params.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -267,6 +269,37 @@ describe('zasqua places — command smoke test', () => {
   });
 });
 
+describe('zasqua places — external resources from the deployment', () => {
+  it('links the places through vocabulary.json and hugo.toml over the default list', () => {
+    const instance = copyFixture();
+    const outDir = fs.mkdtempSync(join(os.tmpdir(), 'zasqua-places-extres-'));
+    try {
+      const placesPath = join(instance, 'exports', 'places.json');
+      const places = JSON.parse(fs.readFileSync(placesPath, 'utf8'));
+      Object.assign(places[0], { tgn_id: '1000286', hgis_id: 'lugares13k_rel:1' });
+      fs.writeFileSync(placesPath, JSON.stringify(places), 'utf8');
+      fs.writeFileSync(join(instance, 'exports', 'vocabulary.json'), JSON.stringify({
+        authority_sources: [
+          { key: 'hgis', label: { en: 'HGIS', es: 'HGIS' }, url_template: 'https://example.org/hgis/{id}', applies_to: ['place'] },
+          { key: 'whg', label: { en: 'WHG', es: 'WHG' }, applies_to: [] },
+        ],
+      }), 'utf8');
+      fs.appendFileSync(join(instance, 'hugo.toml'),
+        '\n[params]\n[[params.external_resources]]\nkey = "tgn"\nuri_template = "https://vocab.getty.edu/tgn/{id}"\n', 'utf8');
+      const result = runPlaces(outDir, instance);
+      expect(result.status).toBe(0);
+      const p1 = JSON.parse(fs.readFileSync(join(outDir, 'nl-smoke-p1.json'), 'utf8')).features[0];
+      expect(p1.links).toEqual([
+        { type: 'closeMatch', identifier: 'https://vocab.getty.edu/tgn/1000286' },
+        { type: 'closeMatch', identifier: 'https://example.org/hgis/lugares13k_rel:1' },
+      ]);
+    } finally {
+      fs.rmSync(instance, { recursive: true, force: true });
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('zasqua places — stale output on rerun', () => {
   // A copy of the fixture whose exports can be changed between runs.
   function setup() {
@@ -346,4 +379,4 @@ describe('zasqua places — stale output on rerun', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

@@ -19,7 +19,10 @@
  * Deployment-agnostic by construction: the @id is the place page on the
  * caller's site (/{place_code}/, the flat URL the place pages use), and the
  * name citation is the caller's site title. No institution name, URL or code
- * is baked into the engine.
+ * is baked into the engine. Nor is any gazetteer: each identifier a place
+ * carries for an external resource becomes a closeMatch link, and which
+ * resources there are comes from the site's list (the engine's default,
+ * the export's vocabulary.json and hugo.toml; see lib/external-resources.js).
  *
  * A place's `when` is the span of years in which the archive attests it: the
  * earliest and latest year of the dated descriptions linked to it in
@@ -50,9 +53,11 @@
  * Reads:
  *   exports/places.json         — the place contract (one object per place)
  *   exports/vocabulary.json     — place-type terms (optional; see placeTypeTerms)
+ *                                 and authority_sources
  *   exports/place_links.json    — place mentions in descriptions (optional)
  *   exports/descriptions.json   — the descriptions, for their dates (optional)
  *   hugo.toml                   — site and places config (see readPlacesConfig)
+ *                                 and [params] external_resources
  *   zasqua.manifest.toml        — the site language, for vocabulary labels
  * Writes:
  *   {PLACES_DIR}/{slug}.json    — one LPF FeatureCollection per place
@@ -78,6 +83,9 @@ const { descriptionYearRange } = require('../lib/year-range');
 const { pickLang } = require('../lib/publisher');
 const { siteLanguage } = require('../lib/site-language');
 const { loadManifest } = require('../lib/manifest');
+const {
+  mergeResources, loadDefaultResources, loadExternalResources, externalLinks, matchesIdPattern,
+} = require('../lib/external-resources');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -124,11 +132,6 @@ const isBlank = (v) => {
 // the place_type to a Getty AAT concept. A place_type found in neither
 // (blank, "other", or any unmapped value) leaves types out rather than
 // guessing.
-//
-// PLACE_LINKS lists, in output order, the authority ids that become
-// closeMatch links, each with the pattern its id must match and the URL it
-// resolves to. hgis_id is deliberately absent: it is not a resolvable
-// identifier.
 // ---------------------------------------------------------------------------
 
 const PLACE_TYPE_AAT = {
@@ -183,11 +186,14 @@ function placeTypeTerms(vocabulary, lang) {
   return terms;
 }
 
-const PLACE_LINKS = [
-  { field: 'whg_id', pattern: /^\d+$/, href: id => `https://whgazetteer.org/places/${id}/detail` },
-  { field: 'tgn_id', pattern: /^\d+$/, href: id => `http://vocab.getty.edu/tgn/${id}` },
-  { field: 'wikidata_id', pattern: /^Q\d+$/, href: id => `http://www.wikidata.org/entity/${id}` },
-];
+let defaultResources = null;
+
+// The engine's default external-resources list, read once, for callers
+// that pass no list.
+function engineDefaultResources() {
+  if (!defaultResources) defaultResources = mergeResources(loadDefaultResources());
+  return defaultResources;
+}
 
 // ---------------------------------------------------------------------------
 // Geometry
@@ -249,21 +255,23 @@ function buildFurtherNames(input, title, lang, code) {
   return names;
 }
 
-// One closeMatch link per populated id that matches its pattern, in
-// PLACE_LINKS order. A blank id is skipped silently; a populated id that does
-// not match is dropped with a warning, so a malformed export is reported
-// without failing the record.
-function buildLinks(input, code) {
+// One closeMatch link per identifier the place carries for a resource in
+// the site's list of external resources (lib/external-resources.js) that
+// applies to places, in list order. The link is the resource's
+// uri_template, else its url_template; a resource without a url_template
+// records identifiers without linking them, so it gives no link. When the
+// resource sets an id_pattern, an identifier that does not match it is
+// dropped with a warning, so a malformed export is reported without failing
+// the record.
+function buildLinks(input, code, resources) {
   const links = [];
-  for (const { field, pattern, href } of PLACE_LINKS) {
-    const v = input[field];
-    if (isBlank(v)) continue;
-    const id = String(v).trim();
-    if (!pattern.test(id)) {
-      console.warn(`[generate-places] ${code}: ignoring ${field} "${id}"`);
+  for (const link of externalLinks(input, 'place', resources)) {
+    if (link.uri === null) continue;
+    if (!matchesIdPattern(link.resource, link.id)) {
+      console.warn(`[generate-places] ${code}: ignoring ${link.key} identifier "${link.id}"`);
       continue;
     }
-    links.push({ type: 'closeMatch', identifier: href(id) });
+    links.push({ type: 'closeMatch', identifier: link.uri });
   }
   return links;
 }
@@ -282,12 +290,14 @@ function buildLinks(input, code) {
  * @param {object} input - one record from the place contract
  * @param {{siteBaseUrl?: string, siteTitle?: string, language?: string|null,
  *   attested?: {start: string, end: string, count: number},
- *   placeTypes?: Map<string, {identifier: string, label: string}>}} [opts]
+ *   placeTypes?: Map<string, {identifier: string, label: string}>,
+ *   resources?: object[]}} [opts]
  *   siteBaseUrl falls back to '/' and siteTitle to 'Zasqua' when unset or
  *   empty; lang is emitted on the name only when language is set; attested
  *   (one entry of attestedYears) becomes when, with end omitted when it
  *   equals start; placeTypes (from placeTypeTerms) gives the type term for
- *   a place_type before PLACE_TYPE_AAT is consulted
+ *   a place_type before PLACE_TYPE_AAT is consulted; resources is the merged
+ *   external-resources list for the links (the engine's default when unset)
  * @returns {object} the Feature
  */
 function buildPlaceFeature(input, opts = {}) {
@@ -332,7 +342,8 @@ function buildPlaceFeature(input, opts = {}) {
   let types = null;
   if (vocabTerm) types = [{ ...vocabTerm }];
   else if (Object.prototype.hasOwnProperty.call(PLACE_TYPE_AAT, type)) types = [{ ...PLACE_TYPE_AAT[type] }];
-  const links = buildLinks(input, code);
+  const resources = Array.isArray(opts.resources) ? opts.resources : engineDefaultResources();
+  const links = buildLinks(input, code, resources);
 
   const feature = {
     '@id': id,
@@ -674,6 +685,7 @@ async function main() {
 
   const { siteBaseUrl, siteTitle, language, placesBaseUrl } = readPlacesConfig(INSTANCE_ROOT);
   const placeTypes = readPlaceTypeTerms(DATA_DIR, INSTANCE_ROOT);
+  const resources = loadExternalResources({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT });
 
   // If places_base_url names another host (an absolute URL) but the records
   // are written under the rendered site tree (public/), they would be served
@@ -724,7 +736,7 @@ async function main() {
     const code = isBlank(record.place_code) ? '(no place_code)' : String(record.place_code).trim();
     let feature;
     try {
-      feature = buildPlaceFeature(record, { siteBaseUrl, siteTitle, language, placeTypes, attested: years.get(code) });
+      feature = buildPlaceFeature(record, { siteBaseUrl, siteTitle, language, placeTypes, resources, attested: years.get(code) });
     } catch (err) {
       // buildPlaceFeature messages start "[generate-places] <trimmed
       // place_code>: " (or "(no place_code): "); drop that literal prefix so
@@ -762,7 +774,7 @@ async function main() {
 }
 
 module.exports = {
-  buildPlaceFeature, FCLASSES, LPF_CONTEXT, PLACE_TYPE_AAT, PLACE_LINKS, placeTypeTerms, readPlaceTypeTerms,
+  buildPlaceFeature, FCLASSES, LPF_CONTEXT, PLACE_TYPE_AAT, placeTypeTerms, readPlaceTypeTerms,
   attestedYears, buildFeatureCollection, serialize, readPlacesConfig, placesSlug, planPlaceRecord,
   isUnderPublic, readDescriptionDates,
 };

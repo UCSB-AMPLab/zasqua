@@ -11,7 +11,7 @@
  * inherited function. The helpers are loaded through `createRequire`, as
  * in the other explorer tests, and checked with those values.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect } from 'vitest';
@@ -77,7 +77,7 @@ describe.each([
 describe('viewportFacetsFromPlaces (place-explorer.js)', () => {
   it('counts a place type that is an inherited name', () => {
     const facets = placeExplorer.viewportFacetsFromPlaces([
-      { place_type: '__proto__', latitude: 1, longitude: 2, has_tgn: true },
+      { place_type: '__proto__', latitude: 1, longitude: 2, has_authority: true },
       { place_type: '__proto__', latitude: null, longitude: null },
       { place_type: 'constructor', latitude: 1, longitude: 2 },
       {},
@@ -91,4 +91,4 @@ describe('viewportFacetsFromPlaces (place-explorer.js)', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0
