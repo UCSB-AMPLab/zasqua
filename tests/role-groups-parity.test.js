@@ -31,14 +31,14 @@
  * not the others, or a group order that diverges, fails this test rather
  * than misclassifying a role on one surface but not the other.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_ROOT = path.join(__dirname, '..');
@@ -128,4 +128,4 @@ describe('roleGroups cross-file parity (entity.js vs entity-explorer.js)', () =>
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

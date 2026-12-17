@@ -46,7 +46,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 // ---------------------------------------------------------------------------
 // Paths (resolved from this test file's location)
@@ -451,4 +451,4 @@ describe('vocab files — required sections present', () => {
   });
 });
 
-// Version: v1.1.0
+// Version: v1.7.0

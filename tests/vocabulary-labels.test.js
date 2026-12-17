@@ -27,14 +27,14 @@
  * a group of its own while its label still sets the list's heading. A
  * third checks that role codes and group ids are compared in lowercase.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -291,4 +291,4 @@ describe('role-group order and the otros list', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0
