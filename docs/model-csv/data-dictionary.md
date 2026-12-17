@@ -14,7 +14,7 @@
   translations. The matching CSV template is at
   `templates/model-csv/descriptions.csv` (version v0.1.0).
 
-  Version: v1.6.0
+  Version: v1.7.0
 -->
 
 # Model-CSV Data Dictionary
@@ -137,8 +137,7 @@ optional — omit this sheet if your dataset has no entity authority records.
 | `date_latest` | No | string | Latest known date. |
 | `primary_function` | No | string | Main function or occupation. |
 | `history` | No | string | Biographical or administrative history. HTML is stripped at import. |
-| `viaf_id` | No | string | VIAF identifier. |
-| `dbe_id` | No | string | DBE (Diccionario Biográfico Español) identifier. |
+| `<key>_id` | No | string | The entity's identifier in the external resource `<key>`, e.g. `viaf_id`. See [Identifier columns](#identifier-columns). |
 | `name_variants` | No | pipe-separated string | Variant names separated by `\|`. Example: `Juan de Dios López\|Juan López Herrera`. |
 
 ---
@@ -155,10 +154,7 @@ One row per geographic place authority record.
 | `country_code` | No | string | ISO 3166-1 alpha-2 country code. Example: `CO`. |
 | `latitude` | No | number | Decimal latitude. Leave empty for coordinate-free records (these are still valid). |
 | `longitude` | No | number | Decimal longitude. |
-| `wikidata_id` | No | string | Wikidata QID. Example: `Q2841`. |
-| `tgn_id` | No | string | Getty TGN identifier. |
-| `whg_id` | No | string | World Historical Gazetteer identifier. |
-| `hgis_id` | No | string | HGIS de las Indias identifier. |
+| `<key>_id` | No | string | The place's identifier in the external resource `<key>`, e.g. `wikidata_id` (`Q2841`), `tgn_id`, `whg_id`. See [Identifier columns](#identifier-columns). |
 | `name_variants` | No | pipe-separated string | Variant place names separated by `\|`. |
 
 The `id` field is auto-generated.
@@ -190,6 +186,28 @@ One row per relationship between a description and a place.
 | `place_code` | Yes | string | Code of the related place (must exist in `places.csv`). |
 | `reference_code` | Yes | string | Code of the related description. |
 | `role` | No | string | Relationship type, if known. Examples: `created_at`, `mentions`. |
+
+---
+
+## Identifier columns
+
+A record's identifiers in external resources (authority files and
+gazetteers) go in columns named `<key>_id`, where `<key>` is the resource's
+key in the site's list of external resources: `viaf_id`, `wikidata_id`,
+`lcnaf_id`, `ulan_id`, `tgn_id`, `geonames_id` and `whg_id` for the
+resources the engine lists by default, or the key of any resource the
+site adds, written as the list writes it, capitals, hyphens and all
+(`ISNI_id`, `local-catalog_id`). The columns are accepted in
+`descriptions.csv`, `repositories.csv`, `entities.csv` and `places.csv` and
+draw no unrecognised-column warning. `parent_id` and the sheet's own
+contract fields are never identifier columns.
+
+The importer writes each non-blank one into the record's `external_ids`
+map (`viaf_id` → `external_ids.viaf`) and keeps the column on the record as
+well. `dbe_id`, which the data contract types as an integer, is written as
+one; a blank `dbe_id` cell is left out. Which identifiers a page shows, and where they link, is set by the
+site's list; see the External identifiers section of
+`docs/data-contract.md`.
 
 ---
 

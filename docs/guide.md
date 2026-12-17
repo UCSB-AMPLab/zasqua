@@ -12,7 +12,7 @@
   The guide is linear. Follow the numbered legs in order; each step
   produces verified output that the next step consumes.
 
-  Version: v1.6.0
+  Version: v1.7.0
 -->
 
 # Run Your Own Instance
@@ -325,8 +325,10 @@ is not a three-letter lowercase code, is ignored with a warning, and the
 records are written without it.
 
 Only populated elements are emitted: names and name variants, dates of
-existence, functions, history, and VIAF and Wikidata links each appear when
-the entity carries them. The output carries no timestamps, so an unchanged
+existence, functions, history, and an identity relation for each
+identifier the entity carries in an external resource, such as VIAF, each
+appear when the entity carries them (see
+[External identifiers](#external-identifiers)). The output carries no timestamps, so an unchanged
 export produces byte-identical files. A record that breaks the entity contract
 (no `entity_code`, an unknown `entity_type`), or whose filename an earlier
 record has already taken, is skipped with a warning naming it, and the run
@@ -376,8 +378,9 @@ years taken from its `date_start` and `date_expression` as the date facets
 take them. A place that no dated description mentions, or every place when
 `place_links.json` or `descriptions.json` is absent, carries no `when`; it is
 written as its own file and left out of `index.json`, and the command reports
-how many records lack one. Of the authority identifiers, only WHG, TGN and
-Wikidata ids are emitted, as `closeMatch` links. The output carries no
+how many records lack one. Each identifier the place carries in an
+external resource, such as TGN or WHG, is emitted as a `closeMatch` link
+(see [External identifiers](#external-identifiers)). The output carries no
 timestamps, so an unchanged export produces byte-identical files. A record
 that breaks the place contract (no `place_code`, no `display_name`, an unknown
 `fclass`, or coordinates that are not a valid pair), or whose filename an
@@ -545,6 +548,35 @@ value that is not a valid box is ignored.
 ```toml
 place_explorer_bounds = [[-83.0, -5.0], [-60.0, 15.0]]
 ```
+
+### External identifiers
+
+Entity, place, description and repository pages show a record's
+identifiers in external resources (authority files and gazetteers) and
+link them, and `zasqua eac` and `zasqua places` write them as linked-data
+links. The engine ships a default list (VIAF, Wikidata, LCNAF, ULAN, TGN,
+GeoNames and WHG) in `themes/base/data/external_resources.yaml`. A
+cataloguing system can change it through the `authority_sources` of
+`vocabulary.json`; a site can change it in `[params]`, after the
+vocabulary, one table per resource. A field given replaces the default's,
+a field left out keeps it, `applies_to = []` turns a resource off, and
+`url_template = ""` shows the identifier without a link:
+
+```toml
+[[params.external_resources]]
+key = "tgn"
+label = { en = "Getty TGN", es = "TGN de Getty" }
+
+[[params.external_resources]]
+key = "isni"
+label = { en = "ISNI", es = "ISNI" }
+url_template = "https://isni.org/isni/{id}"
+applies_to = ["entity"]
+```
+
+Records name their identifiers in `external_ids`, keyed by the same keys.
+The full rules are in the External identifiers section of
+`docs/data-contract.md`.
 
 ### Colour and font palette (tokens.css)
 
