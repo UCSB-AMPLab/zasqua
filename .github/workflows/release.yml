@@ -24,7 +24,7 @@
 #   so a compromised upstream tag cannot silently inject code into the run that
 #   holds this workflow's npm publish credential.
 #
-# Version: v1.4.0
+# Version: v1.7.0
 
 name: Publish to npm
 
@@ -89,4 +89,4 @@ jobs:
       - name: Publish to npm
         run: npm publish --provenance --access public
 
-# Version: v1.4.0
+# Version: v1.7.0

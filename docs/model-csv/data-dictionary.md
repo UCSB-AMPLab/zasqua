@@ -235,4 +235,4 @@ tags from text fields at import time.
 | `@file: path must not escape the CSV directory` | `ocr_text` cell contains `@file:../../etc/...` | Use a relative path inside the CSV directory |
 | `@file: path must be relative (absolute path rejected)` | `ocr_text` cell contains `@file:/absolute/path` | Use a relative path |
 
-<!-- Version: v1.6.0 -->
+<!-- Version: v1.7.0 -->

@@ -18,7 +18,7 @@
 # commit SHA, with the version in a trailing comment, rather than a moving tag —
 # matching release.yml, so a hijacked upstream tag cannot alter CI.
 #
-# Version: v1.4.0
+# Version: v1.7.0
 
 name: Engine tests
 
@@ -75,4 +75,4 @@ jobs:
       - name: Run vitest suite
         run: npm test
 
-# Version: v1.4.0
+# Version: v1.7.0
