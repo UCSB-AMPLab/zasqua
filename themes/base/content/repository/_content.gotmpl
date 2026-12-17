@@ -84,7 +84,6 @@
       "kind" "page"
       "path" .code
       "params" $params
-      "content" (dict "mediaType" "text/html" "value" "")
   }}
   {{/* Set lastmod only when modified_at is present — avoids epoch zero-time */}}
   {{ with .modified_at }}{{ $page = merge $page (dict "dates" (dict "lastmod" (time.AsTime .))) }}{{ end }}
@@ -92,4 +91,4 @@
   {{ $page = merge $page (dict "url" (printf "/%s/" .code)) }}
   {{ $.AddPage $page }}
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

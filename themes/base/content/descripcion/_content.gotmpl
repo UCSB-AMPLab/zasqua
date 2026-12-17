@@ -38,7 +38,7 @@
 
   Hugo docs: https://gohugo.io/content-management/content-adapters/
 
-  Version: v1.1.0
+  Version: v1.7.0
 */}}
 
 {{ $shards := resources.Match "hugo-data/descriptions/*.json" }}
@@ -113,7 +113,6 @@
         "path" .reference_code
         "title" .title
         "params" $params
-        "content" (dict "mediaType" "text/html" "value" "")
     }}
     {{/* Set lastmod only when modified_at is present — avoids epoch zero-time */}}
     {{ with .modified_at }}{{ $page = merge $page (dict "dates" (dict "lastmod" (time.AsTime .))) }}{{ end }}
