@@ -51,7 +51,7 @@
 #   DEV_LIMIT       — integer cap on records processed by generate-content.js
 #                     (fast local iteration; leave unset for full-corpus)
 #
-# Version: v1.3.0
+# Version: v1.7.0
 set -euo pipefail
 
 # Resolve ENGINE_ROOT: default to the directory that contains this script,
@@ -175,6 +175,22 @@ if [ -f exports/graph.json ]; then cp exports/graph.json static/data/graph.json;
 # Requires Hugo Extended (css.TailwindCSS + SCSS support). The build
 # writes hugo_stats.json; css.TailwindCSS compiles main.css from the
 # class set; Pagefind indices are built in stage 7.
+# Hugo 0.165 and later run no external tool unless security.exec.allow
+# names it, and the default list no longer names tailwindcss. Security
+# settings are read only from the site's own configuration, never from a
+# theme, so the engine grants the tools it needs through Hugo's environment
+# override. It does so only when neither the environment nor the site's own
+# Hugo configuration sets the list: a HUGO_SECURITY_EXEC_ALLOW already in the
+# environment is kept, even when empty (Hugo then runs nothing), and a site
+# whose hugo.toml (or other Hugo configuration file, or the environment
+# directory config/production/, or config/<HUGO_ENVIRONMENT>/) sets
+# security.exec.allow keeps its own list, with a warning when that list leaves out tailwindcss.
+# lib/hugo-exec-allow.js makes the decision; lib/pipeline.js applies the
+# same rule for `zasqua dev`.
+EXEC_ALLOW=$(node "$ENGINE_ROOT/lib/hugo-exec-allow.js" "${INSTANCE_ROOT:-$(pwd)}" production)
+if [ -n "$EXEC_ALLOW" ]; then
+  export HUGO_SECURITY_EXEC_ALLOW="$EXEC_ALLOW"
+fi
 echo "=== Stage 6: hugo --minify ==="
 hugo --minify
 
@@ -198,4 +214,4 @@ echo "=== Build complete ==="
 echo "Pages:     $(find public -name 'index.html' | wc -l)"
 echo "Site size: $(du -sh public | cut -f1)"
 
-# Version: v1.3.0
+# Version: v1.7.0
