@@ -40,6 +40,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Fetch Hugo (authenticated)
+        # The hugo-extended package downloads Hugo from GitHub releases in its
+        # postinstall, anonymously and without retrying, and GitHub throttles
+        # anonymous release downloads under load (504). This step downloads
+        # the version pinned in package-lock.json with the job token, checks
+        # it against Hugo's published SHA-256, and sets HUGO_SKIP_DOWNLOAD and
+        # HUGO_BIN_PATH for the later steps, so npm ci skips the download and
+        # the tests' `hugo` runs this binary.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package-lock.json').packages['node_modules/hugo-extended'].version")
+          T="hugo_extended_${V}_linux-amd64.tar.gz"
+          D="$RUNNER_TEMP/hugo-bin"
+          mkdir -p "$D"
+          cd "$D"
+          for attempt in 1 2 3 4 5; do
+            gh release download "v${V}" -R gohugoio/hugo -p "$T" -p "hugo_${V}_checksums.txt" --clobber && break
+            if [ "$attempt" = 5 ]; then exit 1; fi
+            echo "::warning::Hugo download failed (attempt $attempt of 5); retrying in 30 s"
+            sleep 30
+          done
+          grep " ${T}\$" "hugo_${V}_checksums.txt" | sha256sum -c -
+          tar -xzf "$T" hugo
+          ./hugo version
+          echo "HUGO_SKIP_DOWNLOAD=1" >> "$GITHUB_ENV"
+          echo "HUGO_BIN_PATH=$D/hugo" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: npm ci
 
