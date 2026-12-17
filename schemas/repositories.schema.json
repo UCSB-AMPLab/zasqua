@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.1/repositories.schema.json",
-  "x-contract-version": "1.1",
-  "title": "Zasqua repositories.json — Data Contract v1.1",
+  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.2/repositories.schema.json",
+  "x-contract-version": "1.2",
+  "title": "Zasqua repositories.json — Data Contract v1.2",
   "description": "JSON Schema draft-07 for the repositories export file. Only id, code and name are required; every other field is optional, and text fields may be null. Field meanings are in docs/data-contract.md.",
   "definitions": {
     "bilingual": {
@@ -314,6 +314,19 @@
           "string",
           "null"
         ]
+      },
+      "external_ids": {
+        "type": "object",
+        "description": "Identifiers of the record in external resources (authority files, gazetteers), keyed by resource key: a string, an integer from 0 to 9007199254740991 (a larger identifier must be written as a string), or null, which counts as absent. The site's list of external resources decides which keys are shown and where they link; keys it does not name are ignored.",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
       }
     }
   }
