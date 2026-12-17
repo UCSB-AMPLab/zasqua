@@ -1,0 +1,49 @@
+{{/*
+  Zasqua external-resource label
+
+  Chooses the text of an external resource's label for the site language.
+  external-resources.html calls it to decide whether a label counts when
+  lists are merged, and external-links.html to label each row.
+  lib/external-resources.js (labelText) chooses the same way.
+
+  Input: nil, a string, or a map of language code to value.
+
+  Output (via `return`): a dict with
+    text — a plain string, trimmed; for a map, the first member that is a
+           non-empty string, tried in this order: the site language, en,
+           es, then the other members alphabetically; "" when there is none
+    lang — the language code of the member chosen when it is not the site
+           language; "" otherwise
+
+  Only strings count: a member that is a number or anything else is
+  skipped. Hugo keeps no member order for a map, so the other members are
+  tried alphabetically, as the scripts do.
+
+  Version: v1.7.0
+*/}}
+{{ $text := "" }}
+{{ $lang := "" }}
+{{ $in := . }}
+{{ $siteLang := site.Language.Lang }}
+{{ if eq (printf "%T" $in) "string" }}
+  {{ $text = strings.TrimSpace $in }}
+{{ else if reflect.IsMap $in }}
+  {{ $order := slice $siteLang "en" "es" }}
+  {{ range $k, $_ := $in }}
+    {{ if not (in $order $k) }}{{ $order = $order | append $k }}{{ end }}
+  {{ end }}
+  {{ range $key := $order }}
+    {{ if not $text }}
+      {{ $v := index $in $key }}
+      {{ if eq (printf "%T" $v) "string" }}
+        {{ with strings.TrimSpace $v }}
+          {{ $text = . }}
+          {{ if ne $key $siteLang }}{{ $lang = $key }}{{ end }}
+        {{ end }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ return (dict "text" $text "lang" $lang) }}
+
+{{/* Version: v1.7.0 */}}

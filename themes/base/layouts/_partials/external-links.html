@@ -1,0 +1,57 @@
+{{/*
+  Zasqua external links of a record
+
+  Returns the rows of a record's external-identifiers section: one per
+  resource in the site's list (external-resources.html) that applies to
+  the record kind and for which the record has an identifier, in list
+  order. The entity, place, description and repository pages call it and
+  show the section only when the result is not empty.
+
+  Input: a dict with
+    ids   the page's external_ids param: resource key → identifier.
+          generate-content.js writes it into the hugo-data records from
+          the export's external_ids and, during contract 1.x, from the
+          six contract 1.1 <key>_id fields, as trimmed strings.
+    kind  entity, place, description or repository
+
+  Output (via `return`): a slice of dicts with
+    key        the resource key
+    label      the resource label (external-label.html: the site language's
+               member, else en, else es, else the first other non-empty
+               string member alphabetically), else the key
+    labelLang  the language of the label when it is not the site's, or ""
+    id         the identifier
+    url        the address, with {id} replaced by the identifier
+               percent-encoded (slashes and colons kept), or ""
+               when the resource records identifiers without linking them
+
+  Version: v1.7.0
+*/}}
+{{ $ids := .ids }}
+{{ $kind := .kind }}
+{{ $rows := slice }}
+{{ if reflect.IsMap $ids }}
+  {{ range partialCached "external-resources.html" . "external-resources" }}
+    {{ if in .applies_to $kind }}
+      {{ $id := "" }}
+      {{/* Hugo lowercases the keys of page params, so a key in mixed case
+           is looked up both as written and in lowercase. */}}
+      {{ with index $ids .key | default (index $ids (lower .key)) }}{{ $id = strings.TrimSpace (printf "%v" .) }}{{ end }}
+      {{ if $id }}
+        {{ $label := partial "external-label.html" .label }}
+        {{ $url := "" }}
+        {{/* The identifier fills {id} percent-encoded, as
+             lib/external-resources.js does: urlquery escapes everything
+             but letters, digits and - . _ ~, and writes a space as +,
+             which becomes %20 (a literal + is already %2B); / and : are
+             turned back, since resolvers of ARKs, Handles and DOIs expect
+             them literal. */}}
+        {{ with .url_template }}{{ $url = replace . "{id}" (replace (replace (replace (urlquery $id) "+" "%20") "%2F" "/") "%3A" ":") }}{{ end }}
+        {{ $rows = $rows | append (dict "key" .key "label" ($label.text | default .key) "labelLang" $label.lang "id" $id "url" $url) }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ return $rows }}
+
+{{/* Version: v1.7.0 */}}

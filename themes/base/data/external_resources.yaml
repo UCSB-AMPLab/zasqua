@@ -1,0 +1,89 @@
+# External resources — the engine's default list
+#
+# The authority files and gazetteers that records can be matched against,
+# each with the address a record's identifier in it resolves to. The entity,
+# place, description and repository pages link a record's identifiers
+# through this list, and `zasqua eac` and `zasqua places` write them as
+# linked-data links. Hugo reads it as hugo.Data.external_resources; the Node
+# scripts read it through lib/external-resources.js.
+#
+# A deployment changes the list without editing this file: the
+# `authority_sources` array of the export's vocabulary.json, then the
+# `external_resources` tables in hugo.toml [params], are applied over it
+# key by key, field by field (see docs/data-contract.md). The entries also
+# show deployers the shape an entry takes:
+#
+#   key           the name of the resource in a record's external_ids
+#   label         the name shown on the page, in each language
+#   url_template  the human-readable page, with {id} where the identifier
+#                 goes; null records the identifier without linking it
+#   uri_template  optional: the linked-data URI the EAC-CPF and Linked
+#                 Places records use, when it differs from url_template
+#   id_pattern    optional: a regular expression a whole identifier must
+#                 match before the EAC-CPF and Linked Places records link it
+#   applies_to    the record kinds it serves: entity, place, description,
+#                 repository
+#
+# Version: v1.7.0
+
+resources:
+  - key: viaf
+    label:
+      es: "VIAF"
+      en: "VIAF"
+    url_template: "https://viaf.org/viaf/{id}"
+    id_pattern: "[0-9]+"
+    applies_to: [entity]
+
+  - key: wikidata
+    label:
+      es: "Wikidata"
+      en: "Wikidata"
+    url_template: "https://www.wikidata.org/wiki/{id}"
+    uri_template: "http://www.wikidata.org/entity/{id}"
+    id_pattern: "Q[0-9]+"
+    applies_to: [entity, place]
+
+  - key: lcnaf
+    label:
+      es: "LCNAF (Biblioteca del Congreso de EE. UU.)"
+      en: "LCNAF (Library of Congress)"
+    url_template: "https://id.loc.gov/authorities/names/{id}"
+    uri_template: "http://id.loc.gov/authorities/names/{id}"
+    id_pattern: "n[a-z]?[0-9]+"
+    applies_to: [entity]
+
+  - key: ulan
+    label:
+      es: "ULAN"
+      en: "ULAN"
+    url_template: "https://vocab.getty.edu/page/ulan/{id}"
+    uri_template: "http://vocab.getty.edu/ulan/{id}"
+    id_pattern: "[0-9]+"
+    applies_to: [entity]
+
+  - key: tgn
+    label:
+      es: "TGN"
+      en: "TGN"
+    url_template: "https://vocab.getty.edu/page/tgn/{id}"
+    uri_template: "http://vocab.getty.edu/tgn/{id}"
+    id_pattern: "[0-9]+"
+    applies_to: [place]
+
+  - key: geonames
+    label:
+      es: "GeoNames"
+      en: "GeoNames"
+    url_template: "https://www.geonames.org/{id}"
+    uri_template: "https://sws.geonames.org/{id}/"
+    id_pattern: "[0-9]+"
+    applies_to: [place]
+
+  - key: whg
+    label:
+      es: "WHG"
+      en: "WHG"
+    url_template: "https://whgazetteer.org/places/{id}/detail"
+    id_pattern: "[0-9]+"
+    applies_to: [place]

@@ -33,7 +33,7 @@
  * scenario passes the utility classes it checks as candidates, as Hugo
  * does from hugo_stats.json.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -144,10 +144,12 @@ function token(css, name) {
 
 /**
  * Return the resolved value of `property` in the rule for a utility class.
+ * A variant class matches with or without its pseudo-class in the
+ * selector: Tailwind 4.3.3 and later write `.hover\:x:hover { ... }`.
  */
 function utility(css, cls, property) {
   const escaped = cls.replace(/:/g, '\\\\:');
-  const re = new RegExp('\\.' + escaped + '\\s*\\{([\\s\\S]*?)\\}');
+  const re = new RegExp('\\.' + escaped + '(?::[\\w-]+)*\\s*\\{([\\s\\S]*?)\\}');
   const m = css.match(re);
   if (!m) return '<missing>';
   const d = m[1].match(new RegExp(property + '\\s*:\\s*([^;]+);'));
@@ -367,4 +369,4 @@ describe('Graph label font', () => {
   }
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

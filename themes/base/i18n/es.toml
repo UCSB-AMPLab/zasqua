@@ -15,7 +15,7 @@
 # entity types, place types) are not in this bundle — they live in the data
 # files under data/.
 #
-# Version: v1.6.0
+# Version: v1.7.0
 
 [nav]
 home = "Inicio"
@@ -113,9 +113,10 @@ rulesConventionsLabel = "Reglas o normas"
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
-# entitiesHeader, placesHeader, childrenHeader are cross-standard — they stay here.
+# entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Personas y entidades relacionadas"
 placesHeader = "Lugares"
+externalIdsHeader = "Identificadores externos"
 metsLabel = "Metadatos METS"
 iiifLabel = "Manifiesto IIIF"
 childrenHeader = "Contenido"
@@ -208,8 +209,8 @@ history = "Historia"
 roleInDocument = "Función en el documento"
 
 [entity.authorityLinks]
-dbe = "Ver en Diccionario Biográfico Español (DBE)"
-viaf = "Ver en VIAF"
+# {label} is the external resource's label, from the site's list.
+viewIn = "Ver en {label}"
 
 [entity.emptyState]
 prose1 = "Cada entidad del archivo — personas, familias e instituciones — se conecta con los documentos donde aparece. Selecciona una entidad para ver sus documentos vinculados; haz clic en un documento para descubrir las otras entidades que aparecen en él, y sigue así el hilo a través del archivo: del notario al testigo, del demandante al juez, de un convento a sus albaceas."
@@ -347,6 +348,7 @@ reuse = "Reutilización"
 funders = "Financiación y proyectos"
 control = "Control"
 contact = "Contacto"
+externalIds = "Identificadores externos"
 
 [repository.fields]
 authorizedName = "Forma autorizada del nombre"
@@ -471,4 +473,4 @@ other = "Asociado a {count} documentos"
 one = "{count} entidad"
 other = "{count} entidades"
 
-# Version: v1.6.0
+# Version: v1.7.0

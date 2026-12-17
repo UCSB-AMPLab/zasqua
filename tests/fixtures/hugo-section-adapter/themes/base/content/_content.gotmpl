@@ -27,7 +27,7 @@
   gating. Adapters for individual entity and place records remain in their
   respective per-section _content.gotmpl files (entidad/ and lugar/).
 
-  Version: v1.0.0
+  Version: v1.7.0
 */}}
 
 {{ if hugo.Data.manifest.modules.entities }}
@@ -35,7 +35,6 @@
       "kind"    "section"
       "path"    "entidades"
       "title"   "Explorar entidades"
-      "content" (dict "mediaType" "text/html" "value" "")
   ) }}
 {{ end }}{{/* end manifest.modules.entities gate */}}
 
@@ -44,6 +43,5 @@
       "kind"    "section"
       "path"    "lugares"
       "title"   "Explorar lugares"
-      "content" (dict "mediaType" "text/html" "value" "")
   ) }}
 {{ end }}{{/* end manifest.modules.places gate */}}

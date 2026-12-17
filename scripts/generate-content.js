@@ -79,11 +79,21 @@
  * are copied to assets/hugo-data/ when present in the data directory; when
  * absent, a copy left there by an earlier build is deleted.
  *
+ * External identifiers: every description, entity, place and repository
+ * record is written with `external_ids` holding its identifiers for the
+ * resources in the site's list (lib/external-resources.js: the engine's
+ * default, the export's vocabulary.json, hugo.toml), as trimmed strings.
+ * They come from the export's `external_ids` and, while contract 1.x
+ * lasts, from the six contract 1.1 `<key>_id` fields (viaf_id, dbe_id,
+ * wikidata_id, tgn_id, whg_id, hgis_id), so the templates read one map
+ * and never the legacy fields. A record with none is written without the
+ * member.
+ *
  * Repository pass-through: writes repositories.json to assets/hugo-data/ so
  * the Hugo home-page template and the repository content adapter can load it
  * via `resources.Get`. Every original field is preserved (description counts,
- * imagery, identity); the only addition is an auto-derived root_descriptions
- * array when the deployer omitted one.
+ * imagery, identity); the additions are an auto-derived root_descriptions
+ * array when the deployer omitted one and the resolved `external_ids`.
  *
  * Guarded reads: the optional-module input files (entities.json,
  * places.json, desc-entity-lookup.json, desc-place-lookup.json) are loaded
@@ -104,7 +114,7 @@
  * the script throws an actionable Error naming the module and the missing
  * path rather than letting a raw ENOENT stack escape.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 'use strict';
@@ -119,6 +129,7 @@ const { enrichEntityLinks, enrichPlaceLinks } = require('./enrichment/link-enric
 const { loadManifest } = require('../lib/manifest.js');
 const { siteLanguage } = require('../lib/site-language.js');
 const { readMetsConfig } = require('./generate-mets.js');
+const { loadExternalResources, resolveIds } = require('../lib/external-resources.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -307,6 +318,22 @@ function deriveRootDescriptions(descriptions) {
   return byRepo;
 }
 
+/**
+ * Replace a record's external_ids with its resolved identifiers for the
+ * resources in the list, or drop the member when there are none. The
+ * record is an enriched copy, so it is changed in place.
+ *
+ * @param {object} record — an enriched record
+ * @param {object[]} resources — the merged external-resources list
+ * @returns {object} the record
+ */
+function setExternalIds(record, resources) {
+  const ids = resolveIds(record, resources);
+  if (Object.keys(ids).length > 0) record.external_ids = ids;
+  else delete record.external_ids;
+  return record;
+}
+
 function enrichEntities(entities, countByCode, locale) {
   return entities.map(entity => ({
     ...entity,
@@ -339,6 +366,9 @@ async function main() {
   // generated file agree. null when [params].mets_base_url is unset (the
   // three-state derivation in deriveMetsUrl then respects inbound / defaults).
   const { metsBaseUrl } = readMetsConfig(INSTANCE_ROOT);
+  // The external resources the site links records to, for resolving each
+  // record's identifiers.
+  const externalResources = loadExternalResources({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT });
 
   // Core reads — always required, never guarded
   const descriptions = readJSON('descriptions.json');
@@ -392,9 +422,9 @@ async function main() {
   const rootsByRepo = deriveRootDescriptions(descriptions);
   const enrichedRepositories = repositories.map(r => {
     if (Array.isArray(r.root_descriptions) && r.root_descriptions.length > 0) {
-      return r; // deployer-supplied — respect it
+      return setExternalIds({ ...r }, externalResources); // deployer-supplied roots — respect them
     }
-    return { ...r, root_descriptions: rootsByRepo.get(r.code) || [] };
+    return setExternalIds({ ...r, root_descriptions: rootsByRepo.get(r.code) || [] }, externalResources);
   });
   writeJSON('repositories.json', enrichedRepositories);
   const derivedRepoCount = enrichedRepositories.filter(
@@ -414,6 +444,7 @@ async function main() {
 
   const descStart = Date.now();
   const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, rolesMap, metsBaseUrl, locale);
+  for (const d of enrichedDescs) setExternalIds(d, externalResources);
   // Shard by a fixed record count. One unified descriptions.json at the
   // full scale would weigh ~610 MB — over V8's 512 MiB max-string limit,
   // which means no Node consumer could JSON.parse it. Sharding by
@@ -458,12 +489,14 @@ async function main() {
   const entStart = Date.now();
   const entityCounts = loadLinkedCounts('entity-index.json', 'entity_code');
   const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale);
+  for (const e of enrichedEntities) setExternalIds(e, externalResources);
   writeJSON('entities.json', enrichedEntities);
   console.log(`[generate-content] entities: ${fmt(enrichedEntities.length)} enriched in ${((Date.now() - entStart) / 1000).toFixed(1)}s`);
 
   const placeStart = Date.now();
   const placeCounts = loadLinkedCounts('place-index.json', 'id');
   const enrichedPlaces = enrichPlaces(placeSlice, placeCounts);
+  for (const p of enrichedPlaces) setExternalIds(p, externalResources);
   writeJSON('places.json', enrichedPlaces);
   console.log(`[generate-content] places: ${fmt(enrichedPlaces.length)} enriched in ${((Date.now() - placeStart) / 1000).toFixed(1)}s`);
 
@@ -480,6 +513,7 @@ module.exports = {
   deriveRootDescriptions,
   deriveMetsUrl,
   copyOptionalObject,
+  setExternalIds,
 };
 
 if (require.main === module) {
@@ -490,4 +524,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.6.0
+// Version: v1.7.0

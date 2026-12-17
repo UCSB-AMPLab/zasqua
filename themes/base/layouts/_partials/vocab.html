@@ -28,7 +28,8 @@
   the bundle lacks; an empty or null label leaves the bundled label in
   place; bundled codes the export does not mention keep their labels.
   Entries marked deprecated are labelled like any other, because a record
-  can still use them. authority_sources is not read here.
+  can still use them. authority_sources is not read here: external-resources.html
+  applies it to the list of external resources.
 
   The labels are plain text. Callers put them into attributes with jsonify
   and escape the apostrophe (see the four templates); they must never be
@@ -66,7 +67,7 @@
   groups the bundle lacks come after the bundled ones, in the order the
   export first names them.
 
-  Version: v1.6.0
+  Version: v1.7.0
 */}}
 {{ $langKey := index (split (lower site.Language.LanguageCode) "-") 0 }}
 {{ $bundled := index hugo.Data.vocab $langKey }}
@@ -194,4 +195,4 @@
   "roleGroupOrder" $roleGroupOrder
 ) }}
 
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.7.0 */}}

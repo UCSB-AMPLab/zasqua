@@ -38,7 +38,12 @@
 
   Hugo docs: https://gohugo.io/content-management/content-adapters/
 
-  Version: v1.1.0
+  external_ids is the record's map of external-resource identifiers, which
+  generate-content.js resolves (from the export's external_ids and, during
+  contract 1.x, from the legacy <key>_id fields) for the resources in the
+  site's list. The page template turns it into links.
+
+  Version: v1.7.0
 */}}
 
 {{ $shards := resources.Match "hugo-data/descriptions/*.json" }}
@@ -107,13 +112,13 @@
         "pages" .pages
         "creator_display" .creator_display
         "place_display" .place_display
+        "external_ids" .external_ids
     }}
     {{ $page := dict
         "kind" "page"
         "path" .reference_code
         "title" .title
         "params" $params
-        "content" (dict "mediaType" "text/html" "value" "")
     }}
     {{/* Set lastmod only when modified_at is present — avoids epoch zero-time */}}
     {{ with .modified_at }}{{ $page = merge $page (dict "dates" (dict "lastmod" (time.AsTime .))) }}{{ end }}

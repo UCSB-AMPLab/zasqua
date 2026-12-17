@@ -15,7 +15,7 @@
 # Copy discipline: idiomatic US English, no contractions. Agentless passive
 # is acceptable for institutional statements where the actor is irrelevant.
 #
-# Version: v1.6.0
+# Version: v1.7.0
 
 [nav]
 home = "Home"
@@ -113,9 +113,10 @@ rulesConventionsLabel = "Rules or conventions"
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
-# entitiesHeader, placesHeader, childrenHeader are cross-standard — they stay here.
+# entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Related persons and entities"
 placesHeader = "Places"
+externalIdsHeader = "External identifiers"
 metsLabel = "METS metadata"
 iiifLabel = "IIIF manifest"
 childrenHeader = "Contents"
@@ -208,8 +209,8 @@ history = "History"
 roleInDocument = "Role in document"
 
 [entity.authorityLinks]
-dbe = "View in the Spanish Biographical Dictionary (DBE)"
-viaf = "View in VIAF"
+# {label} is the external resource's label, from the site's list.
+viewIn = "View in {label}"
 
 [entity.emptyState]
 prose1 = "Every entity in the archive — persons, families, and institutions — is connected to the documents where it appears. Select an entity to view its linked documents; click a document to discover the other entities that appear in it, and follow the thread through the archive: from the notary to the witness, from the plaintiff to the judge, from a convent to its executors."
@@ -347,6 +348,7 @@ reuse = "Reuse"
 funders = "Funders and projects"
 control = "Control"
 contact = "Contact"
+externalIds = "External identifiers"
 
 [repository.fields]
 authorizedName = "Authorized form of name"
@@ -468,4 +470,4 @@ other = "Associated with {count} documents"
 one = "{count} entity"
 other = "{count} entities"
 
-# Version: v1.6.0
+# Version: v1.7.0

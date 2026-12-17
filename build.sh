@@ -51,7 +51,7 @@
 #   DEV_LIMIT       — integer cap on records processed by generate-content.js
 #                     (fast local iteration; leave unset for full-corpus)
 #
-# Version: v1.3.0
+# Version: v1.7.0
 set -euo pipefail
 
 # Resolve ENGINE_ROOT: default to the directory that contains this script,
@@ -126,8 +126,36 @@ node "$ENGINE_ROOT/scripts/derive-children.js"
 echo "Derived children shards: $(ls exports/children/ 2>/dev/null | wc -l)"
 
 # ---- Stage 3: npm dependencies ----
-echo "=== Stage 3: npm ci ==="
-npm ci
+# `zasqua build` runs from the instance's own node_modules, so the packages
+# are normally installed already; reinstalling them on every build costs a
+# minute and re-downloads Hugo. npm ci is skipped only when the install is
+# known to match the lockfile and to work: npm wrote
+# node_modules/.package-lock.json at its last install, package-lock.json has
+# not changed since (a pull that updates the lockfile makes it newer),
+# `npm ls --all` finds nothing missing or out of range, and the installed
+# hugo, tailwindcss and pagefind in node_modules/.bin run. Stage 6 calls hugo
+# from there (the CLI puts node_modules/.bin first on PATH), Hugo's
+# css.TailwindCSS looks for tailwindcss there first, and Stage 7 starts the
+# Pagefind binary. npm ls passes even when the Hugo binary failed to download
+# during the install, an optional native module of Tailwind is missing, or
+# the platform package of Pagefind (@pagefind/<platform>, an optional
+# dependency that holds its binary) was not installed; running the three
+# executables catches each. `pagefind --version` starts that binary, so it
+# fails when the platform package is missing. (An `npm install --no-save`
+# after the last install can leave a version the lockfile does not name; npm
+# ci then does not run; an instance that installs only with npm ci never
+# meets that.)
+if [ -f node_modules/.package-lock.json ] && [ -f package-lock.json ] \
+   && [ ! package-lock.json -nt node_modules/.package-lock.json ] \
+   && npm ls --all >/dev/null 2>&1 \
+   && node_modules/.bin/hugo version >/dev/null 2>&1 \
+   && node_modules/.bin/tailwindcss --help >/dev/null 2>&1 \
+   && node_modules/.bin/pagefind --version >/dev/null 2>&1; then
+  echo "=== Stage 3: npm dependencies already installed; skipping npm ci ==="
+else
+  echo "=== Stage 3: npm ci ==="
+  npm ci
+fi
 
 # ---- Stage 4: enrichment (Node) ----
 # Writes sharded descriptions + single-file entities + single-file places
@@ -175,6 +203,22 @@ if [ -f exports/graph.json ]; then cp exports/graph.json static/data/graph.json;
 # Requires Hugo Extended (css.TailwindCSS + SCSS support). The build
 # writes hugo_stats.json; css.TailwindCSS compiles main.css from the
 # class set; Pagefind indices are built in stage 7.
+# Hugo 0.165 and later run no external tool unless security.exec.allow
+# names it, and the default list no longer names tailwindcss. Security
+# settings are read only from the site's own configuration, never from a
+# theme, so the engine grants the tools it needs through Hugo's environment
+# override. It does so only when neither the environment nor the site's own
+# Hugo configuration sets the list: a HUGO_SECURITY_EXEC_ALLOW already in the
+# environment is kept, even when empty (Hugo then runs nothing), and a site
+# whose hugo.toml (or other Hugo configuration file, or the environment
+# directory config/production/, or config/<HUGO_ENVIRONMENT>/) sets
+# security.exec.allow keeps its own list, with a warning when that list leaves out tailwindcss.
+# lib/hugo-exec-allow.js makes the decision; lib/pipeline.js applies the
+# same rule for `zasqua dev`.
+EXEC_ALLOW=$(node "$ENGINE_ROOT/lib/hugo-exec-allow.js" "${INSTANCE_ROOT:-$(pwd)}" production)
+if [ -n "$EXEC_ALLOW" ]; then
+  export HUGO_SECURITY_EXEC_ALLOW="$EXEC_ALLOW"
+fi
 echo "=== Stage 6: hugo --minify ==="
 hugo --minify
 
@@ -198,4 +242,4 @@ echo "=== Build complete ==="
 echo "Pages:     $(find public -name 'index.html' | wc -l)"
 echo "Site size: $(du -sh public | cut -f1)"
 
-# Version: v1.3.0
+# Version: v1.7.0

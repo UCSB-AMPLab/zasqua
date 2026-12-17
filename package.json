@@ -1,6 +1,6 @@
 {
   "name": "@ucsb-ampl/zasqua",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Zasqua: open-source archival platform for hosting and discovering digitized historical documents.",
   "bin": {
     "zasqua": "./bin/zasqua.js"
@@ -43,19 +43,19 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tailwindcss/cli": "^4.2.2",
+    "@tailwindcss/cli": "^4.3.5",
     "ajv": "8.20.0",
-    "csv-parse": "6.2.1",
+    "csv-parse": "^7.0.3",
     "entities": "7.0.1",
-    "fast-xml-parser": "5.8.0",
+    "fast-xml-parser": "^5.12.1",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
-    "hugo-extended": "0.160.1",
-    "js-yaml": "4.2.0",
-    "pagefind": "^1.5.2",
-    "sanitize-html": "2.17.4",
-    "smol-toml": "1.6.1",
-    "tailwindcss": "^4.2.2"
+    "hugo-extended": "^0.169.0",
+    "js-yaml": "^5.5.0",
+    "pagefind": "^1.6.0",
+    "sanitize-html": "^2.18.2",
+    "smol-toml": "^1.9.1",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "vitest": "^2.1.9"

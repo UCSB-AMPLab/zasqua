@@ -10,6 +10,27 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
+## [1.7.0] — 2026-12-17
+
+### Added
+
+- **External identifiers chosen by each site.** The entity, place, description and repository pages show a record's identifiers in external resources (authority files and gazetteers) from a list the engine ships as data, `themes/base/data/external_resources.yaml`: VIAF, Wikidata, the Library of Congress Name Authority File, Getty ULAN and TGN, GeoNames and the World Historical Gazetteer. A site changes the list through the `authority_sources` of `vocabulary.json` and the `external_resources` tables of `hugo.toml` `[params]`, entry by entry: a field given replaces the default's, a field left out keeps it, `applies_to = []` turns a resource off, a new key adds a resource, and a resource without `url_template` shows its identifiers without a link. The resources a site's list names come first, in its order. An identifier fills `{id}` percent-encoded, with slashes and colons kept, so `A&B#42` stays one value and `ark:/12345/x1` resolves; a list with two keys that differ only in case is refused with an error naming both. Description and repository pages show the section when a record has an identifier for a resource that applies to them. `zasqua eac` and `zasqua places` take their links from the same list. See `docs/data-contract.md`.
+- **Data contract 1.2: `external_ids`.** Descriptions, repositories, entities and places can carry one map of identifiers keyed by resource key, each a string, an integer from 0 to 9007199254740991 (a larger one must be a string) or null, which counts as absent (a number that is not such an integer is ignored, with a warning); `zasqua validate --strict` accepts it, and `authority_sources` entries can carry `uri_template` and `id_pattern`. Every 1.1 export still conforms, unless a record already carried a field of its own named `external_ids` with a value the 1.2 schema rejects, or a `vocabulary.json` `authority_sources` entry already carried fields of its own named `uri_template` or `id_pattern` with a value the 1.2 schema rejects. `zasqua import csv` writes `external_ids` from any `<key>_id` column of those four sheets other than `parent_id`, whatever the key's case or characters, and keeps the column; it writes `dbe_id` as an integer and leaves one out when it is blank or beyond the safe integers (the digits stay in `external_ids.dbe`), as the contract types it.
+
+### Changed
+
+- **No authority file is named in the templates or the generators.** The fixed `viaf_id`, `wikidata_id`, `dbe_id`, `tgn_id`, `whg_id` and `hgis_id` fields are still read, as `external_ids` members, when the site's list names the resource, and will no longer be read from 2.0; no other `<key>_id` field is read as an identifier. An export without `vocabulary.json` keeps its VIAF, Wikidata, TGN and WHG links. The Linked Places links follow the list order (Wikidata, TGN, WHG). The entity page's `entity.authorityLinks.viaf` and `entity.authorityLinks.dbe` strings give way to `entity.authorityLinks.viewIn`.
+- **Entity pages link `wikidata_id`.** An entity's Wikidata identifier was not shown; with the default list it is now linked on the entity page, after VIAF.
+- **Place pages no longer show `hgis_id`.** The HGIS identifier was shown on the place page, unlinked, and counted by the places explorer's authority filter. The default list does not name HGIS, so neither happens unless the site's list adds `hgis`.
+- **Hugo 0.169 and Tailwind CSS 4.3.5.** Hugo 0.165 and later run no external tool unless `security.exec.allow` names it, and the default list no longer names Tailwind. The engine passes the list it needs, with Tailwind, through `HUGO_SECURITY_EXEC_ALLOW` during `zasqua build` and `zasqua dev`, so no site has to edit its `hugo.toml`. A value already set in the environment is kept, even an empty one, and a site whose own Hugo configuration sets `security.exec.allow` keeps its list; the build warns when that list leaves out Tailwind. The generated description, entity, place and repository pages no longer declare an empty HTML body, which Hugo 0.168 refuses by default.
+- **`zasqua build` reinstalls packages only when it must.** The build ran `npm ci` in the instance on every run. It now skips it when npm's record of the last install is at least as new as `package-lock.json`, `npm ls --all` finds nothing missing or out of range, and the installed `hugo` and `tailwindcss` run.
+- **Dependencies.** js-yaml 5 and csv-parse 7, which close published advisories against js-yaml 4 and csv-parse 6 (the engine reads YAML as js-yaml 4 did by default, so merge keys, timestamps, date-like map keys and the YAML 1.1 tags in a site's standards profile still read, unquoted `no` and `on` stay strings, and an empty profile still falls back to the engine's); fast-xml-parser 5.12, sanitize-html 2.18, smol-toml 1.9 and Pagefind 1.6. The GitHub Actions checkout and setup-node steps move to v7.
+
+### Fixed
+
+- **A place without `place_type` no longer stops the build.** The field is optional in the data contract, but the place page looked its label up unconditionally, and Hugo stopped on the first place where it was missing or null. The page now shows no type badge for such a place, and `zasqua validate --strict` accepts a null `place_type`.
+- **`zasqua places` keeps a place without `fclass`.** A place whose `fclass` was null, missing or blank was skipped as invalid; it is now written to the Linked Places file without `fclasses`. A value that is not a string is still refused. `zasqua validate --strict` accepts a null `fclass`.
+
 ## [1.6.0] — 2026-11-08
 
 ### Added
@@ -495,6 +516,7 @@ the infrastructure needs to outlast the projects and grants that funded it.
   field reference (`docs/data-contract.md`), and per-format importer mapping
   references for CSV, EAD3, and CollectiveAccess.
 
+[1.7.0]: https://github.com/UCSB-AMPLab/zasqua/releases/tag/v1.7.0
 [1.6.0]: https://github.com/UCSB-AMPLab/zasqua/releases/tag/v1.6.0
 [1.5.0]: https://github.com/UCSB-AMPLab/zasqua/releases/tag/v1.5.0
 [1.4.1]: https://github.com/UCSB-AMPLab/zasqua/releases/tag/v1.4.1

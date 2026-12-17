@@ -20,8 +20,14 @@
  *   4. run() on injection fixture produces output deep-equal to injection/expected/.
  *   5. Unrecognised column headers emit a warning to process.stderr (not a
  *      silent pass).
+ *   6. Identifier columns (`<key>_id`, for any key the vocabulary accepts,
+ *      but never parent_id or a contract field) are written into the
+ *      record's `external_ids` map, blank cells left out, and stay on the
+ *      record as they are; they draw no unrecognised-column warning. A
+ *      `dbe_id` cell is written as an integer, or left out when blank, so
+ *      the entities pass strict validation.
  *
- * @version v0.1.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -34,7 +40,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { validateInputs } = require('../../lib/validator.js');
+const { validateInputs, validateSchemas } = require('../../lib/validator.js');
 const { run: runCsvImport } = require('../../lib/importers/csv.js');
 
 const FIXTURE_DIR   = path.join(__dirname, '../fixtures/csv-import');
@@ -242,4 +248,121 @@ describe('csv adapter — unrecognised column header warning', () => {
   });
 });
 
-// Version: v0.1.0
+describe('csv adapter — identifier columns', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes <key>_id columns into external_ids and keeps the columns', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-ids-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code,ark_id\n' +
+      'co-ids-001,Test,fonds,,co-ids,ark:/1234/x\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'repositories.csv'),
+      'id,code,name,isil_id\n1,co-ids,Identifier Test Archive,CO-Test\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'entities.csv'),
+      'entity_code,display_name,entity_type,viaf_id,lcnaf_id\n' +
+      'ne-ids1,Juan López,person, 9776644 ,\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'places.csv'),
+      'place_code,display_name,tgn_id,whg_id\n' +
+      'nl-ids1,Bogotá,1000,\n'
+    );
+
+    const stderrSpy = vi.spyOn(process.stderr, 'write');
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const read = (f) => JSON.parse(fs.readFileSync(path.join(stagingDir, f), 'utf8'));
+
+    const [entity] = read('entities.json');
+    expect(entity.external_ids).toEqual({ viaf: '9776644' });
+    expect(entity.viaf_id).toBe('9776644');
+    expect(entity.lcnaf_id).toBe('');
+    const [place] = read('places.json');
+    expect(place.external_ids).toEqual({ tgn: '1000' });
+    expect(place.tgn_id).toBe('1000');
+    expect(read('descriptions.json')[0].external_ids).toEqual({ ark: 'ark:/1234/x' });
+    expect(read('repositories.json')[0].external_ids).toEqual({ isil: 'CO-Test' });
+
+    const warnings = stderrSpy.mock.calls.map((args) => String(args[0])).filter((m) => m.includes('_id'));
+    expect(warnings).toEqual([]);
+  });
+
+  it('accepts any resource key the vocabulary accepts, still excluding parent_id and contract fields', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-keys-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code,parent_id,local-catalog_id\n' +
+      'co-keys-001,Test,fonds,,co-keys,7,LC 12\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'entities.csv'),
+      'entity_code,display_name,entity_type,ISNI_id,Fichero.Local_id\n' +
+      'ne-keys1,Juan López,person,0000000121032683,F-9\n'
+    );
+
+    const stderrSpy = vi.spyOn(process.stderr, 'write');
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const read = (f) => JSON.parse(fs.readFileSync(path.join(stagingDir, f), 'utf8'));
+
+    expect(read('descriptions.json')[0].external_ids).toEqual({ 'local-catalog': 'LC 12' });
+    expect(read('entities.json')[0].external_ids).toEqual({ ISNI: '0000000121032683', 'Fichero.Local': 'F-9' });
+    const warnings = stderrSpy.mock.calls.map((args) => String(args[0])).filter((m) => m.includes('_id'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/"parent_id"/);
+  });
+
+  it('writes dbe_id as an integer, or leaves a blank one out, so strict validation passes', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-dbe-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code\n' +
+      'co-dbe-001,Test,fonds,,\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'entities.csv'),
+      'entity_code,display_name,entity_type,dbe_id\n' +
+      'ne-dbe1,Juan López,person,123\n' +
+      'ne-dbe2,Ana Pérez,person,\n'
+    );
+
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const [first, second] = JSON.parse(fs.readFileSync(path.join(stagingDir, 'entities.json'), 'utf8'));
+    expect(first.dbe_id).toBe(123);
+    expect(first.external_ids).toEqual({ dbe: '123' });
+    expect(second).not.toHaveProperty('dbe_id');
+    expect(second).not.toHaveProperty('external_ids');
+
+    const errors = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    validateSchemas(stagingDir, path.resolve(__dirname, '..', '..'), errors);
+    logSpy.mockRestore();
+    expect(errors.filter((e) => e.includes('entities.schema.json'))).toEqual([]);
+  });
+
+  it('leaves out a dbe_id that is not a safe integer and keeps its digits in external_ids', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-dbe-big-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code\n' +
+      'co-dbe-001,Test,fonds,,\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'entities.csv'),
+      'entity_code,display_name,entity_type,dbe_id\n' +
+      'ne-dbe1,Juan López,person,9007199254740993\n'
+    );
+
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const [entity] = JSON.parse(fs.readFileSync(path.join(stagingDir, 'entities.json'), 'utf8'));
+    expect(entity).not.toHaveProperty('dbe_id');
+    expect(entity.external_ids).toEqual({ dbe: '9007199254740993' });
+
+    const errors = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    validateSchemas(stagingDir, path.resolve(__dirname, '..', '..'), errors);
+    logSpy.mockRestore();
+    expect(errors.filter((e) => e.includes('entities.schema.json'))).toEqual([]);
+  });
+});
+
+// Version: v1.7.0

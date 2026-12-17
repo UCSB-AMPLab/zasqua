@@ -73,7 +73,7 @@
  * (or process.cwd() as a fallback) rather than from the script's own
  * location.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 'use strict';
@@ -84,6 +84,7 @@ const zlib = require('zlib');
 const { loadManifest } = require('../lib/manifest');
 const { siteLanguage } = require('../lib/site-language');
 const { descriptionYearRange, contractYear } = require('../lib/year-range');
+const { loadExternalResources, hasExternalId } = require('../lib/external-resources');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 // PROJECT_ROOT is the base used only to render readable relative paths in
@@ -92,6 +93,16 @@ const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 // on index contents — only on how paths are displayed in the logs.
 const PROJECT_ROOT = INSTANCE_ROOT;
 const DATA_DIR = process.env.HUGO_DATA_DIR || path.join(INSTANCE_ROOT, 'assets', 'hugo-data');
+
+// The site's external-resources list, read on first use: the engine's
+// default, the copy of vocabulary.json in hugo-data, and hugo.toml.
+let externalResourcesList = null;
+function externalResources() {
+  if (!externalResourcesList) {
+    externalResourcesList = loadExternalResources({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT });
+  }
+  return externalResourcesList;
+}
 const OUT_DIR = path.join(INSTANCE_ROOT, 'public');
 const DEV_LIMIT = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : null;
 
@@ -470,14 +481,17 @@ const FIELD_MAP = {
   },
 
   // PLACES — strict parity with layouts/lugar/single.html.
-  // Note the JSON uses `latitude`/`longitude`, not `lat`/`lon`; the
-  // template uses `tgn_id` as part of `has_authority`, included here.
+  // Note the JSON uses `latitude`/`longitude`, not `lat`/`lon`.
+  // `has_authority` is true when the place has an identifier for any
+  // resource in the site's external-resources list that applies to places,
+  // linked or not: the same rows the page's external-identifiers section
+  // shows.
   places: {
     url: r => `/${r.place_code}/`,
     content: r => [r.display_name, ...(r.name_variants || [])].filter(Boolean).join(' '),
     filters: r => {
       const hasCoords = r.latitude != null && r.longitude != null;
-      const hasAuthority = !!(r.wikidata_id || r.whg_id || r.tgn_id || r.hgis_id);
+      const hasAuthority = hasExternalId(r, 'place', externalResources());
       const f = {
         has_coordinates: [hasCoords ? 'true' : 'false'],
         has_authority: [hasAuthority ? 'true' : 'false'],
@@ -1047,4 +1061,4 @@ module.exports = {
   suppressSingleValuedFacets,
 };
 
-// Version: v1.6.0
+// Version: v1.7.0

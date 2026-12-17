@@ -35,9 +35,13 @@
  *      biogHist only when there is history, and no <description> at all
  *      when none of its children applies. A non-array name_variants or
  *      functions throws, naming the entity.
- *  11. Relations — one identity cpfRelation per populated VIAF and Wikidata
- *      id, in that order, after <description>; no <relations> when neither
- *      id is set, and never a DBE link.
+ *  11. Relations — one identity cpfRelation per identifier the entity has
+ *      for a resource in the external-resources list that applies to
+ *      entities, in list order, after <description>, linked to the
+ *      resource's uri_template, else its url_template; identifiers from
+ *      external_ids or the legacy <key>_id fields; no <relations> when there
+ *      is none, none for a resource without a url_template, and never a DBE
+ *      link with the default list. A deployment list changes the links.
  *  12. Config — readEacConfig reads the eac_* params from hugo.toml, strips
  *      a trailing slash from eac_base_url, and falls back to the site title,
  *      then to "Zasqua", with null code, language and base URL.
@@ -49,11 +53,11 @@
  *  15. Contract checks added for schema validity — recordId must be an
  *      NMTOKEN, a YYYY-MM or YYYY-MM-DD must be a real month or date,
  *      XML-forbidden characters are stripped, values that are neither
- *      strings nor finite numbers count as blank, authority ids must have
- *      the VIAF or Wikidata shape, and eac_agency_code / eac_language_code
+ *      strings nor finite numbers count as blank, identifiers must match the
+ *      resource's id_pattern, and eac_agency_code / eac_language_code
  *      must match the ISIL and ISO 639-2 patterns.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -65,7 +69,8 @@ import os from 'os';
 import { join } from 'path';
 
 const require = createRequire(import.meta.url);
-const { buildEacCpf, escapeText, escapeAttr, gYear, AUTHORITY_LINKS, readEacConfig, eacSlug, planEacRecord, isUnderPublic } = require('../scripts/generate-eac.js');
+const { buildEacCpf, escapeText, escapeAttr, gYear, readEacConfig, eacSlug, planEacRecord, isUnderPublic } = require('../scripts/generate-eac.js');
+const { mergeResources, loadDefaultResources } = require('../lib/external-resources.js');
 
 // ---------------------------------------------------------------------------
 // Shared fixtures
@@ -336,15 +341,50 @@ describe('buildEacCpf — relations', () => {
     const xml = buildEacCpf({ ...PERSON, viaf_id: '', wikidata_id: '', dbe_id: 43576 }, OPTS);
     expect(xml).not.toContain('<relations>');
     expect(xml).not.toMatch(/rah\.es/);
-    expect(AUTHORITY_LINKS.map(l => l.field)).toEqual(['viaf_id', 'wikidata_id']);
+  });
+  it('reads identifiers from external_ids, an integer as a string, and ignores keys the list does not name', () => {
+    const xml = buildEacCpf({ ...PERSON, external_ids: { viaf: 9776644, lcnaf: 'n79021164', dbe: 43576 } }, OPTS);
+    expect(xml).toContain('xlink:href="https://viaf.org/viaf/9776644"');
+    expect(xml).toContain('xlink:href="http://id.loc.gov/authorities/names/n79021164"');
+    expect(xml).toContain('<relationEntry>LCNAF (Biblioteca del Congreso de EE. UU.)</relationEntry>');
+    expect(xml).not.toContain('43576');
+  });
+  it('labels the relations in the language asked', () => {
+    const xml = buildEacCpf({ ...PERSON, external_ids: { lcnaf: 'n1' } }, { ...OPTS, lang: 'en' });
+    expect(xml).toContain('<relationEntry>LCNAF (Library of Congress)</relationEntry>');
+  });
+  it('follows a deployment list: a changed URI, a resource without url_template, a new key, one turned off', () => {
+    const resources = mergeResources(loadDefaultResources(), [
+      { key: 'viaf', url_template: 'https://example.org/viaf/{id}' },
+      { key: 'wikidata', url_template: null },
+      { key: 'isni', label: 'ISNI', url_template: 'https://isni.org/isni/{id}', applies_to: ['entity'] },
+      { key: 'lcnaf', applies_to: [] },
+    ]);
+    const xml = buildEacCpf({ ...PERSON, viaf_id: '9776644', wikidata_id: 'Q42', lcnaf_id: 'n1', external_ids: { isni: '0000000121032683' } },
+      { ...OPTS, resources });
+    expect(xml).toContain('xlink:href="https://example.org/viaf/9776644"');
+    expect(xml).not.toContain('wikidata');
+    expect(xml).not.toContain('id.loc.gov');
+    expect(xml).toContain('xlink:href="https://isni.org/isni/0000000121032683"');
+    expect(xml).toContain('<relationEntry>ISNI</relationEntry>');
+    expect(xml.indexOf('example.org/viaf')).toBeLessThan(xml.indexOf('isni.org'));
+  });
+  it('percent-encodes the identifier as a URI component in the relation link', () => {
+    const resources = mergeResources(loadDefaultResources(), [
+      { key: 'find', label: 'Finder', url_template: 'https://example.org/find?q={id}', applies_to: ['entity'] },
+    ]);
+    const xml = buildEacCpf({ ...PERSON, external_ids: { find: 'A&B#42' } }, { ...OPTS, resources });
+    expect(xml).toContain('xlink:href="https://example.org/find?q=A%26B%2342"');
+    const other = buildEacCpf({ ...PERSON, external_ids: { find: 'Bogotá D.C.' } }, { ...OPTS, resources });
+    expect(other).toContain('xlink:href="https://example.org/find?q=Bogot%C3%A1%20D.C."');
   });
   it('links only a numeric VIAF id and a Q-number Wikidata id, warning about any other value', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const xml = buildEacCpf({ ...PERSON, viaf_id: 'https://viaf.org/viaf/9776644', wikidata_id: 'wikidata.org/wiki/Q42' }, OPTS);
       expect(xml).not.toContain('<relations>');
-      expect(warn).toHaveBeenCalledWith('[generate-eac] ne-755zr: ignoring viaf_id "https://viaf.org/viaf/9776644"');
-      expect(warn).toHaveBeenCalledWith('[generate-eac] ne-755zr: ignoring wikidata_id "wikidata.org/wiki/Q42"');
+      expect(warn).toHaveBeenCalledWith('[generate-eac] ne-755zr: ignoring viaf identifier "https://viaf.org/viaf/9776644"');
+      expect(warn).toHaveBeenCalledWith('[generate-eac] ne-755zr: ignoring wikidata identifier "wikidata.org/wiki/Q42"');
       warn.mockClear();
       const ok = buildEacCpf({ ...PERSON, viaf_id: ' 9776644 ', wikidata_id: 'Q42' }, OPTS);
       expect(ok).toContain('xlink:href="https://viaf.org/viaf/9776644"');
@@ -566,5 +606,5 @@ describe('maintenance agency from publisher.json', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0
 

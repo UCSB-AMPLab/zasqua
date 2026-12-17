@@ -7,14 +7,16 @@
  * file I/O path, one file per entity named by entity_code, determinism across
  * runs, the agency name taken from the site title, and a record that fails
  * to build, or whose filename is already taken, being skipped with a warning
- * rather than stopping the run or overwriting the earlier file. A packaging
+ * rather than stopping the run or overwriting the earlier file, and the
+ * identity relations following the site's external-resources list from
+ * vocabulary.json and hugo.toml. A packaging
  * check confirms that package.json `files` lists every script the CLI runs.
  *
  * Uses the engine-smoke fixture (3 entities: a person, a corporate body and a
  * family; title "Smoke Test Archive", no eac_* params, so it exercises the
  * neutral defaults).
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -120,6 +122,37 @@ describe('zasqua eac — command smoke test', () => {
       expect(fs.readdirSync(outDir).sort()).toEqual(files);
       // The earlier file is kept, not overwritten by the duplicate.
       expect(fs.readFileSync(join(outDir, 'ne-smoke-p1.xml'), 'utf8')).toBe(read('ne-smoke-p1.xml'));
+    } finally {
+      fs.rmSync(instance, { recursive: true, force: true });
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('zasqua eac — external resources from the deployment', () => {
+  it('links the relations through vocabulary.json and hugo.toml over the default list', () => {
+    const instance = fs.mkdtempSync(join(os.tmpdir(), 'zasqua-eac-extres-'));
+    const outDir = fs.mkdtempSync(join(os.tmpdir(), 'zasqua-eac-extres-out-'));
+    try {
+      fs.cpSync(FIXTURE, instance, { recursive: true });
+      const entitiesPath = join(instance, 'exports', 'entities.json');
+      const entities = JSON.parse(fs.readFileSync(entitiesPath, 'utf8'));
+      entities[0].wikidata_id = 'Q42';
+      entities[0].external_ids = { isni: '0000000121032683' };
+      fs.writeFileSync(entitiesPath, JSON.stringify(entities), 'utf8');
+      fs.writeFileSync(join(instance, 'exports', 'vocabulary.json'), JSON.stringify({
+        authority_sources: [
+          { key: 'isni', label: { en: 'ISNI', es: 'ISNI' }, url_template: 'https://isni.org/isni/{id}', applies_to: ['entity'] },
+          { key: 'wikidata', label: { en: 'Wikidata', es: 'Wikidata' }, applies_to: ['place'] },
+        ],
+      }), 'utf8');
+      fs.appendFileSync(join(instance, 'hugo.toml'),
+        '\n[params]\n[[params.external_resources]]\nkey = "viaf"\nurl_template = "https://example.org/viaf/{id}"\n', 'utf8');
+      runEac(outDir, instance);
+      const p1 = fs.readFileSync(join(outDir, 'ne-smoke-p1.xml'), 'utf8');
+      expect(p1).toContain('xlink:href="https://example.org/viaf/9776644"');
+      expect(p1).toContain('xlink:href="https://isni.org/isni/0000000121032683"');
+      expect(p1).not.toContain('wikidata');
     } finally {
       fs.rmSync(instance, { recursive: true, force: true });
       fs.rmSync(outDir, { recursive: true, force: true });
@@ -257,4 +290,4 @@ describe('zasqua eac — stale output on rerun', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

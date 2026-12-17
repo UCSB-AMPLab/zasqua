@@ -41,7 +41,7 @@
  *   explorer template slots (`#place-search-input`,
  *   `#sidebar-facets`, `#place-explorer`, `#selected-place-card`).
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 /**
@@ -126,7 +126,7 @@ function viewportFacetsFromPlaces(places) {
     facets.place_type[pt] = (facets.place_type[pt] || 0) + 1;
     var hasCoords = (p.latitude != null && p.longitude != null) ? 'true' : 'false';
     facets.has_coordinates[hasCoords] = (facets.has_coordinates[hasCoords] || 0) + 1;
-    var hasAuth = (p.has_wikidata || p.has_tgn || p.has_whg || p.has_hgis) ? 'true' : 'false';
+    var hasAuth = p.has_authority ? 'true' : 'false';
     facets.has_authority[hasAuth] = (facets.has_authority[hasAuth] || 0) + 1;
   }
   return facets;
@@ -1634,4 +1634,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, computeMapExtent, parseBounds, resolveInitialBounds, MAP_FIT_MAX_ZOOM, viewportFacetsFromPlaces, scopedFacetCountsPure };
 }
 
-// Version: v1.6.0
+// Version: v1.7.0

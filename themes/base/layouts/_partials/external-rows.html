@@ -1,0 +1,32 @@
+{{/*
+  Zasqua external-identifier rows
+
+  Renders the rows of an external-identifiers section as full-width
+  authority rows: a linked row (label, identifier, open-in-new icon) for a
+  resource with an address, and a static row (label and identifier) for a
+  resource that records identifiers without linking them. The place,
+  description and repository pages call it with the result of
+  external-links.html, inside their own section and heading.
+
+  Input: the slice external-links.html returns.
+
+  Version: v1.7.0
+*/}}
+<div class="authority-rows">
+  {{ range . }}
+    {{ if .url }}
+      <a href="{{ .url }}" target="_blank" rel="noopener" class="authority-row">
+        <span class="material-symbols-outlined authority-row-icon">open_in_new</span>
+        <span class="authority-row-label"{{ with .labelLang }} lang="{{ . }}"{{ end }}>{{ .label }}</span>
+        <span class="authority-row-code">{{ .id }}</span>
+      </a>
+    {{ else }}
+      <div class="authority-row authority-row-static">
+        <span class="authority-row-label"{{ with .labelLang }} lang="{{ . }}"{{ end }}>{{ .label }}</span>
+        <span class="authority-row-code">{{ .id }}</span>
+      </div>
+    {{ end }}
+  {{ end }}
+</div>
+
+{{/* Version: v1.7.0 */}}

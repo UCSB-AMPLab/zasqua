@@ -18,8 +18,9 @@
  *      coordinates are present, null when both are absent; one coordinate,
  *      a string coordinate or an out-of-range coordinate throws, naming the
  *      record.
- *   5. fclass — upper-cased when it is one of the seven LPF classes,
- *      otherwise a throw naming the record.
+ *   5. fclass — upper-cased when it is one of the seven LPF classes; no
+ *      fclasses member when it is null, missing or blank; any other value,
+ *      including one that is not a string, throws, naming the record.
  *   6. Required fields — a blank place_code or display_name, or a code that
  *      is not an NMTOKEN, throws.
  *   7. No institution string and no date in the output.
@@ -31,9 +32,14 @@
  *   9. Further names — label (when it differs from display_name) and the
  *      name variants, trimmed and deduplicated, without citations; a
  *      non-array name_variants throws, naming the record.
- *  10. Links — closeMatch links to WHG, TGN and Wikidata in that order; an
- *      id that does not match its pattern is dropped with a warning, and
- *      hgis_id is never emitted.
+ *  10. Links — one closeMatch link per identifier the place has for a
+ *      resource in the external-resources list that applies to places, in
+ *      list order (Wikidata, TGN, GeoNames, WHG with the default), to the
+ *      resource's uri_template, else its url_template; an identifier that
+ *      does not match the resource's id_pattern is dropped with a warning; a
+ *      resource without a url_template gives no link, and hgis_id, which the
+ *      default list does not name, is never emitted. A deployment list
+ *      changes the links.
  *  11. Attested years — the year range of the dated descriptions linked to
  *      each place, and the `when` it becomes on the feature (end omitted
  *      when it equals start).
@@ -48,7 +54,7 @@
  *  16. readDescriptionDates — descriptions.json parsed keeping only the
  *      fields attestedYears reads.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -63,6 +69,7 @@ const {
   buildFeatureCollection, serialize, LPF_CONTEXT, isUnderPublic, readDescriptionDates,
   placeTypeTerms, readPlaceTypeTerms,
 } = require('../scripts/generate-places.js');
+const { mergeResources, loadDefaultResources } = require('../lib/external-resources.js');
 const { isUnderDir } = require('../lib/under-dir.js');
 
 // ---------------------------------------------------------------------------
@@ -123,7 +130,12 @@ describe('buildPlaceFeature — identity and required members', () => {
   it('upper-cases a known fclass and throws on an unknown one', () => {
     expect(buildPlaceFeature({ ...PLACE, fclass: 'h' }, OPTS).properties.fclasses).toEqual(['H']);
     expect(() => buildPlaceFeature({ ...PLACE, fclass: 'X' }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
-    expect(() => buildPlaceFeature({ ...PLACE, fclass: '' }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
+    for (const fclass of [7, true, ['P'], { P: 1 }]) {
+      expect(() => buildPlaceFeature({ ...PLACE, fclass }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
+    }
+    for (const fclass of ['', '  ', null, undefined]) {
+      expect(buildPlaceFeature({ ...PLACE, fclass }, OPTS).properties).toEqual({ title: 'Abades' });
+    }
   });
   it('throws on a blank place_code or display_name, or a code that is not an NMTOKEN', () => {
     expect(() => buildPlaceFeature({ ...PLACE, place_code: '' }, OPTS)).toThrow(/missing place_code/);
@@ -231,20 +243,46 @@ describe('buildPlaceFeature — further names', () => {
   });
 });
 describe('buildPlaceFeature — links', () => {
-  it('emits closeMatch links for WHG, TGN and Wikidata in that order, with verified URL patterns', () => {
+  it('emits closeMatch links in list order, to the linked-data URIs', () => {
     const f = buildPlaceFeature({ ...PLACE, whg_id: '176861', tgn_id: '1024345', wikidata_id: 'Q42', hgis_id: 'lugares13k_rel:176861' }, OPTS);
     expect(f.links).toEqual([
-      { type: 'closeMatch', identifier: 'https://whgazetteer.org/places/176861/detail' },
-      { type: 'closeMatch', identifier: 'http://vocab.getty.edu/tgn/1024345' },
       { type: 'closeMatch', identifier: 'http://www.wikidata.org/entity/Q42' },
+      { type: 'closeMatch', identifier: 'http://vocab.getty.edu/tgn/1024345' },
+      { type: 'closeMatch', identifier: 'https://whgazetteer.org/places/176861/detail' },
     ]);
     expect(JSON.stringify(f)).not.toMatch(/hgis|lugares13k/);
+  });
+  it('reads identifiers from external_ids, an integer as a string, and ignores keys the list does not name', () => {
+    const f = buildPlaceFeature({ ...PLACE, external_ids: { geonames: 3686110, hgis: 'x' } }, OPTS);
+    expect(f.links).toEqual([{ type: 'closeMatch', identifier: 'https://sws.geonames.org/3686110/' }]);
+  });
+  it('follows a deployment list: a changed URL, a resource without url_template, a new key, one turned off', () => {
+    const resources = mergeResources(loadDefaultResources(), [
+      { key: 'tgn', url_template: 'https://vocab.getty.edu/tgn/{id}', uri_template: null },
+      { key: 'wikidata', url_template: null },
+      { key: 'whg', applies_to: [] },
+      { key: 'hgis', label: 'HGIS', url_template: 'https://example.org/hgis/{id}', applies_to: ['place'] },
+    ]);
+    const f = buildPlaceFeature({ ...PLACE, whg_id: '1', tgn_id: '2', wikidata_id: 'Q3', hgis_id: 'h:4' }, { ...OPTS, resources });
+    expect(f.links).toEqual([
+      { type: 'closeMatch', identifier: 'https://vocab.getty.edu/tgn/2' },
+      { type: 'closeMatch', identifier: 'https://example.org/hgis/h:4' },
+    ]);
+  });
+  it('percent-encodes the identifier as a URI component in the link', () => {
+    const resources = mergeResources(loadDefaultResources(), [
+      { key: 'find', url_template: 'https://example.org/find?q={id}', applies_to: ['place'] },
+    ]);
+    const f = buildPlaceFeature({ ...PLACE, external_ids: { find: 'A&B#42' } }, { ...OPTS, resources });
+    expect(f.links).toEqual([{ type: 'closeMatch', identifier: 'https://example.org/find?q=A%26B%2342' }]);
+    const g = buildPlaceFeature({ ...PLACE, external_ids: { find: 'Bogotá D.C.' } }, { ...OPTS, resources });
+    expect(g.links).toEqual([{ type: 'closeMatch', identifier: 'https://example.org/find?q=Bogot%C3%A1%20D.C.' }]);
   });
   it('omits links when no id is populated and drops an id that does not match its pattern, with a warning', () => {
     expect(buildPlaceFeature(PLACE, OPTS)).not.toHaveProperty('links');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(buildPlaceFeature({ ...PLACE, whg_id: 'https://whgazetteer.org/places/1' }, OPTS)).not.toHaveProperty('links');
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/nl-qfsbu: ignoring whg_id/));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/nl-qfsbu: ignoring whg identifier/));
     warn.mockRestore();
   });
   it('keeps the key order with types and links present', () => {
@@ -425,4 +463,4 @@ describe('readDescriptionDates', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

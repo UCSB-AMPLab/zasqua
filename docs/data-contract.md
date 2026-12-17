@@ -1,5 +1,5 @@
 <!--
-  Zasqua Data Contract v1.1 — Field Reference
+  Zasqua Data Contract v1.2 — Field Reference
 
   This document is the human-readable companion to the JSON Schema files
   in schemas/. It describes every field in the contract files that
@@ -11,14 +11,14 @@
   If you add or change a field, update the corresponding schemas/*.schema.json
   first, then update this document to match.
 
-  Contract version: 1.1 (independent of engine package version)
+  Contract version: 1.2 (independent of engine package version)
 
-  Version: v1.6.0
+  Version: v1.7.0
 -->
 
-# Zasqua Data Contract v1.1
+# Zasqua Data Contract v1.2
 
-**Zasqua data contract v1.1** is the specification for the JSON files
+**Zasqua data contract v1.2** is the specification for the JSON files
 that a Zasqua instance consumes: six record files and two optional files
 that describe the publisher and the vocabulary. Every importer, cataloguing system, and
 data-preparation tool that feeds Zasqua must produce files conforming to
@@ -29,7 +29,7 @@ this contract. The contract is versioned independently of the
 
 | Item | Version |
 |------|---------|
-| Data contract | **1.1** |
+| Data contract | **1.2** |
 | Schema files | `schemas/*.schema.json` |
 | Engine package | independent (see `package.json`) |
 
@@ -38,6 +38,27 @@ increment** (e.g. 1.0 → 2.0) marks a breaking change: removing a required
 field, changing a required field's type, or renaming a required field.
 Adding new optional fields or relaxing constraints is a non-breaking change
 within the same major version.
+
+### Changes in 1.2
+
+Every file that conforms to 1.1 conforms to 1.2, unless a record already
+carried a field of its own named `external_ids` with a value the 1.2 schema
+rejects (anything but a map of strings, integers from 0 to
+9007199254740991, and nulls), or a `vocabulary.json` `authority_sources`
+entry already carried fields of its own named `uri_template` or
+`id_pattern` with a value the 1.2 schema rejects (anything but a string or
+null).
+
+- `external_ids` on descriptions, repositories, entities and places: one
+  map of the record's identifiers in external resources (authority files,
+  gazetteers), keyed by resource key. See
+  [External identifiers](#external-identifiers).
+- The engine reads `authority_sources` in `vocabulary.json`: it decides
+  which external resources a site shows and links. Entries can carry
+  `uri_template` and `id_pattern`.
+- The fixed identifier fields (`viaf_id`, `wikidata_id`, `dbe_id`,
+  `tgn_id`, `whg_id`, `hgis_id`) are still accepted, and read as
+  `external_ids` members during 1.x. They will be removed in 2.0.
 
 ### Changes in 1.1
 
@@ -59,13 +80,13 @@ The canonical schema `$id` — the logical identifier and contract-version
 namespace embedded inside each schema file — is:
 
 ```
-https://ucsb-amplab.github.io/zasqua/schemas/v1.1/<file>.schema.json
+https://ucsb-amplab.github.io/zasqua/schemas/v1.2/<file>.schema.json
 ```
 
-This is not an on-disk filesystem path. The `v1.1` segment in the URL is
+This is not an on-disk filesystem path. The `v1.2` segment in the URL is
 the `$id` identifier for the contract version, not a directory on disk.
 The schema files live at `schemas/*.schema.json` in the engine repository
-(flat directory, no `v1.1/` subdirectory).
+(flat directory, no `v1.2/` subdirectory).
 
 ## The Six Contract Files
 
@@ -141,6 +162,7 @@ published page.
 | `modified_at` | string | No | ISO date (YYYY-MM-DD) of the last backend modification; used for per-page ETag stability. |
 | `former_reference_codes` | array of strings | No | Reference codes the description was published under before, each as it appeared in the page address. The engine does not build pages for them; a deployment can redirect them to the current address. |
 | `parent_id` | integer, string or null | No | Id of the parent description, in the same type as `id`; `null` for top-level descriptions. |
+| `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
 
 ---
 
@@ -187,6 +209,7 @@ the `code` field via `repository_code`.
 | `root_descriptions` | array | No | Array of top-level fonds codes for this repository's landing page. |
 | `modified_at` | string or null | No | ISO date (YYYY-MM-DD) of the last backend modification, from older exports; `updated_at` takes its place. |
 | `descriptive_standard` | string or null | No | The descriptive standard applied to this repository's holdings (e.g. `isadg`, `dacs`, `rad`). |
+| `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
 
 A **bilingual** field is an object keyed by language code, for example
 `{ "es": "…", "en": null }`. The engine shows the member for the site's
@@ -221,11 +244,12 @@ families). `entity_code` is the primary identifier and becomes the URL slug.
 | `honorific` | string | No | Title or honorific (e.g. `Don`, `Doña`); used in structured name display. Feeds an EAC-CPF name `part` (`localType="honorific"`). |
 | `name_variants` | array | No | Array of name variant strings; included in Pagefind metadata. Each distinct variant feeds a further EAC-CPF `nameEntry`. |
 | `history` | string | No | Biographical or administrative history per ISAAR-CPF 5.2.2. Feeds EAC-CPF `biogHist`. |
-| `viaf_id` | string or null | No | VIAF authority identifier; displayed as an external authority link. Feeds an EAC-CPF identity `cpfRelation` to `https://viaf.org/viaf/{viaf_id}`. |
-| `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Feeds an EAC-CPF identity `cpfRelation` to `http://www.wikidata.org/entity/{wikidata_id}`. |
-| `dbe_id` | integer or null | No | DBE (Diccionario Biográfico Español) identifier; `null` when absent. Not shown on the entity page and not yet exported as an EAC-CPF link. |
+| `viaf_id` | string or null | No | VIAF identifier. Read as `external_ids.viaf` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
+| `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Read as `external_ids.wikidata` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
+| `dbe_id` | integer or null | No | DBE (Diccionario Biográfico Español) identifier; `null` when absent. Read as `external_ids.dbe` when `external_ids` lacks it, so it is shown only when the site's list names `dbe`, which the engine's default does not; deprecated, to be removed in 2.0. |
 | `modified_at` | string | No | ISO date (YYYY-MM-DD) of the last backend modification; used for per-page ETag stability. |
 | `former_codes` | array of strings | No | Codes the entity was published under before, each as it appeared in the page address. The engine does not build pages for them; a deployment can redirect them to the current address. |
+| `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
 
 ---
 
@@ -265,18 +289,19 @@ identifier and becomes the URL slug.
 | `place_code` | string | Yes | Unique identifier with `nl-` prefix (e.g. `nl-qfsbu`); becomes the URL slug at `/{place_code}/`. |
 | `display_name` | string | Yes | Display name used in page titles, markers, and list cards. Feeds the Linked Places `title` and first, cited name. |
 | `label` | string | No | Short name of the place. Feeds a further Linked Places name when it differs from `display_name`. |
-| `place_type` | string | No | Place type (e.g. `city`, `administrative_division`, `region`, `country`, `geographical_feature`, `river`, `other`). Feeds Linked Places `types` for `city`, `river` and `region` (Getty AAT concepts); other values are not exported. |
-| `fclass` | string | No | GeoNames feature class: one of `A`, `H`, `L`, `P`, `R`, `S`, `T`. Optional in the contract but required by `zasqua places`, which feeds it to Linked Places `fclasses` and skips a place without a valid one. |
+| `place_type` | string or null | No | Place type (e.g. `city`, `administrative_division`, `region`, `country`, `geographical_feature`, `river`, `other`). Feeds Linked Places `types`: the term comes from the `place_types` entry in `vocabulary.json` when it gives an external URI, and otherwise from the engine's Getty AAT concepts for `city`, `river` and `region`. A type found in neither is not exported, and a place without a type has no `types`. |
+| `fclass` | string or null | No | GeoNames feature class: one of `A`, `H`, `L`, `P`, `R`, `S`, `T`. `zasqua places` writes it to Linked Places `fclasses`; a place without one is written with no `fclasses`, and a place with any other value is skipped with a warning. |
 | `latitude` | number or null | No | WGS 84 latitude; `null` for places without known coordinates. Places without coordinates are valid — the map skips them. Feeds the Linked Places Point geometry, which is `null` when both coordinates are. |
 | `longitude` | number or null | No | WGS 84 longitude; `null` for places without known coordinates. Feeds the Linked Places Point geometry. |
 | `country_code` | string or null | No | ISO 3166-1 alpha-2 or alpha-3 country code; resolved to a country name via the Intl API. Not yet exported; would feed Linked Places `ccodes` when populated. |
 | `name_variants` | array | No | Array of name variant strings; included in Pagefind metadata. Each distinct variant feeds a further Linked Places name. |
-| `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`); displayed as an external authority link. Feeds a Linked Places `closeMatch` link to `http://www.wikidata.org/entity/{wikidata_id}`. |
-| `tgn_id` | string or null | No | Getty Thesaurus of Geographic Names identifier; displayed as an external authority link. Feeds a Linked Places `closeMatch` link to `http://vocab.getty.edu/tgn/{tgn_id}`. |
-| `whg_id` | string or null | No | World Historical Gazetteer identifier; displayed as an external authority link. Feeds a Linked Places `closeMatch` link to `https://whgazetteer.org/places/{whg_id}/detail`. |
-| `hgis_id` | string or null | No | HGIS de las Indias identifier; displayed as an external authority link. Not exported as a Linked Places link. |
+| `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Read as `external_ids.wikidata` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
+| `tgn_id` | string or null | No | Getty Thesaurus of Geographic Names identifier. Read as `external_ids.tgn` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
+| `whg_id` | string or null | No | World Historical Gazetteer identifier. Read as `external_ids.whg` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
+| `hgis_id` | string or null | No | HGIS de las Indias identifier. Read as `external_ids.hgis` when `external_ids` lacks it, so it is shown only when the site's list names `hgis`, which the engine's default does not; deprecated, to be removed in 2.0. |
 | `modified_at` | string | No | ISO date (YYYY-MM-DD) of the last backend modification; used for per-page ETag stability. |
 | `former_codes` | array of strings | No | Codes the place was published under before, each as it appeared in the page address. The engine does not build pages for them; a deployment can redirect them to the current address. |
+| `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
 
 The Linked Places `when` comes from the dated descriptions linked to the
 place in `place_links.json` (their `date_start` and `date_expression`). Every
@@ -356,7 +381,7 @@ value is still labelled wherever a record uses it.
 | `role_groups` | `code` | `order` (integer): position of the group on entity pages. |
 | `entity_roles` | `code` | `group`: the `code` of a role group, or null. Roles without a group are listed after the grouped ones. |
 | `place_roles` | `code` | — |
-| `authority_sources` | `key` | `url_template` (a URL with `{id}`, or null for a source the site does not link to), `applies_to` (array of record kinds, e.g. `entity`, `place`). |
+| `authority_sources` | `key` | `url_template` (a URL with `{id}`, or null for a resource the site records without linking), `uri_template` (optional: the linked-data URI with `{id}`, when it differs from `url_template`), `id_pattern` (optional: a regular expression a whole identifier must match before the EAC-CPF and Linked Places records link it), `applies_to` (array of record kinds: `entity`, `place`, `description`, `repository`). See [External identifiers](#external-identifiers). |
 
 The engine uses these labels in place of its bundled ones, entry by entry.
 It keeps its own label for a code the file leaves out and for an entry
@@ -365,8 +390,114 @@ are grouped by each role's `group` and ordered by each group's `order`; a
 role without a `group` member is left in the engine's group for it.
 `otros` names the group of roles without a group; a role with
 `group: "otros"` counts as having no group, and a `role_groups` entry with
-the code `otros` sets only that group's heading, never its position. The
-engine does not read `authority_sources` yet.
+the code `otros` sets only that group's heading, never its position.
+`authority_sources` is applied to the engine's list of external resources
+as [External identifiers](#external-identifiers) describes.
+
+---
+
+## External identifiers
+
+A record names its identifiers in external resources (authority files and
+gazetteers such as VIAF or the Getty Thesaurus of Geographic Names) in one
+map, `external_ids`, keyed by resource key:
+
+```json
+"external_ids": { "viaf": "9776644", "geonames": 3686110 }
+```
+
+Each value is a string, an integer or null. An integer must lie between 0
+and 9007199254740991, the largest integer JavaScript reads without changing
+it; a larger identifier, or one with leading zeros, must be written as a
+string. The engine writes integers as written; a number that is not such
+an integer (a fraction, a negative number, or one too large to be read
+exactly) counts as absent, with a warning. A null, empty or
+whitespace-only value counts as absent. All four record files
+(descriptions, repositories, entities, places) accept the member.
+
+**The list of external resources.** Which resources a site shows, how each
+is labelled and where an identifier links come from a list the engine
+builds in three steps:
+
+1. The engine's default, `themes/base/data/external_resources.yaml`:
+
+   | Key | Label | Address | Record kinds |
+   |-----|-------|---------|--------------|
+   | `viaf` | VIAF | `https://viaf.org/viaf/{id}` | entity |
+   | `wikidata` | Wikidata | `https://www.wikidata.org/wiki/{id}` | entity, place |
+   | `lcnaf` | LCNAF (Library of Congress) | `https://id.loc.gov/authorities/names/{id}` | entity |
+   | `ulan` | ULAN | `https://vocab.getty.edu/page/ulan/{id}` | entity |
+   | `tgn` | TGN | `https://vocab.getty.edu/page/tgn/{id}` | place |
+   | `geonames` | GeoNames | `https://www.geonames.org/{id}` | place |
+   | `whg` | WHG | `https://whgazetteer.org/places/{id}/detail` | place |
+
+   Wikidata, LCNAF, ULAN, TGN and GeoNames have a separate `uri_template`
+   for the EAC-CPF and Linked Places records (for example
+   `http://vocab.getty.edu/tgn/{id}`), and every entry has an
+   `id_pattern`. The entries also serve as examples of the shape for a
+   site's own list.
+2. The `authority_sources` array of `vocabulary.json`.
+3. The `external_resources` tables of `hugo.toml` `[params]`, for a site
+   whose export carries no vocabulary or that changes it:
+
+   ```toml
+   [[params.external_resources]]
+   key = "tgn"
+   label = { en = "Getty TGN", es = "TGN de Getty" }
+   url_template = "https://vocab.getty.edu/tgn/{id}"
+   applies_to = ["place"]
+   ```
+
+Each step is applied over the one before, entry by entry, matched by `key`.
+A field the entry gives replaces the earlier value, and a field it omits
+keeps it. `applies_to` is replaced as a whole, so `applies_to = []` turns a
+resource off. A key the earlier steps lack is added; it needs `applies_to`
+to be shown anywhere. The order follows the latest step that names a key:
+the `hugo.toml` keys in their order, then the `vocabulary.json` keys it does
+not name, in theirs, then the default's remaining keys, so a deployment's
+list sets the order of the resources it names. A null or empty
+`url_template` keeps the resource but shows its identifiers without a link,
+and gives no EAC-CPF or Linked Places link (TOML has no null, so in
+`hugo.toml` the empty string stands for it). A label with no member that
+is a non-empty string, a template without `{id}`, an `id_pattern` that is not a valid
+regular expression and an `applies_to` that is not a list count as
+omitted. Entries marked `deprecated` are shown and linked like any other.
+Keys are case-sensitive, and a list in which two keys differ only in case
+(`viaf` and `VIAF`) is refused: the build stops with an error that names
+both.
+
+**Addresses.** The identifier replaces `{id}` in a template
+percent-encoded: every character other than the letters A–Z and a–z,
+the digits, `-`, `.`, `_`, `~`, `/` and `:` is written as `%` and two
+hexadecimal digits for each byte of its UTF-8 form, and a space as
+`%20`. An identifier such as `A&B#42` therefore stays one value
+(`A%26B%2342`) instead of adding a query parameter and a fragment.
+Slashes and colons are kept, because they are legal in a path and in a
+query, and the resolvers of ARKs, Handles and DOIs expect them as
+written (`ark:/12345/x1`).
+
+**Where identifiers appear.** The entity, place, description and repository
+pages show, in list order, one row per resource that applies to the
+record's kind and for which the record has an identifier: a link, or the
+label and the identifier unlinked when the resource has no `url_template`.
+The label is the member for the site's language, else `en`, else `es`, else
+the first other member alphabetically; only a non-empty string counts, and
+a label with none shows the key. The EAC-CPF relations take their labels
+the same way. A page shows no section when there is none.
+The places explorer's authority filter counts the same rows.
+`zasqua eac` writes an identity relation and `zasqua places` a `closeMatch`
+link for each linked identifier, to the resource's `uri_template`, else its
+`url_template`; an identifier that does not match the resource's
+`id_pattern` is left out with a warning. A key in `external_ids` that the
+list does not name is ignored everywhere.
+
+**Fields from earlier exports.** During contract 1.x, a record whose
+`external_ids` lacks one of the keys `viaf`, `dbe`, `wikidata`, `tgn`,
+`whg` or `hgis`, or gives it null or a blank value, is read from the
+contract 1.1 field of that name (`viaf_id`, `dbe_id`, `wikidata_id`,
+`tgn_id`, `whg_id`, `hgis_id`), so exports written before `external_ids`
+keep their links. Other `<key>_id` fields are never read as identifiers.
+The fallback will be removed in 2.0.
 
 ---
 

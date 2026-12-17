@@ -28,7 +28,12 @@
 
   Hugo docs: https://gohugo.io/content-management/content-adapters/
 
-  Version: v1.2.0
+  external_ids is the record's map of external-resource identifiers, which
+  generate-content.js resolves (from the export's external_ids and, during
+  contract 1.x, from the legacy <key>_id fields) for the resources in the
+  site's list. The page template turns it into links.
+
+  Version: v1.7.0
 */}}
 
 {{ if hugo.Data.manifest.modules.places }}
@@ -59,10 +64,7 @@
       "longitude" .longitude
       "country_code" .country_code
       "name_variants" .name_variants
-      "wikidata_id" .wikidata_id
-      "whg_id" .whg_id
-      "tgn_id" .tgn_id
-      "hgis_id" .hgis_id
+      "external_ids" .external_ids
       "admin_level_1" .admin_level_1
       "admin_level_2" .admin_level_2
       "colonial_gobernacion" .colonial_gobernacion
@@ -75,7 +77,6 @@
       "path" .place_code
       "title" .display_name
       "params" $params
-      "content" (dict "mediaType" "text/html" "value" "")
   }}
   {{/* Set lastmod only when modified_at is present — avoids epoch zero-time */}}
   {{ with .modified_at }}{{ $page = merge $page (dict "dates" (dict "lastmod" (time.AsTime .))) }}{{ end }}
