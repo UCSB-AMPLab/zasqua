@@ -18,8 +18,9 @@
  *      coordinates are present, null when both are absent; one coordinate,
  *      a string coordinate or an out-of-range coordinate throws, naming the
  *      record.
- *   5. fclass — upper-cased when it is one of the seven LPF classes,
- *      otherwise a throw naming the record.
+ *   5. fclass — upper-cased when it is one of the seven LPF classes; no
+ *      fclasses member when it is null, missing or blank; any other value,
+ *      including one that is not a string, throws, naming the record.
  *   6. Required fields — a blank place_code or display_name, or a code that
  *      is not an NMTOKEN, throws.
  *   7. No institution string and no date in the output.
@@ -48,7 +49,7 @@
  *  16. readDescriptionDates — descriptions.json parsed keeping only the
  *      fields attestedYears reads.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -123,7 +124,12 @@ describe('buildPlaceFeature — identity and required members', () => {
   it('upper-cases a known fclass and throws on an unknown one', () => {
     expect(buildPlaceFeature({ ...PLACE, fclass: 'h' }, OPTS).properties.fclasses).toEqual(['H']);
     expect(() => buildPlaceFeature({ ...PLACE, fclass: 'X' }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
-    expect(() => buildPlaceFeature({ ...PLACE, fclass: '' }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
+    for (const fclass of [7, true, ['P'], { P: 1 }]) {
+      expect(() => buildPlaceFeature({ ...PLACE, fclass }, OPTS)).toThrow(/nl-qfsbu.*fclass/);
+    }
+    for (const fclass of ['', '  ', null, undefined]) {
+      expect(buildPlaceFeature({ ...PLACE, fclass }, OPTS).properties).toEqual({ title: 'Abades' });
+    }
   });
   it('throws on a blank place_code or display_name, or a code that is not an NMTOKEN', () => {
     expect(() => buildPlaceFeature({ ...PLACE, place_code: '' }, OPTS)).toThrow(/missing place_code/);
@@ -425,4 +431,4 @@ describe('readDescriptionDates', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.7.0

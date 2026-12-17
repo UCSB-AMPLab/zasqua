@@ -4,11 +4,14 @@
  * `place_type` is optional in the data contract, and an export may carry
  * places with the field missing or null (every place of a federation that
  * has not typed its places yet). These tests build the smoke instance with
- * one place whose `place_type` is null and one whose field is absent, and
+ * one place whose `place_type` and `fclass` are null (as in an export
+ * from a federation that has typed none of its places) and one whose
+ * `place_type` field is absent, and
  * check that the build finishes, that the two untyped pages render with no
  * type badge, and that a typed place keeps its badge. The last test pins
  * the LPF generator's existing guard: it writes no `types` member for an
- * untyped place.
+ * untyped place, and that a place with no fclass is written without a
+ * fclasses member instead of being refused.
  *
  * @version v1.7.0
  */
@@ -39,7 +42,7 @@ describe('place without place_type', () => {
         const file = path.join(d, 'exports', 'places.json');
         const places = JSON.parse(fs.readFileSync(file, 'utf8'));
         for (const p of places) {
-          if (p.place_code === NULL_TYPE) p.place_type = null;
+          if (p.place_code === NULL_TYPE) { p.place_type = null; p.fclass = null; }
           if (p.place_code === NO_TYPE) delete p.place_type;
         }
         fs.writeFileSync(file, JSON.stringify(places), 'utf8');
@@ -72,5 +75,10 @@ describe('LPF feature for an untyped place', () => {
       const f = buildPlaceFeature({ place_code: 'nl-x1', label: 'X', display_name: 'X', fclass: 'P', place_type });
       expect(f.types).toBeUndefined();
     }
+  });
+
+  it('writes a place with a null fclass without fclasses', () => {
+    const f = buildPlaceFeature({ place_code: 'nl-x1', display_name: 'X', fclass: null, place_type: null });
+    expect(f.properties).toEqual({ title: 'X' });
   });
 });

@@ -144,7 +144,7 @@ describe('schema enforcement — string ids and null optional fields (Fisqua-sha
         ...e, date_earliest: null, date_latest: null, viaf_id: null, wikidata_id: null,
       }));
       const places = read('places.json').map((p) => ({
-        ...p, id: uuid(p.id), place_type: null, country_code: null, wikidata_id: null, tgn_id: null, whg_id: null, hgis_id: null,
+        ...p, id: uuid(p.id), place_type: null, fclass: null, country_code: null, wikidata_id: null, tgn_id: null, whg_id: null, hgis_id: null,
       }));
       write('descriptions.json', descriptions);
       write('repositories.json', repositories);

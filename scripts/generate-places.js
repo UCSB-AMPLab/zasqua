@@ -67,7 +67,7 @@
  *   DATA_DIR       — override the default exports directory (absolute path).
  *   PLACES_DIR     — override the default public/places output directory.
  *
- * @version v1.6.0
+ * @version v1.7.0
  */
 
 const fs = require('fs');
@@ -304,8 +304,14 @@ function buildPlaceFeature(input, opts = {}) {
   }
   const title = String(input.display_name).trim();
 
-  const fclass = typeof input.fclass === 'string' ? input.fclass.trim().toUpperCase() : '';
-  if (!FCLASSES.includes(fclass)) {
+  // fclass is optional in the contract: a place without one is written with
+  // no fclasses member, which LPF allows. A value that is set must still be
+  // one of the seven classes.
+  const rawFclass = input.fclass;
+  const fclassAbsent = rawFclass === null || rawFclass === undefined
+    || (typeof rawFclass === 'string' && rawFclass.trim() === '');
+  const fclass = fclassAbsent ? '' : String(rawFclass).trim().toUpperCase();
+  if (!fclassAbsent && (typeof rawFclass !== 'string' || !FCLASSES.includes(fclass))) {
     throw new Error(`[generate-places] ${code}: invalid fclass "${input.fclass}"`);
   }
 
@@ -331,7 +337,7 @@ function buildPlaceFeature(input, opts = {}) {
   const feature = {
     '@id': id,
     type: 'Feature',
-    properties: { title, fclasses: [fclass] },
+    properties: fclass ? { title, fclasses: [fclass] } : { title },
   };
   const attested = opts.attested;
   if (attested && !isBlank(attested.start)) {
@@ -768,4 +774,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.6.0
+// Version: v1.7.0
