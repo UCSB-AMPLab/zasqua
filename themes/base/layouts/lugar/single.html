@@ -41,8 +41,10 @@
 {{/* Labels: bundled vocab with the export's vocabulary.json applied */}}
 {{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
 
-{{ $typeLabel := index $vocab.placeTypes .Params.place_type }}
-{{ if not $typeLabel }}{{ $typeLabel = .Params.place_type }}{{ end }}
+{{/* place_type is optional in the contract: a place without one gets no
+     type label, and the header shows no type badge. */}}
+{{ $typeLabel := "" }}
+{{ with .Params.place_type }}{{ $typeLabel = index $vocab.placeTypes . | default . }}{{ end }}
 
 {{/* Country name for .Params.country_code (ISO 3166-1 alpha-3): the
      site's place.countries.<CODE> i18n key when it has one, else the name
@@ -86,7 +88,7 @@
   <div class="container">
     <h1 class="detail-title font-sans font-semibold text-stone-900">{{ .Params.display_name }}</h1>
     <div class="detail-meta text-sm text-stone-500">
-      <span class="level-badge">{{ $typeLabel }}</span>
+      {{ with $typeLabel }}<span class="level-badge">{{ . }}</span>{{ end }}
     </div>
   </div>
 </div>

@@ -17,7 +17,7 @@
       "place_code": { "type": "string" },
       "display_name": { "type": "string" },
       "label": { "type": "string" },
-      "place_type": { "type": "string" },
+      "place_type": { "type": ["string", "null"] },
       "fclass": { "type": "string" },
       "latitude": { "type": ["number", "null"] },
       "longitude": { "type": ["number", "null"] },
