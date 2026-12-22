@@ -10,6 +10,12 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
+## [1.7.1] — 2026-12-22
+
+### Fixed
+
+- **Descriptions on place pages.** Since 1.6.0, no description was listed on the page of a place linked to any description dated to a day or a month (`1723-03-15`, `1723-03`): only "Loading…" was shown. The descriptions are listed again.
+
 ## [1.7.0] — 2026-12-17
 
 ### Added
