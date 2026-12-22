@@ -25,7 +25,7 @@
  * undated ("Sin fecha") at the tail. Display still uses
  * `date_expression`; only the sort key changes.
  *
- * @version v1.6.0
+ * @version v1.7.1
  */
 
 // Main page logic — shard loading, role filters, description list with sort
@@ -133,9 +133,6 @@ function groupRolesByLabel(links, labels) {
       renderDescriptionList(timelineEl, links, activeRoles, sortMode);
     });
   });
-
-  buildRoleFilters(links);
-  renderDescriptionList(timelineEl, links, activeRoles, sortMode);
 
   // --- Role filters (pills) ---
 
@@ -315,6 +312,11 @@ function escapeHtml(str) {
             .replace(/'/g, '&#39;');
 }
 
+  // Last, so that every variable the helpers above use has its value: the
+  // rest of this function runs only once the shard has been fetched.
+  buildRoleFilters(links);
+  renderDescriptionList(timelineEl, links, activeRoles, sortMode);
+
 })();
 
 // Map initialisation — custom MapTiler Topo basemap + click tooltip
@@ -425,4 +427,4 @@ function escapeHtml(str) {
   }
 })();
 
-// Version: v1.6.0
+// Version: v1.7.1
