@@ -266,6 +266,7 @@
              {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-link-attributes='%s'` (replace (jsonify ($vocab.linkAttributes | default slice)) "'" `\u0027`) | safeHTMLAttr }}
+             data-name="{{ .Params.display_name }}"
              {{ with .Params.gender }}data-gender="{{ . }}"{{ end }}
              {{ printf `data-i18n='%s'` (jsonify (dict
                "focalIntro"       (dict "one" (i18n "entity.focal.intro" 1) "other" (i18n "entity.focal.intro" 2))
@@ -283,6 +284,7 @@
                "graphEmpty"       (i18n "entity.graphEmpty")
                "timelineFilteredEmpty" (i18n "entity.timelineFilteredEmpty")
                "timelineMore"     (i18n "entity.timelineMore")
+               "certainty"        (partial "certainty-i18n.html" .)
                "asRecorded"       (i18n "description.asRecorded")
                "noDateLabel"      (i18n "entity.noDateLabel")
                "shardError"       (i18n "entity.shardError")

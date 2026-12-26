@@ -1744,6 +1744,7 @@ class EntityExplorer {
     title.textContent = this._i18n.cardRelations || '';
     wrap.appendChild(title);
 
+    let signs = false;
     lines.slice(0, CARD_RELATIONS).forEach(line => {
       const p = relationLineParts(this._relationForms, line, entityMeta && entityMeta.gender, lang, this._relationLabels);
       const row = document.createElement('div');
@@ -1761,12 +1762,27 @@ class EntityExplorer {
         });
       }
       row.appendChild(name);
+      const marks = certaintyMarks(line, {
+        forms: this._relationForms, siteLang: lang, strings: this._i18n.certainty,
+        name: entityMeta && (entityMeta.name || entityMeta.label), relatedName: line.related_name,
+      });
+      if (marks.close) {
+        signs = true;
+        row.insertAdjacentHTML('afterbegin', marks.open);
+        row.insertAdjacentHTML('beforeend', marks.close);
+      }
       const count = document.createElement('span');
       count.className = 'count';
       count.textContent = ' \u00b7 ' + this._fmt.format(line.count);
       row.appendChild(count);
       wrap.appendChild(row);
     });
+    if (signs) {
+      const key = document.createElement('p');
+      key.className = 'cert-key';
+      key.textContent = (this._i18n.certainty || {}).key || '';
+      wrap.appendChild(key);
+    }
 
     if (lines.length > CARD_RELATIONS) {
       const all = document.createElement('a');

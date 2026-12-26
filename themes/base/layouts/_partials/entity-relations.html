@@ -15,7 +15,10 @@
   relation role without forms shows its standalone label, or its code,
   and the name after it. A line with more than five descriptions lists
   three and puts the rest in a closed fold, «Ver las {count}
-  descripciones». Nothing is printed for a person without relations.
+  descripciones». When every description of a line has the same certainty
+  the sign is on the phrase (certainty-marks.html); when they differ it is
+  on each description. A line explaining the signs ends the section when
+  any is printed. Nothing is printed for a person without relations.
   Input: the entity page
   Version: v1.8.0
 */}}
@@ -27,6 +30,7 @@
 {{ range $vocab.roleGroupOrder }}{{ $groups = $groups | append .id }}{{ end }}
 {{ range $lines }}{{ if and .group (not (in $groups .group)) }}{{ $groups = $groups | append .group }}{{ end }}{{ end }}
 {{ $groups = $groups | append "" }}
+{{ $signs := false }}
 <section id="relaciones" class="detail-section">
   <h3 class="font-semibold text-stone-400">{{ i18n "entity.sections.relations" }}</h3>
   {{ range $g := $groups }}
@@ -47,9 +51,17 @@
             {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
             {{ $lang = $l.lang }}{{ $form = $l.text }}
           {{ end }}
+          {{ $line := . }}
+          {{ $marks := partial "certainty-marks.html" (dict "vocab" $vocab "certainty" .certainty "derived_from" .derived_from "name" $p.display_name "related_name" .related_name) }}
+          {{ if $marks }}{{ $signs = true }}{{ else }}{{ $marks = dict "open" "" "close" "" }}{{ end }}
+          {{ $docs := slice }}
+          {{ range .docs }}
+            {{ $m := partial "certainty-marks.html" (dict "vocab" $vocab "certainty" .certainty "derived_from" .derived_from "name" $p.display_name "related_name" $line.related_name "alone" true) }}
+            {{ if $m }}{{ $signs = true }}{{ end }}
+            {{ $docs = $docs | append (dict "doc" . "marks" $m) }}
+          {{ end }}
           <li class="entity-relation">
-            <div class="entity-relation-phrase"><span{{ with $lang }} lang="{{ . }}"{{ end }}>{{ strings.FirstUpper $form }}{{ with $connector }} {{ . }}{{ end }} {{ if .related_has_page }}<a href="/{{ .related_to }}/">{{ $name }}</a>{{ else }}{{ $name }}{{ end }}</span><span class="entity-relation-count">{{ replace (i18n "entity.relationDocs" .count) "{count}" (lang.FormatNumber 0 .count) }}</span></div>
-            {{ $docs := .docs }}
+            <div class="entity-relation-phrase">{{ $marks.open }}<span{{ with $lang }} lang="{{ . }}"{{ end }}>{{ strings.FirstUpper $form }}{{ with $connector }} {{ . }}{{ end }} {{ if .related_has_page }}<a href="/{{ .related_to }}/">{{ $name }}</a>{{ else }}{{ $name }}{{ end }}</span>{{ $marks.close }}<span class="entity-relation-count">{{ replace (i18n "entity.relationDocs" .count) "{count}" (lang.FormatNumber 0 .count) }}</span></div>
             {{ $shown := $docs }}
             {{ $rest := slice }}
             {{ if gt (len $docs) 5 }}{{ $shown = first 3 $docs }}{{ $rest = after 3 $docs }}{{ end }}
@@ -69,6 +81,7 @@
       </ul>
     {{ end }}
   {{ end }}
+  {{ if $signs }}<p class="cert-key">{{ i18n "certainty.key" }}</p>{{ end }}
 </section>
 {{ end }}
 {{/* Version: v1.8.0 */}}

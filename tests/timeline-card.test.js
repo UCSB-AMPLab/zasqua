@@ -40,6 +40,7 @@ function renderer(globals) {
     var _entityRoleLabels = ${JSON.stringify(globals.labels)};
     var _entityRelationForms = ${JSON.stringify(globals.forms)};
     var _entityLinkAttributes = ${JSON.stringify(globals.attributes)};
+    var _entityName = 'María';
     var _entityGender = ${JSON.stringify(globals.gender)};
     function _pageLocale() { return 'es'; }
     function markDate(text) { return text; }
@@ -242,6 +243,27 @@ describe('firstUpper', () => {
     expect(firstUpper('esposa de')).toBe('Esposa de');
     expect(firstUpper('ñapa')).toBe('Ñapa');
     expect(firstUpper('')).toBe('');
+  });
+});
+
+describe('certainty on the timeline', () => {
+  const certainty = { doubtful: 'Lectura dudosa', key: 'clave' };
+  const render = renderer({ i18n: { certainty }, labels: {}, forms: FORMS, attributes: [], gender: 'female' });
+  const spouse = extra => doc('d1', { role: 'spouse', related_to: 'ne-2', related_name: 'Gómez', ...extra });
+
+  it('marks a doubtful phrase and explains the signs after the cards', () => {
+    const html = render([spouse({ relation_certainty: 'doubtful' }), doc('d2', { role: 'mentioned' })], null);
+    expect(html).toMatch(/Gómez<\/a><abbr class="cert-sign cert-sign-q" title="Lectura dudosa"/);
+    expect(html.endsWith('<p class="cert-key">clave</p>')).toBe(true);
+  });
+
+  it('marks nothing when another link of the card states the relation', () => {
+    expect(render([spouse({ relation_certainty: 'doubtful' }), spouse({})], null)).not.toContain('cert-');
+  });
+
+  it('keeps the sign outside a phrase in another language', () => {
+    const html = render([doc('d1', { role: 'ward', related_to: 'ne-2', related_name: 'Ana', relation_certainty: 'doubtful' })], null);
+    expect(html).toMatch(/<span lang="en">Ward of <a [^>]*>Ana<\/a><\/span><abbr/);
   });
 });
 

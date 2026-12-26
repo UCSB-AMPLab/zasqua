@@ -1,5 +1,7 @@
 'use strict';
 
+const { mergeCertainty, agreedCertainty } = require('./relation-certainty.js');
+
 /**
  * Relations of each person across descriptions
  *
@@ -18,7 +20,9 @@
  * description, such as two `wife` links, make one line with one
  * description, whose fields come from the first link that has each. Lines
  * are ordered by their first description's date. A link without a
- * reference code is left out.
+ * reference code is left out. Each description also carries how certain
+ * the relation is there (`certainty`, with `derived_from` when known; see
+ * relation-certainty.js), left out when the document states it.
  *
  * `attachRelations(relations, ctx)` runs in generate-content and gives each
  * line what the page needs and the lookup does not carry: the relation
@@ -31,6 +35,8 @@
  * `ctx.descPageCodes`), and the count. A description's title, dates and
  * date certainty that no link carried are taken from descriptions.json
  * (`ctx.descByCode`), and the descriptions and lines are sorted again.
+ * When every description of a line has the same certainty it moves to the
+ * line, for the sign on the phrase; otherwise each description keeps its own.
  * The template groups the lines by role group and builds the
  * phrase in the site language.
  *
@@ -72,7 +78,12 @@ function docFields(link) {
   return out;
 }
 
-function collectEntityRelations(entityLinks) {
+/**
+ * @param {object[]} entityLinks — entity_links.json
+ * @param {Map<object, object>} [sources] — derivedSources' result
+ * @returns {Object<string, object[]>}
+ */
+function collectEntityRelations(entityLinks, sources = new Map()) {
   const byEntity = new Map();
   for (const link of entityLinks || []) {
     if (!link || !link.entity_code || typeof link.related_to !== 'string' || !link.related_to.trim()) continue;
@@ -83,8 +94,10 @@ function collectEntityRelations(entityLinks) {
     if (!byEntity.has(link.entity_code)) byEntity.set(link.entity_code, new Map());
     const lines = byEntity.get(link.entity_code);
     const key = JSON.stringify([role, related]);
-    if (!lines.has(key)) lines.set(key, { role, related_to: related, docs: new Map() });
-    const docs = lines.get(key).docs;
+    if (!lines.has(key)) lines.set(key, { role, related_to: related, docs: new Map(), records: new Map() });
+    const { docs, records } = lines.get(key);
+    if (!records.has(link.reference_code)) records.set(link.reference_code, []);
+    records.get(link.reference_code).push({ relation_certainty: link.relation_certainty, derived_from: sources.get(link) });
     const fields = docFields(link);
     if (!docs.has(link.reference_code)) {
       docs.set(link.reference_code, { reference_code: link.reference_code, title: '', date_expression: '', date_start: null, ...fields });
@@ -93,10 +106,14 @@ function collectEntityRelations(entityLinks) {
       for (const [k, v] of Object.entries(fields)) if (!doc[k]) doc[k] = v;
     }
   }
+  const withCertainty = line => [...line.docs.values()].map(doc => {
+    const merged = mergeCertainty(line.records.get(doc.reference_code));
+    return merged.certainty ? { ...doc, ...merged } : doc;
+  });
   const out = {};
   for (const [code, lines] of byEntity) {
     out[code] = [...lines.values()]
-      .map(line => ({ role: line.role, related_to: line.related_to, docs: [...line.docs.values()].sort(byDateThenCode) }))
+      .map(line => ({ role: line.role, related_to: line.related_to, docs: withCertainty(line).sort(byDateThenCode) }))
       .sort(byFirstDate);
   }
   return out;
@@ -122,7 +139,7 @@ function yearOf(dateStart) {
  *   pageCodes?: Set<code> of the entities that get a page,
  *   descByCode?: Map<reference_code, description>,
  *   descPageCodes?: Set<reference_code> of the descriptions that get a page }
- * @returns {object[]} the lines with group, related_name, related_has_page, count and each doc's year
+ * @returns {object[]} the lines with group, related_name, related_has_page, count, certainty and each doc's year
  */
 function attachRelations(lines, ctx) {
   const descByCode = ctx.descByCode || new Map();
@@ -139,6 +156,8 @@ function attachRelations(lines, ctx) {
         has_page: !ctx.descPageCodes || ctx.descPageCodes.has(d.reference_code),
       };
     }).sort(byDateThenCode);
+    const agreed = agreedCertainty(docs.map(d => ({ certainty: d.certainty || '', ...(d.derived_from ? { derived_from: d.derived_from } : {}) })));
+    if (agreed) for (const d of docs) { delete d.certainty; delete d.derived_from; }
     return {
       role: line.role,
       group: lineGroup(ctx.relationGroups.get(line.role)),
@@ -146,6 +165,7 @@ function attachRelations(lines, ctx) {
       related_name: name || line.related_to,
       related_has_page: Boolean(other) && (!ctx.pageCodes || ctx.pageCodes.has(line.related_to)),
       count: docs.length,
+      ...(agreed && agreed.certainty ? agreed : {}),
       docs,
     };
   });

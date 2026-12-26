@@ -1224,6 +1224,15 @@
   .entity-thin-notice .material-symbols-outlined { font-size: 18px; color: var(--color-stone-400); margin-top: 1px; }
   .entity-thin-notice a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); text-underline-offset: 2px; }
 
+  /* Signs for how certain a relation is, and the line explaining them.
+     .cert-text is the sign's meaning for screen readers. */
+  .cert-sign { color: var(--color-stone-500); font-style: normal; text-decoration: none; cursor: help; }
+  .cert-sign-q { font-size: 0.8em; margin-left: 0.15rem; }
+  .cert-bracket { color: var(--color-stone-400); }
+  .cert-derived-sign { font-size: 0.85em; margin-left: 0.2rem; }
+  .cert-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .cert-key { font-size: 0.75rem; color: var(--color-stone-500); border-top: 1px solid var(--color-stone-200); margin: 0.75rem 0 0; padding-top: 6px; }
+
   /* Relaciones section of the entity page: one line per relation and other
      party, the attesting descriptions under it, grouped by role group. */
   .entity-relations { list-style: none; margin: 0; padding: 0; }

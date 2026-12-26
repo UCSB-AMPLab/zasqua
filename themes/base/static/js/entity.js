@@ -62,6 +62,8 @@ var _entityI18n = {};             // app-label blob
 var _entityRelationForms = Object.create(null);
 var _entityLinkAttributes = [];
 var _entityGender = '';
+// The entity's bare display name, which the sign of a derived relation quotes
+var _entityName = '';
 
 // Role groups, in display order, with the role codes each holds (display
 // labels come from _entityRoleGroupLabels, keyed by these group IDs).
@@ -134,7 +136,7 @@ function parseLabelMap(raw) {
 // the export's role codes and group ids. roleCode gives that form ('' for
 // a link without a role).
 function roleCode(role) {
-  return role ? String(role).toLowerCase() : '';
+  return role ? String(role).trim().toLowerCase() : '';
 }
 
 // The key a link is filtered and counted under: its role code, or
@@ -222,12 +224,13 @@ function descriptionCount(links) {
 
 // What a card shows, gathered from its links, each value once: the role
 // keys for the badges, one relation phrase per role and other party, the
-// names as written (on the card), and in the fold the honorifics, the
+// certainty of each phrase, the names as written (on the card), and in the fold the honorifics, the
 // attribute values by key, the roles as written and the notes. The shard
 // leaves out what repeats the display name or the role.
 function timelineCardFields(card, forms, gender, siteLang) {
   var out = { keys: [], phrases: [], names: [], honorifics: [], attributes: Object.create(null), rolesAsWritten: [], notes: [] };
   var seenPhrase = Object.create(null);
+  var linksByPhrase = Object.create(null);
   var push = function (list, value) {
     var v = value === null || value === undefined ? '' : String(value).trim();
     if (v && list.indexOf(v) === -1) list.push(v);
@@ -237,11 +240,13 @@ function timelineCardFields(card, forms, gender, siteLang) {
     if (key && out.keys.indexOf(key) === -1) out.keys.push(key);
     if (link.related_to && link.related_name) {
       var id = roleCode(link.role) + '\u0000' + link.related_to;
+      (linksByPhrase[id] = linksByPhrase[id] || []).push(link);
       if (!seenPhrase[id]) {
         var parts = relationPhraseParts(forms, roleCode(link.role), gender, link.related_name, siteLang);
         if (parts) {
           seenPhrase[id] = true;
           parts.code = link.related_to;
+          parts.id = id;
           // The other party has no page to link to
           if (link.related_no_page) parts.unlinked = true;
           out.phrases.push(parts);
@@ -259,6 +264,15 @@ function timelineCardFields(card, forms, gender, siteLang) {
         push(out.attributes[k], attrs[k]);
       });
     }
+  });
+  // The certainty of each phrase, over the card's links that record it
+  out.phrases.forEach(function (p) {
+    var merged = mergeCertainty(linksByPhrase[p.id]);
+    if (merged.certainty) {
+      p.certainty = merged;
+      p.relatedName = linksByPhrase[p.id][0].related_name;
+    }
+    delete p.id;
   });
   return out;
 }
@@ -285,6 +299,7 @@ function _initEntityVocab() {
     if (Array.isArray(attrs)) _entityLinkAttributes = attrs.filter(function (a) { return a && a.key && a.label; });
   } catch (e) {}
   _entityGender = introEl.dataset.gender || '';
+  _entityName = introEl.dataset.name || '';
   if (introEl.dataset.roleGroups) {
     try {
       var groups = JSON.parse(introEl.dataset.roleGroups);
@@ -1255,14 +1270,18 @@ function renderTimeline(container, links, activeRoles) {
 
   var all = datedByStart.concat(datedByExprOnly, undated.length > 0 ? [null] : [], undated);
   var html = '';
+  var signs = false;
   for (var j = 0; j < all.length; j++) {
     if (all[j] === null) {
       html += '<div class="timeline-no-date">' + escapeHtml(_entityI18n.noDateLabel || '') + '</div>';
       continue;
     }
     var isLast = (j === all.length - 1);
-    html += renderTimelineEntry(all[j], isLast);
+    var entry = renderTimelineEntry(all[j], isLast);
+    if (entry.indexOf('class="cert-sign') !== -1) signs = true;
+    html += entry;
   }
+  if (signs) html += '<p class="cert-key">' + escapeHtml((_entityI18n.certainty || {}).key || '') + '</p>';
 
   container.innerHTML = html;
 }
@@ -1296,10 +1315,15 @@ function renderTimelineEntry(card, isLast) {
     html += '<span class="timeline-role-badge">' + escapeHtml(roleKeyLabel(_entityRoleLabels, key)) + '</span>';
   });
   f.phrases.forEach(function (p) {
-    html += '<p class="timeline-relation"' + (p.lang ? ' lang="' + escapeHtml(p.lang) + '"' : '') + '>' +
+    var marks = certaintyMarks(p.certainty, {
+      forms: _entityRelationForms, siteLang: _pageLocale(), strings: _entityI18n.certainty,
+      name: _entityName, relatedName: p.relatedName
+    });
+    // The signs are in the site's language, whatever the phrase's is
+    html += '<p class="timeline-relation">' + marks.open + (p.lang ? '<span lang="' + escapeHtml(p.lang) + '">' : '') +
       escapeHtml(firstUpper(p.form)) + (p.connector ? ' ' + escapeHtml(p.connector) : '') +
       ' ' + (p.unlinked ? escapeHtml(p.name)
-        : '<a href="/' + escapeHtml(String(p.code).replace(/[?#]/g, '')) + '/">' + escapeHtml(p.name) + '</a>') + '</p>';
+        : '<a href="/' + escapeHtml(String(p.code).replace(/[?#]/g, '')) + '/">' + escapeHtml(p.name) + '</a>') + (p.lang ? '</span>' : '') + marks.close + '</p>';
   });
   // A description without a title is linked by its reference code
   html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(first.title || card.reference_code) + '</a>';

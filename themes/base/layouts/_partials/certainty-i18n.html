@@ -1,0 +1,16 @@
+{{/*
+  Strings of the certainty signs for the browser —
+  _partials/certainty-i18n.html
+  Returns the `certainty` member of a page's data-i18n blob, which
+  certaintyMarks in static/js/relations.js reads. Used by the entity page
+  (timeline) and the entities explorer (selected-entity card).
+  Version: v1.8.0
+*/}}
+{{ return (dict
+  "doubtful"     (i18n "certainty.doubtful")
+  "inferred"     (i18n "certainty.inferred")
+  "derived"      (i18n "certainty.derived")
+  "derivedTitle" (i18n "certainty.derivedTitle")
+  "key"          (i18n "certainty.key")
+) }}
+{{/* Version: v1.8.0 */}}

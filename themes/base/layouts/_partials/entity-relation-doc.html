@@ -6,9 +6,11 @@
   path does; the code is shown as recorded. A description without a page
   in this build (`has_page` false, under DEV_LIMIT) shows its title
   unlinked.
-  Input: a doc from a relation line (year, date_certainty, title,
-  reference_code)
+  The sign for how certain the relation is in this description, when the
+  line's descriptions differ, comes last.
+  Input: a dict with doc, from a relation line (year, date_certainty,
+  title, reference_code), and marks, from certainty-marks.html, or nil
   Version: v1.8.0
 */}}
-<li>{{ with .year }}{{ partial "date-mark.html" (dict "text" . "certainty" $.date_certainty) }} · {{ end }}{{ if .has_page }}<a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title | default .reference_code }}</a>{{ else }}{{ .title | default .reference_code }}{{ end }}<span class="ref">{{ .reference_code }}</span></li>
+<li>{{ with .doc.year }}{{ partial "date-mark.html" (dict "text" . "certainty" $.doc.date_certainty) }} · {{ end }}{{ if .doc.has_page }}<a href="/{{ replaceRE `[?#]` "" .doc.reference_code }}/">{{ .doc.title | default .doc.reference_code }}</a>{{ else }}{{ .doc.title | default .doc.reference_code }}{{ end }}<span class="ref">{{ .doc.reference_code }}</span>{{ with .marks }}{{ .close }}{{ end }}</li>
 {{/* Version: v1.8.0 */}}

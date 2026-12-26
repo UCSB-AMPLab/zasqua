@@ -234,6 +234,14 @@ examplesIntro = "Or start with one of these examples:"
 examplesConj = "or"
 examplesConjBeforeO = "or"
 
+# Signs for how certain a relation between two people is
+[certainty]
+doubtful = "Doubtful reading"
+inferred = "Inferred by the cataloguer"
+derived = "Reciprocal role"
+derivedTitle = "Reciprocal role. In the document: {phrase}"
+key = "[?] doubtful reading · [ ] inferred by the cataloguer · ⇄ reciprocal role: the document gives only the other party's"
+
 [entity.legend]
 person = "Person"
 corporate = "Institution"

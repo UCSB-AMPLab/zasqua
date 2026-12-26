@@ -26,6 +26,10 @@
   attribute with a value, in the vocabulary's order, the deployment's
   label then the values as written; and the notes.
 
+  How certain each relation is shows as a sign on its phrase
+  (certainty-marks.html): none when the document states it. When any sign is
+  printed, a line after the rows explains the signs.
+
   Order: by the earliest role group among the person's links, in the
   order of the vocabulary's role groups, a relation link counting in its
   relation role's group (roles in no group come last); then by the lowest
@@ -83,6 +87,7 @@
   {{ end }}
 {{ end }}
 
+{{ $signs := false }}
 <div class="detail-section">
   <h3>{{ i18n "description.entitiesHeader" }}</h3>
   {{ range sort $rows "key" }}
@@ -106,11 +111,13 @@
           {{ $id := printf "r:%q:%q" .role .related_to }}
           {{ if not (in $seen $id) }}
             {{ $seen = $seen | append $id }}
+            {{ $marks := partial "certainty-marks.html" (dict "vocab" $vocab "certainty" $link.certainty "derived_from" $link.derived_from "name" $p.display_name "related_name" $link.related_name) }}
+            {{ if $marks }}{{ $signs = true }}{{ else }}{{ $marks = dict "open" "" "close" "" }}{{ end }}
             {{ with partial "relation-phrase.html" (dict "vocab" $vocab "role" .role "gender" $p.gender "name" .related_name) }}
-              {{ $phrases = $phrases | append (merge . (dict "code" $link.related_to "unlinked" $link.related_no_page)) }}
+              {{ $phrases = $phrases | append (merge . (dict "code" $link.related_to "unlinked" $link.related_no_page "marks" $marks)) }}
             {{ else }}
               {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
-              {{ $phrases = $phrases | append (dict "form" $l.text "lang" $l.lang) }}
+              {{ $phrases = $phrases | append (dict "form" $l.text "lang" $l.lang "marks" $marks) }}
             {{ end }}
           {{ end }}
         {{ end }}
@@ -122,11 +129,13 @@
           {{- end -}}
           {{- range $i, $r := $phrases -}}
             {{ if or $i $labels }}<span class="sep" aria-hidden="true">·</span>{{ end }}
+            {{- $r.marks.open -}}
             {{- if $r.code -}}
               <span class="entity-link-relation"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}{{ with $r.connector }} {{ . }}{{ end }} {{ if $r.unlinked }}{{ $r.name }}{{ else }}<a href="/{{ $r.code }}/">{{ $r.name }}</a>{{ end }}</span>
             {{- else -}}
               <span class="entity-link-role"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}</span>
             {{- end -}}
+            {{- $r.marks.close -}}
           {{- end -}}
         </div>
       {{ end }}
@@ -170,6 +179,7 @@
       </p>
     </details>
   {{ end }}
+  {{ if $signs }}<p class="cert-key">{{ i18n "certainty.key" }}</p>{{ end }}
 </div>
 
 {{/* Version: v1.8.0 */}}

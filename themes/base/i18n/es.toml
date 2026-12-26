@@ -234,6 +234,14 @@ examplesIntro = "También puedes empezar por uno de estos ejemplos:"
 examplesConj = "o"
 examplesConjBeforeO = "u"
 
+# Signs for how certain a relation between two people is
+[certainty]
+doubtful = "Lectura dudosa"
+inferred = "Inferido al catalogar"
+derived = "Rol recíproco"
+derivedTitle = "Rol recíproco. En el documento: {phrase}"
+key = "[?] lectura dudosa · [ ] inferido al catalogar · ⇄ rol recíproco: el documento solo indica el de la otra parte"
+
 [entity.legend]
 person = "Persona"
 corporate = "Institución"

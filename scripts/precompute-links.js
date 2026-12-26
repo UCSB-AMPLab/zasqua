@@ -92,6 +92,7 @@ const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
+const { derivedSources } = require('./enrichment/relation-certainty.js');
 const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
@@ -111,7 +112,7 @@ const LINK_DISPLAY_FIELDS = [
   'related_to', 'relation_certainty', 'attribution_certainty',
 ];
 
-function compactLink(link, displayName) {
+function compactLink(link, displayName, derivedFrom) {
   const out = { role: link.role ? String(link.role) : '' };
   for (const field of LINK_DISPLAY_FIELDS) {
     const v = link[field];
@@ -122,6 +123,7 @@ function compactLink(link, displayName) {
     if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) continue;
     out[field] = v;
   }
+  if (derivedFrom) out.derived_from = derivedFrom;
   if (typeof link.sequence === 'number' && link.sequence !== 0) out.sequence = link.sequence;
   return out;
 }
@@ -169,6 +171,7 @@ async function runGuardedMain(instanceRoot) {
   let entityIndex = [];
   // entity code → relation lines (enrichment/entity-relations.js)
   let relationsByEntity = {};
+  let relationSources = new Map();
   // Codes of the entities the site builds no page for
   let withoutPage = new Set();
 
@@ -257,11 +260,14 @@ async function runGuardedMain(instanceRoot) {
     const vocabulary = fs.existsSync(vocabularyPath) ? JSON.parse(fs.readFileSync(vocabularyPath, 'utf8')) : null;
     const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(root));
     const nameByCode = new Map(entities.map(e => [e.entity_code, e.display_name]));
+    // For each derived relation, the role the document gives the other party
+    relationSources = derivedSources(entityLinks, vocabulary,
+      new Map(entities.filter(e => typeof e.gender === 'string' && e.gender).map(e => [e.entity_code, e.gender])));
 
     for (const code of entityCodesToWrite) {
       const shardPath = path.join(entityShardsDir, `${code}.json`);
       const rows = byEntity.get(code);
-      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode, withoutPage);
+      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode, withoutPage, relationSources);
       fs.writeFileSync(shardPath, JSON.stringify(rows.map((row, i) => ({ ...row, ...extra[i] }))));
       entityShardCount++;
       if (entityShardCount % 10000 === 0) {
@@ -324,7 +330,7 @@ async function runGuardedMain(instanceRoot) {
 
     // Each person's relation lines (role and other party), counted in the
     // index for the explorer's tooltips, as the Relaciones section lists them
-    relationsByEntity = collectEntityRelations(entityLinks);
+    relationsByEntity = collectEntityRelations(entityLinks, relationSources);
     entityIndex = entities.filter(e => !withoutPage.has(e.entity_code)).map(e => ({
       entity_code: e.entity_code,
       display_name: e.display_name,
@@ -523,7 +529,7 @@ async function runGuardedMain(instanceRoot) {
         entMap.set(code, entry);
       }
       const person = entMap.get(code);
-      person.links.push(compactLink(link, person.display_name));
+      person.links.push(compactLink(link, person.display_name, relationSources.get(link)));
     }
 
     const descEntityLookup = {};

@@ -25,6 +25,13 @@
  * label, as the entity page does; `parseObjectMap` reads the vocabulary
  * attributes.
  *
+ * `certaintyMarks` gives the signs for how certain a relation is, as
+ * _partials/certainty-marks.html prints them: «[?]» for a doubtful
+ * reading, square brackets for what the cataloguer inferred, «⇄» for a
+ * role that is the reciprocal of the one in the document. `mergeCertainty`
+ * and `agreedCertainty` decide which one several links or descriptions
+ * share, as scripts/enrichment/relation-certainty.js does.
+ *
  * Load order: before entity.js on the entity page, and before
  * infinite-bipartite-explorer.js and entity-explorer.js on /entidades/.
  * The functions are page globals; neither of those files defines one of
@@ -96,10 +103,69 @@ function relationKeyOf(link) {
   return { role: role, related_to: related };
 }
 
+// The certainty a link carries, or '' when the document states the
+// relation or the value is not one the site knows.
+function certaintyOf(link) {
+  var c = link && link.relation_certainty;
+  return c === 'doubtful' || c === 'inferred' || c === 'derived' ? c : '';
+}
+
+// The certainty of links recording one relation in one description: ''
+// when any is stated, else the first one's, with its derived_from.
+function mergeCertainty(links) {
+  if (links.some(function (l) { return !certaintyOf(l); })) return { certainty: '' };
+  var out = { certainty: certaintyOf(links[0]) };
+  if (out.certainty === 'derived' && links[0].derived_from) out.derived_from = links[0].derived_from;
+  return out;
+}
+
+// The certainty of a relation over its descriptions, given one item per
+// description; '' when they differ. derived_from is kept when all agree.
+function agreedCertainty(items) {
+  var first = items[0];
+  if (!first || items.some(function (i) { return i.certainty !== first.certainty; })) return { certainty: '' };
+  var out = { certainty: first.certainty };
+  var from = JSON.stringify(first.derived_from);
+  if (first.derived_from && items.every(function (i) { return JSON.stringify(i.derived_from) === from; })) out.derived_from = first.derived_from;
+  return out;
+}
+
+// The HTML to print before and after a relation phrase: { open, close },
+// both '' for a stated relation. `item` has certainty and derived_from,
+// { role, gender, doubtful } of the side the document gives; `ctx` has the
+// label forms, the site language, the strings of the page's `certainty`
+// blob, and the names of the person and the other
+// party, from which the title of «⇄» quotes the document.
+function certaintyMarks(item, ctx) {
+  var none = { open: '', close: '' };
+  var strings = ctx.strings || {};
+  var c = item && item.certainty;
+  if (c !== 'doubtful' && c !== 'inferred' && c !== 'derived') return none;
+  var title = strings[c] || '';
+  var from = item.derived_from;
+  if (c === 'derived' && from && ctx.name && ctx.relatedName) {
+    var p = relationPhraseParts(ctx.forms, from.role, from.gender, ctx.name, ctx.siteLang);
+    if (p && !p.lang && strings.derivedTitle) {
+      var phrase = ctx.relatedName + ', ' + p.form + (p.connector ? ' ' + p.connector : '') + ' ' + p.name + (from.doubtful ? ' [?]' : '');
+      title = strings.derivedTitle.split('{phrase}').join(phrase);
+    }
+  }
+  // Quotes too: the title is an attribute value
+  var t = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  var mark = function (cls, sign) {
+    return '<abbr class="cert-sign ' + cls + '" title="' + t + '" aria-hidden="true">' + sign + '</abbr>';
+  };
+  var text = '<span class="cert-text"> (' + t + ')</span>';
+  if (c === 'doubtful') return { open: '', close: mark('cert-sign-q', '[?]') + text };
+  if (c === 'inferred') return { open: mark('cert-bracket', '['), close: mark('cert-bracket', ']') + text };
+  return { open: '', close: mark('cert-derived-sign', '\u21c4') + text };
+}
+
 // One line per relation role and other party among `links`:
 // { role, related_to, related_name, count }, where count is the number of
 // descriptions that record it, plus no_page: true when the other party has
-// no page. With `groupRank` (role code → position of
+// no page, and certainty, with derived_from, when every description has
+// the same one. With `groupRank` (role code → position of
 // its role group, as relationGroupRank gives it), lines are ordered by
 // group first, as the Relaciones section groups them; within a group, by
 // the earliest of their descriptions' dates, undated last, then by the
@@ -115,7 +181,8 @@ function relationLines(links, groupRank) {
     var line = byKey.get(id);
     if (!line.related_name && link.related_name) line.related_name = String(link.related_name);
     if (link.related_no_page) line.no_page = true;
-    if (!line.refs[link.reference_code]) { line.refs[link.reference_code] = true; line.count++; }
+    if (!line.refs[link.reference_code]) { line.refs[link.reference_code] = []; line.count++; }
+    line.refs[link.reference_code].push(link);
     var key = dateSortKey(link.date_start);
     if (key !== null && (line.first === null || key < line.first)) line.first = key;
   });
@@ -136,6 +203,11 @@ function relationLines(links, groupRank) {
     .map(function (line) {
       var out = { role: line.role, related_to: line.related_to, related_name: line.related_name || line.related_to, count: line.count };
       if (line.no_page) out.no_page = true;
+      var agreed = agreedCertainty(Object.keys(line.refs).map(function (ref) { return mergeCertainty(line.refs[ref]); }));
+      if (agreed.certainty) {
+        out.certainty = agreed.certainty;
+        if (agreed.derived_from) out.derived_from = agreed.derived_from;
+      }
       return out;
     });
 }

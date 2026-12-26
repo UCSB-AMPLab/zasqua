@@ -70,6 +70,8 @@
 
 'use strict';
 
+const { mergeCertainty } = require('./relation-certainty.js');
+
 // More bare rows than this with the same role go into the fold.
 const FOLD_THRESHOLD = 12;
 
@@ -215,7 +217,7 @@ function relatedCode(link) {
 }
 
 function visibleLinkFields(link, displayFolded, ctx) {
-  const role = String(link.role || '').toLowerCase();
+  const role = String(link.role || '').trim().toLowerCase();
   const isRelation = relatedCode(link) !== '';
   const out = { role };
   const name = link.name_as_recorded ? String(link.name_as_recorded).trim() : '';
@@ -264,10 +266,11 @@ function personRecord(entry, index, ctx) {
     const role = seen.role;
     if (role) pushOnce(roles, role);
     const out = { role };
-    if (link.related_to) {
-      out.related_to = link.related_to;
+    const related = relatedCode(link);
+    if (related) {
+      out.related_to = related;
       // The other party is always linked to the same description.
-      const other = ctx.peopleInDescription && ctx.peopleInDescription.get(link.related_to);
+      const other = ctx.peopleInDescription && ctx.peopleInDescription.get(related);
       const otherName = other && other.display_name ? String(other.display_name).trim() : '';
       if (otherName) out.related_name = otherName;
       if (other && other.no_page) out.related_no_page = true;
@@ -277,6 +280,7 @@ function personRecord(entry, index, ctx) {
       }
     }
     if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
+    if (link.derived_from) out.derived_from = link.derived_from;
     if (link.attribution_certainty) out.attribution_certainty = link.attribution_certainty;
 
     if (seen.name_as_recorded) pushOnce(names, seen.name_as_recorded);
@@ -295,6 +299,22 @@ function personRecord(entry, index, ctx) {
 
   for (const [key, group] of ctx.hiddenWhenGroup) {
     if (relationGroups.has(group)) delete attributes[key];
+  }
+
+  // The page prints one phrase per role and other party, from the first of
+  // their links, so that link carries the certainty of them all.
+  const relations = new Map();
+  for (const link of outLinks) {
+    if (!link.related_to) continue;
+    const key = JSON.stringify([link.role, link.related_to]);
+    if (!relations.has(key)) relations.set(key, []);
+    relations.get(key).push(link);
+  }
+  for (const same of relations.values()) {
+    const { certainty, derived_from } = mergeCertainty(same);
+    if (certainty) same[0].certainty = certainty;
+    if (derived_from) same[0].derived_from = derived_from;
+    else delete same[0].derived_from;
   }
 
   const as_recorded = [...names, ...rolesAsWritten];
@@ -340,9 +360,11 @@ function personRecord(entry, index, ctx) {
  * @param {object} ctx — from linkDisplayContext()
  * @param {Map<string, string>} nameByCode — entity code → display name
  * @param {Set<string>} [withoutPage] — codes of the entities without a page
+ * @param {Map<object, object>} [sources] — derivedSources' result, for
+ *   `derived_from` on a derived relation
  * @returns {object[]} one object per link, without `role`
  */
-function shardDisplayFields(links, displayName, ctx, nameByCode, withoutPage = new Set()) {
+function shardDisplayFields(links, displayName, ctx, nameByCode, withoutPage = new Set(), sources = new Map()) {
   const displayFolded = foldForComparison(displayName);
   const seen = links.map(link => visibleLinkFields(link, displayFolded, ctx));
   const groupsByDoc = new Map();
@@ -366,6 +388,7 @@ function shardDisplayFields(links, displayName, ctx, nameByCode, withoutPage = n
       if (name && String(name).trim()) out.related_name = String(name).trim();
       if (!nameByCode.has(other) || withoutPage.has(other)) out.related_no_page = true;
       if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
+      if (sources.has(link)) out.derived_from = sources.get(link);
     }
     return out;
   });

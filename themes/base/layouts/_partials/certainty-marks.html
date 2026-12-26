@@ -1,0 +1,60 @@
+{{/*
+  The signs for how certain a relation is — _partials/certainty-marks.html
+  Returns {open, close}, the HTML to print before and after a relation
+  phrase, or nil when the document states the relation or the certainty is
+  not one the site knows:
+    doubtful — «[?]» after the phrase
+    inferred — the phrase in square brackets
+    derived  — «⇄» after the phrase, whose title gives what the document
+               says of the other party, «Rol recíproco. En el documento:
+               Marina Gutiérrez, suegra de Francisco Tordehumos», with
+               «[?]» when that reading is doubtful; only «Rol recíproco»
+               when the other side is unknown or its label is not in the
+               site's language
+  The meaning is in the sign's title and, for screen readers, in hidden
+  text after it. With `alone` the sign stands by itself, after a
+  description, and inferred reads «[ ]», as in the key. The browser's copy
+  is certaintyMarks in static/js/relations.js.
+  Input: a dict with
+    vocab        — the vocab.html dict
+    certainty    — the relation's certainty
+    derived_from — {role, gender, doubtful} of the side the document gives
+    name         — the person's own display name
+    related_name — the other party's display name
+    alone        — true for a sign without a phrase
+  Version: v1.8.0
+*/}}
+{{ $out := "" }}
+{{ $open := "" }}
+{{ $sign := "" }}
+{{ $class := "" }}
+{{ $title := "" }}
+{{ if eq .certainty "doubtful" }}
+  {{ $sign = "[?]" }}{{ $class = "cert-sign-q" }}{{ $title = i18n "certainty.doubtful" }}
+{{ else if eq .certainty "inferred" }}
+  {{ $title = i18n "certainty.inferred" }}{{ $class = "cert-bracket" }}
+  {{ if .alone }}{{ $sign = "[ ]" }}{{ else }}{{ $open = "[" }}{{ $sign = "]" }}{{ end }}
+{{ else if eq .certainty "derived" }}
+  {{ $sign = "⇄" }}{{ $class = "cert-derived-sign" }}{{ $title = i18n "certainty.derived" }}
+  {{ $from := .derived_from }}
+  {{ if and $from .name .related_name }}
+    {{ with partial "relation-phrase.html" (dict "vocab" .vocab "role" $from.role "gender" $from.gender "name" .name) }}
+      {{ if not .lang }}
+        {{ $phrase := printf "%s, %s %s %s" $.related_name .form .connector .name }}
+        {{ if not .connector }}{{ $phrase = printf "%s, %s %s" $.related_name .form .name }}{{ end }}
+        {{ if $from.doubtful }}{{ $phrase = printf "%s [?]" $phrase }}{{ end }}
+        {{ $title = replace (i18n "certainty.derivedTitle") "{phrase}" $phrase }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ if $sign }}
+  {{ $mark := `<abbr class="cert-sign %s" title="%s" aria-hidden="true">%s</abbr>` }}
+  {{ $t := htmlEscape $title }}
+  {{ $out = dict
+    "open"  (cond (ne $open "") (printf $mark $class $t $open) "" | safeHTML)
+    "close" (printf (print $mark `<span class="cert-text"> (%s)</span>`) $class $t $sign $t | safeHTML)
+  }}
+{{ end }}
+{{ return $out }}
+{{/* Version: v1.8.0 */}}

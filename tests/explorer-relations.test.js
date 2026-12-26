@@ -127,6 +127,7 @@ function el(tag) {
     tag, className: '', textContent: '', innerHTML: '', children: [], listeners: {}, dataset: {}, style: {},
     classList: { add() {}, remove() {}, toggle() {} },
     appendChild(c) { this.children.push(c); return c; },
+    insertAdjacentHTML(where, html) { this.children[where === 'afterbegin' ? 'unshift' : 'push']({ html, className: '', textContent: '' }); },
     addEventListener(type, fn) { this.listeners[type] = fn; },
     setAttribute() {},
   };
@@ -152,6 +153,22 @@ function card(shard, gender) {
   const wrap = EntityExplorer.prototype.renderFocalRelations.call(self, 'ne-1', { gender }, shard);
   return { wrap, selected };
 }
+
+describe('certainty in the selected-entity card', () => {
+  const row = (reference_code, relation_certainty) => ({ reference_code, role: 'spouse', related_to: 'ne-2', related_name: 'Gómez', relation_certainty });
+  const html = shard => card(shard, 'female').wrap.children.flatMap(c => [c, ...c.children]);
+
+  it('marks a line whose descriptions agree and explains the signs', () => {
+    const parts = html([row('d1', 'doubtful'), row('d2', 'doubtful')]);
+    expect(parts.some(p => p.html && p.html.includes('[?]'))).toBe(true);
+    expect(parts.some(p => p.className === 'cert-key')).toBe(true);
+  });
+
+  it('marks nothing when they differ', () => {
+    const parts = html([row('d1', 'doubtful'), row('d2', null)]);
+    expect(parts.some(p => p.html || p.className === 'cert-key')).toBe(false);
+  });
+});
 
 // The card drawn by highlightEntity, the path the graph's focus callback
 // takes, on a controller with the state the constructor would set
