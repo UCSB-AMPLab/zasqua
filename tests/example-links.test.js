@@ -159,7 +159,7 @@ describe('Explorer examples — Spanish "u" before an /o/ sound', () => {
       prepare: (instance) => {
         const hugoPath = path.join(instance, 'hugo.toml');
         const hugo = fs.readFileSync(hugoPath, 'utf8')
-          .replace(/^languageCode = .*$/m, 'languageCode = "es-CO"')
+          .replace(/^locale = .*$/m, 'locale = "es-CO"')
           .replace(/^defaultContentLanguage = .*$/m, 'defaultContentLanguage = "es"');
         fs.writeFileSync(hugoPath, hugo, 'utf8');
         const layoutDir = path.join(instance, 'layouts', 'conj-case');

@@ -7,7 +7,7 @@
 # Version: v1.0.0
 
 baseURL = "https://example.com/"
-languageCode = "en-US"
+locale = "en-US"
 defaultContentLanguage = "en"
 title = "Smoke Test Archive"
 theme = ["base"]

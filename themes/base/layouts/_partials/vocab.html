@@ -15,7 +15,7 @@
           filters show them, each with the role codes it holds
 
   Labels. The bundled map is data/vocab/{lang}.yaml, where {lang} is the
-  first subtag of site.Language.LanguageCode ("es-CO" → "es"), and
+  first subtag of site.Language.Locale ("es-CO" → "es"), and
   data/vocab/es.yaml when no file exists for that language. When the
   export carries vocabulary.json (assets/hugo-data/vocabulary.json, copied
   by generate-content.js), its arrays are applied to the bundled map entry
@@ -69,7 +69,7 @@
 
   Version: v1.7.0
 */}}
-{{ $langKey := index (split (lower site.Language.LanguageCode) "-") 0 }}
+{{ $langKey := index (split (lower site.Language.Locale) "-") 0 }}
 {{ $bundled := index hugo.Data.vocab $langKey }}
 {{ if not $bundled }}{{ $bundled = hugo.Data.vocab.es }}{{ end }}
 

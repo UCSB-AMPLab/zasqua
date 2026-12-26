@@ -38,7 +38,7 @@
 {{ define "main" }}
 
 {{/* Language key for the country names: "es-CO" → "es", "en-US" → "en" */}}
-{{ $langKey := index (split (lower site.Language.LanguageCode) "-") 0 }}
+{{ $langKey := index (split (lower site.Language.Locale) "-") 0 }}
 {{/* Labels: bundled vocab with the export's vocabulary.json applied */}}
 {{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
 

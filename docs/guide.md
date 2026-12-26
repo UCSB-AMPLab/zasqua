@@ -99,9 +99,11 @@ i18n bundle and writes it to `<html lang>`. The build also writes dates
 ("March 15, 1723", "15 de marzo de 1723") and counts ("1,000", "1.000")
 in that language, and builds the search indexes with its base subtag
 (`en`, `es`), so search stems words by that language's rules. Browser
-scripts read the language from `<html lang>`. Leave the `languageCode`
+scripts read the language from `<html lang>`. Leave the `locale`
 and `defaultContentLanguage` in `hugo.toml` alone; the build overrides
-them from the manifest. Without a `language`, the site is in `en-US`.
+them from the manifest. Hugo 0.158 renamed `languageCode` to `locale`;
+an older `hugo.toml` that still sets `languageCode` builds, with a
+deprecation warning from Hugo. Without a `language`, the site is in `en-US`.
 
 The place page names a place's country from its ISO 3166-1 alpha-3
 code, using `themes/base/data/countries.yaml` (every assigned code, in
@@ -668,7 +670,7 @@ properties, not `@theme` tokens, so set them in a `:root` rule in
 Use hex, `rgb()` or `hsl()` values here: the map library does not read
 every CSS colour syntax. Unless you set them, `--graph-person` and
 `--map-marker` follow `primary` and `--graph-node-fill` follows `bg`; the
-others default to the colours the graphs have always used (a blue-violet
+others default to the colors the graphs have always used (a blue-violet
 for corporate bodies and families, warm greys for documents and edges).
 In 2.0.0 those defaults become neutral greys, so set them if you want to
 keep them.

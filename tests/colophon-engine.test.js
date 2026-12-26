@@ -34,7 +34,7 @@ function writeColophon(dir) {
 function spanish(dir) {
   const toml = path.join(dir, 'hugo.toml');
   fs.writeFileSync(toml, fs.readFileSync(toml, 'utf8')
-    .replace('languageCode = "en-US"', 'languageCode = "es-CO"')
+    .replace('locale = "en-US"', 'locale = "es-CO"')
     .replace('defaultContentLanguage = "en"', 'defaultContentLanguage = "es"'), 'utf8');
 }
 

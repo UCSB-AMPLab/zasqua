@@ -21,7 +21,7 @@
   An unknown descriptive_standard falls back to isadg — never errors
   the build.
 
-  Language key is derived from site.Language.LanguageCode (NOT
+  Language key is derived from site.Language.Locale (NOT
   site.Language.Lang, which strips the region suffix). "es-CO" → "es";
   "en-US" → "en".
 
@@ -35,7 +35,7 @@
 {{ end }}
 
 {{/* Normalize BCP-47 to profile key: "es-CO" → "es", "en-US" → "en" */}}
-{{ $langKey := index (split (lower site.Language.LanguageCode) "-") 0 }}
+{{ $langKey := index (split (lower site.Language.Locale) "-") 0 }}
 
 {{ $standardData := index hugo.Data.standards $standard }}
 {{ $profile := index $standardData $langKey }}
