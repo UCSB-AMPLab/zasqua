@@ -27,6 +27,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { devEnv } = require('../lib/pipeline.js');
 const { HUGO_EXEC_ALLOW, siteExecAllow, execAllowFor } = require('../lib/hugo-exec-allow.js');
+const { linkHookFor } = require('../lib/hugo-link-hook.js');
 const ENGINE_ROOT = path.join(__dirname, '..');
 const BUILD_SH = fs.readFileSync(path.join(ENGINE_ROOT, 'build.sh'), 'utf8');
 
@@ -97,6 +98,79 @@ describe('Hugo exec allow-list', () => {
     expect(devEnv({ HUGO_SECURITY_EXEC_ALLOW: '' }, root).HUGO_SECURITY_EXEC_ALLOW).toBe('');
     fs.writeFileSync(path.join(root, 'hugo.toml'), '[security.exec]\nallow = ["^tailwindcss$"]\n');
     expect('HUGO_SECURITY_EXEC_ALLOW' in devEnv({ PATH: '/bin' }, root)).toBe(false);
+  });
+
+  it("zasqua dev turns off Hugo's built-in link hook unless the environment or the site sets it", () => {
+    const root = site();
+    const key = 'HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED';
+    expect(devEnv({ PATH: '/bin' }, root)[key]).toBe('never');
+    expect(devEnv({ [key]: 'fallback' }, root)[key]).toBe('fallback');
+    fs.writeFileSync(path.join(root, 'hugo.toml'), '[markup.goldmark.renderHooks.link]\nuseEmbedded = "always"\n');
+    expect(key in devEnv({ PATH: '/bin' }, root)).toBe(false);
+  });
+
+  it('reads security.exec.allow from wrapped section files and config subdirectories', () => {
+    expect(siteExecAllow(site({ 'config/_default/security.toml': '[security.exec]\nallow = ["^a$"]\n' }))).toEqual(['^a$']);
+    expect(siteExecAllow(site({ 'config/_default/sub/security.toml': '[exec]\nallow = ["^b$"]\n' }))).toEqual(['^b$']);
+  });
+
+  it('reads the configuration in Hugo order, with Hugo file rules', () => {
+    // A later file overrides an earlier one: root, then config/_default/, then the environment.
+    expect(siteExecAllow(site({ 'hugo.toml': '[security.exec]\nallow = ["^root$"]\n',
+      'config/_default/security.toml': '[exec]\nallow = ["^dflt$"]\n' }))).toEqual(['^dflt$']);
+    expect(siteExecAllow(site({ 'config/_default/hugo.toml': '[security.exec]\nallow = ["^whole$"]\n',
+      'config/_default/security.toml': '[exec]\nallow = ["^table$"]\n' }))).toEqual(['^table$']);
+    // Extensions in any case.
+    expect(siteExecAllow(site({ 'config/_default/security.TOML': '[exec]\nallow = []\n' }))).toEqual([]);
+    // A [security] key beside other top-level keys is not a wrapper.
+    expect(siteExecAllow(site({ 'config/_default/security.toml': 'enableInlineShortcodes = false\n[security.exec]\nallow = ["^x$"]\n' }))).toBeUndefined();
+    // A section file name in any case; hugo and config only in lower case.
+    expect(siteExecAllow(site({ 'config/_default/Security.toml': '[exec]\nallow = []\n' }))).toEqual([]);
+    expect(siteExecAllow(site({ 'config/_default/Security.toml': '[Security.Exec]\nAllow = []\n' }))).toEqual([]);
+    expect(siteExecAllow(site({ 'config/_default/Hugo.toml': '[security.exec]\nallow = ["^x$"]\n' }))).toBeUndefined();
+    // Symbolic links are followed.
+    const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-shared-'));
+    try {
+      fs.writeFileSync(path.join(shared, 'security.toml'), '[exec]\nallow = ["^linked$"]\n');
+      const root = site({ 'config/_default/.keep': '' });
+      fs.symlinkSync(path.join(shared, 'security.toml'), path.join(root, 'config', '_default', 'security.toml'));
+      expect(siteExecAllow(root)).toEqual(['^linked$']);
+    } finally {
+      fs.rmSync(shared, { recursive: true, force: true });
+    }
+  });
+
+  it('build.sh turns off the built-in link hook unless the environment or the site sets it', () => {
+    const block = BUILD_SH.match(/^LINK_HOOK=\$\(node [\s\S]*?^fi$/m);
+    expect(block).not.toBeNull();
+    const run = (root, extraEnv = {}) => spawnSync('bash', ['-c',
+      `${block[0]}\nbash -c 'printf "[%s]" "\${HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED-UNSET}"'`], {
+      cwd: root,
+      env: { PATH: process.env.PATH, ENGINE_ROOT, INSTANCE_ROOT: root, ...extraEnv },
+      encoding: 'utf8',
+    }).stdout;
+    expect(run(site())).toBe('[never]');
+    expect(run(site(), { HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED: 'always' })).toBe('[always]');
+    expect(run(site({ 'hugo.toml': '[markup.goldmark.renderHooks.link]\nuseEmbedded = "fallback"\n' }))).toBe('[UNSET]');
+  });
+
+  it('the link-hook decision reads the site configuration as Hugo does', () => {
+    const key = 'HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED';
+    // Each check gets its own site directory, removed after the check.
+    const linkHookIn = (env, files = {}) => {
+      const root = site(files);
+      try { return linkHookFor(env, root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    };
+    expect(linkHookIn({})).toBe('never');
+    expect(linkHookIn({ [key]: '' })).toBeNull();
+    expect(linkHookIn({}, { 'hugo.yaml': 'markup:\n  goldmark:\n    renderhooks:\n      link:\n        useembedded: fallback\n' })).toBeNull();
+    expect(linkHookIn({}, { 'config/_default/markup.toml': '[goldmark.renderHooks.link]\nuseEmbedded = "fallback"\n' })).toBeNull();
+    expect(linkHookIn({}, { 'config/_default/markup.toml': '[markup.goldmark.renderHooks.link]\nuseEmbedded = "fallback"\n' })).toBeNull();
+    expect(linkHookIn({}, { 'config/_default/rendering/markup.toml': '[goldmark.renderHooks.link]\nuseEmbedded = "fallback"\n' })).toBeNull();
+    expect(linkHookIn({}, { 'config/_default/rendering/params.toml': 'useEmbedded = "fallback"\n' })).toBe('never');
+    expect(linkHookIn({}, { 'config/production/hugo.toml': '[markup.goldmark.renderHooks.link]\nuseEmbedded = "always"\n' })).toBeNull();
+    expect(linkHookIn({}, { 'config/development/hugo.toml': '[markup.goldmark.renderHooks.link]\nuseEmbedded = "always"\n' })).toBe('never');
+    expect(linkHookIn({}, { 'hugo.toml': '[markup.goldmark]\n[markup.goldmark.renderer]\nunsafe = true\n' })).toBe('never');
   });
 });
 

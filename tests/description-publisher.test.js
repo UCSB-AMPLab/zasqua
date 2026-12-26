@@ -96,7 +96,7 @@ describe('description page and publisher record', () => {
     });
     links = build('zasqua-dp-links-', {
       title: 'javascript:alert(1)',
-      publisher: tpl('[Open]({title}) [x](vbscript:msgbox) [y](JaVaScRiPt:1) [z]( data:text/html,1) [ok](/a) [m](mailto:a@b.org)'),
+      publisher: tpl('[Open]({title}) [x](vbscript:msgbox) [y](JaVaScRiPt:1) [z]( data:text/html,1) [ok](/a) [m](mailto:a@b.org) [f](#sec) [q](/s?a=1&amp;b=2) [c](/s?q=a&copy=2) [n](javascript&#58;1) [t](java&#9;script:1)'),
     });
     collide = build('zasqua-dp-collide-', {
       title: '\ue000a\ue001 zqc7zq',
@@ -198,9 +198,19 @@ describe('description page and publisher record', () => {
     it('allows only http, https, mailto, root-relative and fragment link targets', () => {
       const h = shown(links.html);
       expect(h).not.toMatch(/javascript:|vbscript:|data:/i);
-      expect(h.match(/href="#"/g)).toHaveLength(4);
+      expect(h.match(/href="#"/g)).toHaveLength(6);
       expect(h).toContain('href="/a"');
       expect(h).toContain('href="mailto:a@b.org"');
+    });
+
+    it('keeps a fragment link on the same page', () => {
+      expect(shown(links.html)).toContain('<a href="#sec">f</a>');
+    });
+
+    it('decodes character references in link destinations', () => {
+      expect(shown(links.html)).toMatch(/<a href="\/s\?a=1&(amp;)?b=2">q<\/a>/);
+      expect(shown(links.html)).not.toContain('&amp;amp;');
+      expect(shown(links.html)).toMatch(/<a href="\/s\?q=a&(amp;)?copy=2">c<\/a>/);
     });
 
     it('fills placeholders in link destinations', () => {

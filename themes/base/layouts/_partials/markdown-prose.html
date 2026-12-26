@@ -18,16 +18,14 @@
        and links keep working; angle-bracket autolinks do not, and "<" in
        a code span shows as "&lt;" there.
     2. Links whose target begins with javascript:, data: or vbscript: are
-       rewritten to "#" after rendering. Hugo before 0.172 passes those
-       targets through when unsafe is true; Hugo 0.172 and later replace
-       them with "#ZgotmplZ", which is rewritten to "#" as well.
+       rewritten to "#" after rendering; goldmark passes those through
+       when unsafe is true.
 
   Version: v1.6.0
 */}}
 {{ with .text }}
   {{ $html := replace . "<" "&lt;" | markdownify | string }}
   {{ $html = replaceRE `(?i)(href|src)\s*=\s*"\s*(javascript|data|vbscript):[^"]*"` `$1="#"` $html }}
-  {{ $html = replaceRE `(href|src)="#ZgotmplZ"` `$1="#"` $html }}
   {{/* markdownify leaves a single paragraph unwrapped; wrap it so prose
        styles that target p apply to one-line fields too. */}}
   {{ if not (hasPrefix (strings.TrimSpace $html) "<") }}{{ $html = printf "<p>%s</p>" $html }}{{ end }}

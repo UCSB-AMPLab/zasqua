@@ -42,8 +42,7 @@
     4. Links are filtered last, so a placeholder in a link target is
        covered: an href or src whose value does not start (after leading
        whitespace, in any case) with http:, https:, mailto:, "/" or "#"
-       becomes "#". Hugo 0.172 and later already replace a script target
-       with "#ZgotmplZ"; that target becomes "#" too.
+       becomes "#".
 
   The plain text is made from the rendered HTML before the values go in:
   closing block tags are replaced by spaces, the remaining tags are
@@ -97,6 +96,5 @@
 {{ $html = replaceRE `(?i)\b(href|src)(\s*=\s*")\s*(http:|https:|mailto:|/|#)` "$1$2\ue002$3" $html }}
 {{ $html = replaceRE `(?i)\b(href|src)\s*=\s*"[^\x{E002}"][^"]*"` `$1="#"` $html }}
 {{ $html = replace $html "\ue002" "" }}
-{{ $html = replaceRE `(href|src)="#ZgotmplZ"` `$1="#"` $html }}
 {{ return (dict "html" $html "plain" $plain "block" $block) }}
 {{/* Version: v1.6.0 */}}

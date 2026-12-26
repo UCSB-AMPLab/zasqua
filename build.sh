@@ -219,6 +219,19 @@ EXEC_ALLOW=$(node "$ENGINE_ROOT/lib/hugo-exec-allow.js" "${INSTANCE_ROOT:-$(pwd)
 if [ -n "$EXEC_ALLOW" ]; then
   export HUGO_SECURITY_EXEC_ALLOW="$EXEC_ALLOW"
 fi
+# Hugo 0.171 and later render Markdown links through a built-in link hook
+# unless a site says otherwise. Through markdownify, which the prose fields
+# and the citation use, the hook resolves a fragment link against the home
+# page and leaves character references such as "&amp;" undecoded, so the
+# engine sets markup.goldmark.renderHooks.link.useEmbedded to "never"
+# through Hugo's environment override. It does so only when neither the
+# environment nor the site's own Hugo configuration sets the value;
+# lib/hugo-link-hook.js makes the decision, and lib/pipeline.js applies the
+# same rule for `zasqua dev`.
+LINK_HOOK=$(node "$ENGINE_ROOT/lib/hugo-link-hook.js" "${INSTANCE_ROOT:-$(pwd)}" production)
+if [ -n "$LINK_HOOK" ]; then
+  export HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED="$LINK_HOOK"
+fi
 echo "=== Stage 6: hugo --minify ==="
 hugo --minify
 
