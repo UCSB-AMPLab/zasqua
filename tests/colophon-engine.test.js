@@ -101,4 +101,4 @@ describe('colophon engine section', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.0

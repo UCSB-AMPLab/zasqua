@@ -66,7 +66,6 @@ schema rejects.
 - `known_only_from_relation` and `qualified_name` on entities: a person
   known only through a relation, and a fuller name for one known only by a
   given name.
-
 - `uncertainty_m` and `location_text` on places: how far from its
   coordinates a place may lie, and where it is in words when it has no
   coordinates.

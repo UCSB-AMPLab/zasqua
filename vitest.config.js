@@ -34,4 +34,4 @@ export default defineConfig({
   },
 });
 
-// Version: v1.5.0
+// Version: v1.8.0

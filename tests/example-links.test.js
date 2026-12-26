@@ -242,4 +242,4 @@ describe('Explorer logo and examples — settings absent', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.0

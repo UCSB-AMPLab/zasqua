@@ -12,7 +12,7 @@
   The guide is linear. Follow the numbered legs in order; each step
   produces verified output that the next step consumes.
 
-  Version: v1.7.0
+  Version: v1.8.0
 -->
 
 # Run Your Own Instance
@@ -25,7 +25,7 @@ instance for the first time.
 
 ## 1. Prerequisites
 
-You need Node.js 22 or later. Check your version:
+You need Node.js 22.12 or later. Check your version:
 
 ```
 node --version

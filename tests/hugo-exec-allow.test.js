@@ -14,7 +14,7 @@
  * YAML, JSON, or config/_default/) sets security.exec.allow keeps its list,
  * with a warning when the list leaves out tailwindcss.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
