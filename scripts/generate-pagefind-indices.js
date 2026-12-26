@@ -428,8 +428,9 @@ const FIELD_MAP = {
     url: r => `/${r.entity_code}/`,
     // Search-ranking text: display name plus any name variants so a
     // search for an alternate spelling still surfaces the entity, and the
-    // qualified name, which the result card shows.
-    content: r => [r.display_name, r.qualified_name, ...(r.name_variants || [])].filter(Boolean).join(' '),
+    // qualified name, which the result card shows. Last, the names as
+    // written in the descriptions (`search_names`).
+    content: r => [r.display_name, r.qualified_name, ...(r.name_variants || []), ...(r.search_names || [])].filter(Boolean).join(' '),
     filters: r => {
       const f = {};
       // Single-value filters wrapped in arrays per Pagefind contract
@@ -537,7 +538,11 @@ const FIELD_MAP = {
     // reference code rank those hits first — HTML-scan picked these up
     // from the rendered <h1>; Node-API needs them in `content` because
     // Pagefind only full-text-indexes `content` (meta is for display).
-    content: r => [r.title, r.reference_code, r.scope_content, r.ocr_text].filter(Boolean).join('\n'),
+    // `search_names` holds the names of the people and organizations linked
+    // to the description, some of whom have no page to be found by. It goes
+    // last, after a dot that sets it apart from the description's own text
+    // in an excerpt that reaches it.
+    content: r => [r.title, r.reference_code, r.scope_content, r.ocr_text, (r.search_names || []).length ? `· ${r.search_names.join('; ')}` : ''].filter(Boolean).join('\n'),
     filters: r => {
       const f = {};
 

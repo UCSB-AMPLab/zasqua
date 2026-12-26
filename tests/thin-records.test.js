@@ -260,6 +260,13 @@ describe('a site with people known only from a relation', () => {
     expect(readPage(dir, 'ne-smoke-k1')).toMatch(/<h1[^>]*>\s*Pedro Gil/);
   });
 
+  it('finds them by name in the description search', () => {
+    const shard = json('assets', 'hugo-data', 'descriptions', '000.json');
+    const content = FIELD_MAP.descriptions.content(shard.find(d => d.reference_code === SLUG));
+    expect(content).toContain('Pedro Gil; Juana; ');
+    expect(content).toContain('Mayor García');
+  });
+
   it('writes no EAC-CPF file for them', () => {
     const out = path.join(dir, 'eac');
     execFileSync('node', [EAC], { env: { ...process.env, INSTANCE_ROOT: dir, EAC_DIR: out }, stdio: 'pipe' });

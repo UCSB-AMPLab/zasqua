@@ -130,7 +130,7 @@ const { formatDateNarrative } = require('./enrichment/date-format.js');
 const { attachRelations } = require('./enrichment/entity-relations.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
-const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext } = require('./enrichment/link-enrichment.js');
+const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext, searchNames } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 const { loadManifest } = require('../lib/manifest.js');
@@ -246,6 +246,8 @@ function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLook
     date_formatted: formatDateNarrative(desc.date_expression, locale),
     entity_links: enrichEntityLinks(desc.reference_code, descEntityLookup, linkCtx),
     place_links: enrichPlaceLinks(desc.reference_code, descPlaceLookup),
+    // For the search index; an export field of that name is replaced.
+    search_names: searchNames(descEntityLookup[desc.reference_code] || []),
     mets_url: deriveMetsUrl(desc, metsBaseUrl),
   }));
 }
@@ -341,7 +343,7 @@ function setExternalIds(record, resources) {
   return record;
 }
 
-function enrichEntities(entities, countByCode, locale, relationsByCode = {}, relationCtx = null) {
+function enrichEntities(entities, countByCode, locale, relationsByCode = {}, relationCtx = null, linksByCode = new Map()) {
   return entities.map(entity => {
     const out = {
       ...entity,
@@ -353,8 +355,13 @@ function enrichEntities(entities, countByCode, locale, relationsByCode = {}, rel
     const qualified = typeof entity.qualified_name === 'string' ? entity.qualified_name.trim() : '';
     if (qualified) out.qualified_name = qualified;
     else delete out.qualified_name;
-    // `relations` is the engine's: an export field of that name is replaced.
+    // `relations` and `search_names` are the engine's: an export field of
+    // either name is replaced.
     delete out.relations;
+    out.search_names = searchNames(
+      [{ links: linksByCode.get(entity.entity_code) }],
+      [out.display_name, qualified, ...(entity.name_variants || [])]
+    );
     const lines = relationCtx && relationsByCode[entity.entity_code];
     if (lines && lines.length) out.relations = attachRelations(lines, relationCtx);
     return out;
@@ -533,7 +540,14 @@ async function main() {
     descByCode: byRefCode,
     descPageCodes: new Set(descSlice.map(d => d.reference_code)),
   };
-  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale, relationsByCode, relationCtx);
+  const linksByCode = new Map();
+  for (const entries of Object.values(descEntityLookup)) {
+    for (const entry of entries) {
+      if (!linksByCode.has(entry.code)) linksByCode.set(entry.code, []);
+      linksByCode.get(entry.code).push(...entry.links);
+    }
+  }
+  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale, relationsByCode, relationCtx, linksByCode);
   for (const e of enrichedEntities) setExternalIds(e, externalResources);
   writeJSON('entities.json', enrichedEntities);
   console.log(`[generate-content] entities: ${fmt(enrichedEntities.length)} enriched in ${((Date.now() - entStart) / 1000).toFixed(1)}s`);

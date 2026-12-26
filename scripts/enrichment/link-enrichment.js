@@ -59,6 +59,12 @@
  * links into one card.
  * `enrichPlaceLinks` passes place links through unchanged.
  *
+ * `searchNames` gathers what the search indexes hold of the names in the
+ * links: for a description, the display name and each name as written of
+ * every party linked to it, so that a person without a page is still found
+ * by name; for an entity, the names as written it does not already have.
+ * Two spellings that match once folded (rule b) go in once.
+ *
  * @version v1.8.0
  */
 
@@ -390,6 +396,25 @@ function enrichEntityLinks(referenceCode, descEntityLookup, ctx) {
   return people;
 }
 
+/**
+ * @param {object[]} entries — lookup entries ({ display_name, links })
+ * @param {string[]} [known] — names the record already has in the index
+ * @returns {string[]} the names to add, in the order of the entries
+ */
+function searchNames(entries, known = []) {
+  const seen = new Set(known.map(foldForComparison));
+  const out = [];
+  for (const entry of entries) {
+    for (const value of [entry.display_name, ...(entry.links || []).map(l => l.name_as_recorded)]) {
+      const folded = foldForComparison(value);
+      if (!folded || seen.has(folded)) continue;
+      seen.add(folded);
+      out.push(String(value).trim());
+    }
+  }
+  return out;
+}
+
 function enrichPlaceLinks(referenceCode, descPlaceLookup) {
   const raw = descPlaceLookup[referenceCode] || [];
   return raw.map(entry => ({
@@ -407,6 +432,7 @@ module.exports = {
   linkDisplayContext,
   enrichEntityLinks,
   enrichPlaceLinks,
+  searchNames,
 };
 
 // Version: v1.8.0
