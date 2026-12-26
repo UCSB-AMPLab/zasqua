@@ -25,8 +25,11 @@
       "name_as_recorded": { "type": "string", "description": "The person's or entity's name as the description writes it. The description page shows it when it differs from the display name, ignoring case and, in Latin script, accents." },
       "honorific": { "type": "string", "description": "An honorific the description gives the person (\"don\", \"doña\", \"capitán\")." },
       "role_note": { "type": "string", "description": "A note on the person's part in the description." },
-      "sequence": { "type": "integer", "minimum": 0, "description": "The person's position among the description's links; 0 when unordered. On the description page rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order." },
-      "attributes": { "type": "object", "description": "Attributes of the person in this description, keyed by the keys vocabulary.json declares in link_attributes. Keys it does not declare are not shown.", "additionalProperties": { "type": ["string", "null"] } }
+      "sequence": { "type": ["integer", "null"], "minimum": 0, "description": "The person's position among the description's links; 0 or null when unordered. On the description page rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order." },
+      "attributes": { "type": "object", "description": "Attributes of the person in this description, keyed by the keys vocabulary.json declares in link_attributes. Keys it does not declare are not shown.", "additionalProperties": { "type": ["string", "null"] } },
+      "related_to": { "type": ["string", "null"], "description": "For a relation between two people that the description records: the entity_code of the other person. role is then a relation role. Null, empty or absent on a link that is not a relation." },
+      "relation_certainty": { "type": ["string", "null"], "description": "How the relation in related_to is known, for this person's side: doubtful (doubtful reading), inferred (by the cataloguer) or derived (reciprocal of the role the document gives the other person). Null when the document states it. Any other value is read as stated." },
+      "attribution_certainty": { "type": ["string", "null"], "description": "How certain it is that the description is about this person or entity: probable, or possible, the less certain of the two. Null when the source is certain. Any other value is read as certain." }
     }
   }
 }

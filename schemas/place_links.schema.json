@@ -19,7 +19,8 @@
       "date_start": { "type": ["string", "null"], "description": "The description's start date (YYYY-MM-DD), copied from it, for sorting timelines." },
       "date_certainty": { "type": ["string", "null"], "description": "The description's date_certainty, copied from it, so timelines and graph tooltips can mark the date." },
       "repository_code": { "type": "string" },
-      "role": { "type": "string" }
+      "role": { "type": "string" },
+      "attribution_certainty": { "type": ["string", "null"], "description": "How certain it is that the description is about this place: probable, or possible, the less certain of the two. Null when the source is certain. Any other value is read as certain." }
     }
   }
 }

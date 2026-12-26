@@ -56,6 +56,11 @@ schema rejects.
 - The link fields the description page reads: `name_as_recorded`,
   `honorific`, `role_note`, `sequence` and `attributes` on entity links,
   and `link_attributes` in `vocabulary.json`.
+- `related_to` and `relation_certainty` on entity links: the other person
+  in a relation the description records, and how the relation is known.
+- `attribution_certainty` on entity links and place links: `probable` or
+  `possible` when it is not certain that the description is about the
+  person or place.
 
 ### Changes in 1.2
 
@@ -298,8 +303,45 @@ One row per entity appearance in a description. Many rows may share the same
 | `name_as_recorded` | string | No | The name as the description writes it. The description page shows it when it differs from the entity's display name, ignoring case and, in Latin script, accents. |
 | `honorific` | string | No | An honorific the description gives the person ("don", "doña", "capitán"). |
 | `role_note` | string | No | A note on the person's part in the description. |
-| `sequence` | integer | No | The person's position among the description's links; 0 when unordered. On the description page, rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order. |
+| `sequence` | integer or null | No | The person's position among the description's links; 0 or null when unordered. On the description page, rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order. |
 | `attributes` | object | No | Attributes of the person in this description, keyed by the keys `vocabulary.json` declares in `link_attributes`, each value a string or null. Keys it does not declare are not shown. |
+| `related_to` | string or null | No | For a relation between two people that the description records: the `entity_code` of the other person. `role` is then a relation role, this person's part in the relation (`wife`), and the site writes it as a phrase, "wife of Gómez de Cifuentes", when the role has an `unrecorded` form in `relation_roles` of `vocabulary.json` and the name of the other person can be found. Otherwise the description page writes the role alone, and the entity page the role followed by the name, or by the `entity_code` when there is no name. The description page finds the name only when the other person has a link of their own to the description. Null, empty or absent on a link that is not a relation. |
+| `relation_certainty` | string or null | No | How the relation in `related_to` is known, for this person's side of it. Null when the document states it. See [Certainty of a relation](#certainty-of-a-relation). |
+| `attribution_certainty` | string or null | No | How certain it is that the description is about this person or entity: `probable` or `possible`, the less certain of the two (case and surrounding spaces are ignored). Null when the source is certain. The site writes "probable attribution" or "possible attribution" beside the name on the description page and beside the role on the entity page. When a description has several links to one person or entity, nothing is written if any of them is certain or has another value; otherwise the more certain value is used. |
+
+### Certainty of a relation
+
+A relation can be recorded from both sides, each a link of its own: the
+wife's link names the husband in `related_to`, and the husband's names the
+wife. An export may also carry one side only. `relation_certainty` belongs
+to one side.
+
+| Value | Meaning | Sign on the site |
+|-------|---------|------------------|
+| null | The document states the relation. | None |
+| `doubtful` | The reading of the document is doubtful. | `[?]` after the phrase |
+| `inferred` | The cataloguer inferred the relation; the document does not state it. | Square brackets around the phrase |
+| `derived` | The document gives only the other person's role, and this one is its reciprocal. | `⇄` after the phrase |
+
+A line under the phrases explains the signs. On the entity page, a relation
+recorded in several descriptions has one line; when they differ in
+certainty, the sign follows each description instead of the phrase, and
+`inferred` is then written `[ ]`.
+
+When several links record the same relation in one description, there is no
+sign if any of them is stated; otherwise the first one's sign is used. Any
+value not in the table is read as stated. A value on a link without
+`related_to` has no sign.
+
+For a `derived` side, the site also gives what the document says, taken
+from the other person's links to the same description whose `related_to`
+names this person. One of the two roles has to name the other as its
+`inverse` in `relation_roles` of `vocabulary.json` (a pair in which each
+names the other is preferred), the other person's role needs an
+`unrecorded` form in the site's language, and those links, combined by the
+rule above, have to be stated or `doubtful`. Otherwise the sign says only
+that the role is reciprocal, as it does on an entity-page line whose
+descriptions give different wordings.
 
 ---
 
@@ -361,6 +403,7 @@ One row per place mention in a description.
 | `date_certainty` | string or null | No | Cached `date_certainty` from the description; marks the date in the timeline. Without it the date has no mark. |
 | `repository_code` | string | No | Cached repository code; displayed as a badge on list cards. |
 | `role` | string | No | Optional role of the place in the description (mapped to the place role vocabulary). |
+| `attribution_certainty` | string or null | No | How certain it is that the description is about this place: `probable` or `possible`, the less certain of the two (case and surrounding spaces are ignored). Null when the source is certain. The site writes "probable attribution" or "possible attribution" beside the name on the description page and beside the role on the place page. When a description has several links to one place, nothing is written on the description page if any of them is certain or has another value; otherwise the more certain value is used. The place page marks each link by its own value. |
 
 ---
 
