@@ -32,10 +32,12 @@
   #entity-intro also carries the render-time vocabulary the entity.js
   graph view consumes so it never hardcodes a label:
   data-entity-type-labels (vocab.entityTypes, keyed by entity_type code),
-  data-role-labels (vocab.roles, the role display table),
+  data-role-labels (vocab.filterRoleLabels: the role display table, plus
+  "rel:<code>" for relation roles),
   data-role-group-labels (vocab.roleGroups, accordion headers keyed by the
   English group IDs entity.js uses), and data-role-groups
-  (vocab.roleGroupOrder, the ordered groups and their member roles).
+  (vocab.roleGroupFilter, the ordered groups with their document roles and
+  their relation roles as "rel:<code>").
   Vocab source: _partials/vocab.html, which applies the export's
   vocabulary.json to themes/base/data/vocab/{lang}.yaml. The JSON
   attributes are single-quoted and their labels can come from the export,
@@ -250,9 +252,9 @@
              data-entity-code="{{ .Params.entity_code }}"
              data-count="{{ .Params._linked_count }}"
              {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
-             {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
-             {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupOrder) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-i18n='%s'` (jsonify (dict
                "focalIntro"       (dict "one" (i18n "entity.focal.intro" 1) "other" (i18n "entity.focal.intro" 2))
                "viewTimeline"     (i18n "entity.focal.viewTimeline")

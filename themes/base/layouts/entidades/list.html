@@ -10,10 +10,12 @@
   Data attributes on the #entity-explorer host carry the render-time
   vocabulary so the client controller never hardcodes a label:
   data-entity-types (vocab.entityTypes, keyed by entity_type code),
-  data-role-labels (vocab.roles, the role display table),
+  data-role-labels (vocab.filterRoleLabels: the role display table, plus
+  "rel:<code>" for relation roles),
   data-role-group-labels (vocab.roleGroups, the accordion headers keyed
   by the English group IDs entity-explorer.js uses), and data-role-groups
-  (vocab.roleGroupOrder, the ordered groups and their member roles). Each is
+  (vocab.roleGroupFilter, the ordered groups with their document roles
+  and their relation roles as "rel:<code>"). Each is
   emitted via printf + safeHTMLAttr to preserve raw double quotes.
 
   Vocab source: _partials/vocab.html, which applies the export's
@@ -22,8 +24,8 @@
   so each escapes the apostrophe as \u0027 after jsonify.
 
   The sibling #graph-container host (read by
-  infinite-bipartite-explorer.js) carries its own data-role-labels and
-  data-entity-type-labels (both from vocab.yaml, keyed by code) plus a
+  infinite-bipartite-explorer.js) carries its own data-role-labels
+  (vocab.filterRoleLabels) and data-entity-type-labels (keyed by code) plus a
   data-i18n blob with the legend items, tooltip/expand strings, and
   graph.* count strings (docsMore, loadNextBatch, refocus, overflowDocs)
   and the connectedTo and linkedDocs {one,other} plurals. The bipartite
@@ -104,7 +106,7 @@
 
     <section class="explorer-graph-panel entity-graph-frame">
       <div id="graph-container" style="width:100%;height:100%"
-           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify (dict
              "connectedTo"          (dict "one" (i18n "graph.connectedTo" 1) "other" (i18n "graph.connectedTo" 2))
@@ -176,9 +178,9 @@
     <div class="explorer-results-col">
       <div id="entity-explorer"
            {{ printf `data-entity-types='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
-           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
-           {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupOrder) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify $i18n | replaceRE "'" `\u0027`) | safeHTMLAttr }}></div>
     </div>
 

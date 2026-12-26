@@ -183,6 +183,9 @@ async function runGuardedMain(instanceRoot) {
         ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
+        // The other party of a relation; the role filters key such a link
+        // as "rel:<role>", apart from a document role with the same code.
+        ...(typeof link.related_to === 'string' && link.related_to.trim() ? { related_to: link.related_to.trim() } : {}),
       });
       const ref = link.reference_code;
       if (ref) {

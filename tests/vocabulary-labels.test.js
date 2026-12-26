@@ -26,8 +26,10 @@
  * fractional and non-number `order` values, and that "otros", the list of roles in no group, never becomes
  * a group of its own while its label still sets the list's heading. A
  * third checks that role codes and group ids are compared in lowercase.
+ * The role-group builds give the instance its own grouping in
+ * data/vocab/role-groups.yaml, since the engine's bundled one is small.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -35,12 +37,26 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as yaml from 'js-yaml';
-import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
+import { buildSmokeInstance, readPage, withRoleGroups, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VOCAB_DIR = path.join(__dirname, '..', 'themes/base/data/vocab');
 const BUNDLED = yaml.load(fs.readFileSync(path.join(VOCAB_DIR, 'en.yaml'), 'utf8'));
-const BUNDLED_GROUPS = yaml.load(fs.readFileSync(path.join(VOCAB_DIR, 'role-groups.yaml'), 'utf8')).groups;
+// The engine bundles a small neutral grouping; these builds give the
+// smoke instance a fuller one of its own, as a deployment can in
+// data/vocab/role-groups.yaml, and test the export's changes against it.
+const DEPLOYMENT_GROUPS = [
+  { id: 'production', members: ['creator', 'author', 'editor', 'publisher', 'mentioned', 'subject', 'official'] },
+  { id: 'correspondence', members: ['sender', 'recipient'] },
+  { id: 'notarial', members: ['scribe', 'witness', 'notary'] },
+  { id: 'legal', members: ['plaintiff', 'defendant', 'petitioner', 'judge', 'appellant', 'fiador', 'apoderado', 'victim'] },
+  { id: 'family', members: ['heir', 'albacea', 'spouse'] },
+  { id: 'transactions', members: ['grantor', 'donor', 'seller', 'buyer', 'mortgagor', 'mortgagee', 'creditor', 'debtor'] },
+  { id: 'visual', members: ['photographer', 'artist'] },
+];
+const BUNDLED_GROUPS = DEPLOYMENT_GROUPS;
+
+const withDeploymentGroups = (dir) => withRoleGroups(dir, DEPLOYMENT_GROUPS);
 
 const MARKUP = '"><img src=x onerror=alert(1)>';
 const APOSTROPHE = "Notary's clerk";
@@ -96,10 +112,11 @@ describe('export vocabulary labels', () => {
     withDir = buildSmokeInstance(null, {
       prefix: 'zasqua-vocab-',
       prepare: (dir) => {
+        withDeploymentGroups(dir);
         fs.writeFileSync(path.join(dir, 'exports', 'vocabulary.json'), JSON.stringify(VOCABULARY), 'utf8');
       },
     });
-    withoutDir = buildSmokeInstance(null, { prefix: 'zasqua-novocab-' });
+    withoutDir = buildSmokeInstance(null, { prefix: 'zasqua-novocab-', prepare: withDeploymentGroups });
     for (const [k, slug] of Object.entries(PAGES)) {
       html[k] = readPage(withDir, slug);
       bare[k] = readPage(withoutDir, slug);
@@ -195,6 +212,7 @@ function buildWith(vocabulary, prefix) {
   return buildSmokeInstance(null, {
     prefix,
     prepare: (dir) => {
+      withDeploymentGroups(dir);
       fs.writeFileSync(path.join(dir, 'exports', 'vocabulary.json'), JSON.stringify(vocabulary), 'utf8');
     },
   });
@@ -291,4 +309,4 @@ describe('role-group order and the otros list', () => {
   });
 });
 
-// Version: v1.7.0
+// Version: v1.8.0

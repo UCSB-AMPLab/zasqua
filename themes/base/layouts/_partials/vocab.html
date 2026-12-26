@@ -13,6 +13,18 @@
     roleGroupOrder
         — an ordered list of {id, members}: the role groups as the entity
           filters show them, each with the role codes it holds
+    roleGroupFilter
+        — roleGroupOrder with each group's relation roles (vocabulary.json
+          `relation_roles[].group`) after its document roles, as
+          "rel:<code>": the role filters key a link that carries
+          `related_to` that way, apart from a document role with the same
+          code. The entity page and the explorer receive it as
+          data-role-groups.
+    filterRoleLabels
+        — roles, plus "rel:<code>" → the relation role's standalone label
+          (relationRoles), or the code when it has none, for the
+          data-role-labels of the role filters, the timeline and the
+          graphs
     relationRoles
         — a map of relation role code (lowercase) to {text, lang}: the
           standalone form of the relation label from vocabulary.json
@@ -77,8 +89,8 @@
       still sets roleGroups.otros, the heading of that list;
     - an entry without a `group` member leaves the role where the bundle
       puts it;
-    - a group named by role_groups or by a role's `group` that the bundle
-      lacks is added. Roles moved into a group follow its bundled members,
+    - a group named by role_groups, by a role's `group` or by a relation
+      role's `group` that the bundle lacks is added. Roles moved into a group follow its bundled members,
       in the order the export lists them.
   Order rule: groups whose role_groups entry has a whole-number `order`
   come first, sorted by `order` ascending; groups with the same `order`
@@ -162,6 +174,20 @@
 {{ range $moved }}
   {{ $target := index $moves . }}
   {{ if and $target (not (in $ids $target)) }}{{ $ids = $ids | append $target }}{{ end }}
+{{ end }}
+{{/* Relation roles by group: relation_roles[].group, lowercased. A
+     group only relation roles name is added after the others. */}}
+{{ $relationsByGroup := dict }}
+{{ range index $export "relation_roles" }}
+  {{ $code := "" }}
+  {{ with .code }}{{ $code = lower (printf "%v" .) }}{{ end }}
+  {{ $group := "" }}
+  {{ with .group }}{{ $group = lower (printf "%v" .) }}{{ end }}
+  {{ if eq $group "otros" }}{{ $group = "" }}{{ end }}
+  {{ if and $code $group }}
+    {{ $relationsByGroup = merge $relationsByGroup (dict $group ((index $relationsByGroup $group | default slice) | append $code)) }}
+    {{ if not (in $ids $group) }}{{ $ids = $ids | append $group }}{{ end }}
+  {{ end }}
 {{ end }}
 
 {{/* The export's order, for groups that set one */}}
@@ -266,6 +292,27 @@
   {{ end }}
 {{ end }}
 
+{{/* The role filters' groups and labels. A relation link is filtered
+     apart from a document role with the same code, under the key
+     "rel:<code>": each group lists its document roles, then its relation
+     roles as "rel:<code>", and the label of "rel:<code>" is the relation
+     role's standalone label, or the code when it has none. */}}
+{{ $roleGroupFilter := slice }}
+{{ range $roleGroupOrder }}
+  {{ $members := .members }}
+  {{ range index $relationsByGroup .id }}{{ $members = $members | append (printf "rel:%s" .) }}{{ end }}
+  {{ $roleGroupFilter = $roleGroupFilter | append (dict "id" .id "members" $members) }}
+{{ end }}
+{{ $filterRoleLabels := $s.Get "roles" | default dict }}
+{{ range index $export "relation_roles" }}
+  {{ with .code }}
+    {{ $code := lower (printf "%v" .) }}
+    {{ $label := $code }}
+    {{ with index $relationRoles $code }}{{ $label = .text }}{{ end }}
+    {{ $filterRoleLabels = merge $filterRoleLabels (dict (printf "rel:%s" $code) $label) }}
+  {{ end }}
+{{ end }}
+
 {{/* Link attributes, in the export's order */}}
 {{ $attrs := slice }}
 {{ range $i, $a := index $export "link_attributes" }}
@@ -288,6 +335,8 @@
   "roleGroups"     ($s.Get "roleGroups")
   "placeRoles"     ($s.Get "placeRoles")
   "roleGroupOrder" $roleGroupOrder
+  "roleGroupFilter" $roleGroupFilter
+  "filterRoleLabels" $filterRoleLabels
   "relationRoles"  $relationRoles
   "relationForms"  $relationForms
   "linkAttributes" $linkAttributes

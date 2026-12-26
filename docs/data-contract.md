@@ -417,7 +417,11 @@ The engine uses these labels in place of its bundled ones, entry by entry.
 It keeps its own label for a code the file leaves out and for an entry
 whose label is empty in every language. The role filters on entity pages
 are grouped by each role's `group` and ordered by each group's `order`; a
-role without a `group` member is left in the engine's group for it.
+role without a `group` member is left in the engine's group for it. The
+engine's own groups are a small neutral default (kinship and legal
+representation), so a deployment names its groups here. Relation roles join
+the group their `relation_roles` entry names; the filters count a link that
+carries `related_to` apart from a document role with the same code.
 `otros` names the group of roles without a group; a role with
 `group: "otros"` counts as having no group, and a `role_groups` entry with
 the code `otros` sets only that group's heading, never its position.

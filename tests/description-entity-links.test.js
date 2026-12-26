@@ -31,7 +31,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
+import { buildSmokeInstance, readPage, withRoleGroups, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
 
 const SLUG = 'co-smoke-f001';
 const MENTIONED = Array.from({ length: 13 }, (_, i) => `ne-smoke-m${String(i).padStart(2, '0')}`);
@@ -45,6 +45,11 @@ function link(entity_code, role, extra = {}) {
 }
 
 function prepare(dir) {
+  // A deployment's grouping: the engine's bundled default is small.
+  withRoleGroups(dir, [
+    { id: 'production', members: ['creator', 'author', 'editor', 'publisher', 'mentioned', 'subject', 'official'] },
+    { id: 'notarial', members: ['scribe', 'witness', 'notary'] },
+  ]);
   const exp = path.join(dir, 'exports');
   const entities = JSON.parse(fs.readFileSync(path.join(exp, 'entities.json'), 'utf8'));
   for (const code of MENTIONED) {

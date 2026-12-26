@@ -99,6 +99,10 @@ function prepare(dir) {
         label: { es: { female: 'esclavizada', male: 'esclavizado', unrecorded: 'persona esclavizada' }, en: { unrecorded: 'enslaved person' } } },
       { code: 'godmother', group: 'spiritual', inverse: 'godchild', connector: { es: 'de', en: 'of' },
         label: { es: { female: 'madrina', male: 'padrino', unrecorded: 'madrina o padrino' } } },
+      // A group role_groups does not declare, and a relation in no group
+      // with no standalone form in the site language's file.
+      { code: 'ward', group: 'guardianship', inverse: 'tutor', connector: { es: 'de' }, label: { es: { unrecorded: 'pupila o pupilo' } } },
+      { code: 'kin', inverse: 'kin', label: {} },
       { code: 'godchild', group: 'kinship', inverse: 'godparent', connector: { es: 'de', en: 'of' },
         label: { en: { unrecorded: 'godchild' } } },
     ],
@@ -196,6 +200,27 @@ describe('entity page, Relaciones section', () => {
     const s = section('ne-smoke-k1');
     expect(s).toMatch(/<a href=\/co-smoke-x001\/>Pleito 1<\/a>/);
     expect(fs.existsSync(path.join(dir, 'public', 'co-smoke-x001', 'index.html'))).toBe(true);
+  });
+
+  it('gives the role filters the relation roles as rel: keys, in their groups', () => {
+    const html = readPage(dir, 'ne-smoke-k1');
+    const groups = JSON.parse(html.match(/data-role-groups='([^']*)'/)[1]);
+    const byId = Object.fromEntries(groups.map(g => [g.id, g.members]));
+    expect(groups.map(g => g.id)).toEqual(['spiritual', 'kinship', 'legal_representation', 'guardianship']);
+    expect(byId.guardianship).toEqual(['rel:ward']);
+    expect(groups.flatMap(g => g.members)).not.toContain('rel:kin');
+    // The bundled default puts spouse and heir in kinship; the relation
+    // roles follow as rel: keys.
+    expect(byId.kinship).toEqual(['spouse', 'heir', 'rel:spouse', 'rel:sibling', 'rel:enslaved', 'rel:godchild']);
+    expect(byId.spiritual).toEqual(['rel:godmother']);
+    const labels = JSON.parse(html.match(/data-role-labels='([^']*)'/)[1]);
+    expect(labels['rel:spouse']).toBe('cónyuge');
+    expect(labels.spouse).toBe('Cónyuge');
+    // A relation role without a standalone label is labelled with its code
+    expect(labels['rel:kin']).toBe('kin');
+    // The explorer's graph receives the same labels
+    const explorer = readPage(dir, 'entidades');
+    for (const m of explorer.matchAll(/data-role-labels='([^']*)'/g)) expect(JSON.parse(m[1])['rel:spouse']).toBe('cónyuge');
   });
 
   it('shows no section for a person without relations', () => {

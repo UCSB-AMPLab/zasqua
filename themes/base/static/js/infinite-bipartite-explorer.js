@@ -41,7 +41,7 @@
  * sorting and dates follow the page's <html lang> through Intl ("March
  * 15, 1723" under en-US, "15 de marzo de 1723" under es-CO).
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 (function () {
   'use strict';
@@ -520,7 +520,8 @@
     var self = this;
     if (rolesSet && rolesSet.size > 0) {
       var roleLabelList = [];
-      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || r); });
+      // An undeclared relation code reads as its bare code, not "rel:<code>"
+      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || String(r).replace(/^rel:/, '')); });
       html += '<div class="graph-tooltip-role">' + escapeHtml(roleLabelList.join(', ')) + '</div>';
     }
     html += '<div class="graph-tooltip-name">' + escapeHtml(node.title || node.reference_code) + '</div>';
@@ -640,7 +641,8 @@
     var rolesSet = this.focalDocRoles.get(node.reference_code);
     if (rolesSet && rolesSet.size > 0) {
       var roleLabelList = [];
-      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || r); });
+      // An undeclared relation code reads as its bare code, not "rel:<code>"
+      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || String(r).replace(/^rel:/, '')); });
       html += '<div class="graph-tooltip-role">' + escapeHtml(roleLabelList.join(', ')) + '</div>';
     }
     html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.reference_code) + '/" target="_blank">' + escapeHtml(node.title || node.reference_code) + '</a></div>';
@@ -798,9 +800,10 @@
         });
       }
       if (!this.focalDocRoles.has(ref)) this.focalDocRoles.set(ref, new Set());
-      // Role codes are kept in lowercase, the form the role filter uses
-      this.focalDocRoles.get(ref).add(entry.role ? String(entry.role).toLowerCase() : entry.role);
-      docEdges.push({ source: entityCode, target: ref, role: entry.role });
+      // Role keys as the role filter uses them: the code in lowercase, or
+      // "rel:<code>" for a link that carries related_to
+      this.focalDocRoles.get(ref).add(entry.role ? (entry.related_to ? 'rel:' : '') + String(entry.role).toLowerCase() : entry.role);
+      docEdges.push({ source: entityCode, target: ref, role: entry.role, related_to: entry.related_to || null });
     }
     return { docNodes: docNodes, docEdges: docEdges };
   };
@@ -1477,7 +1480,7 @@
         var n = self.graphNodes.get(docId);
         if (!n || n.type !== 'document') return;
         if (!focalDocRoles.has(docId)) focalDocRoles.set(docId, new Set());
-        focalDocRoles.get(docId).add(l.role ? String(l.role).toLowerCase() : l.role);
+        focalDocRoles.get(docId).add(l.role ? (l.related_to ? 'rel:' : '') + String(l.role).toLowerCase() : l.role);
       });
     }
 

@@ -39,7 +39,7 @@
  * data-role-groups, with the module's roleGroups array as the fallback
  * when the attribute is absent.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 
 // Render-time vocabulary read from data attributes on #entity-intro
@@ -62,13 +62,8 @@ var _entityI18n = {};             // app-label blob
 // absent, as under a template override that leaves it out, and must stay
 // equal to data/vocab/role-groups.yaml (tests/role-groups-parity.test.js).
 var roleGroups = [
-  { id: 'production', members: ['creator', 'author', 'editor', 'publisher', 'mentioned', 'subject', 'official'] },
-  { id: 'correspondence', members: ['sender', 'recipient'] },
-  { id: 'notarial', members: ['scribe', 'witness', 'notary'] },
-  { id: 'legal', members: ['plaintiff', 'defendant', 'petitioner', 'judge', 'appellant', 'fiador', 'apoderado', 'victim'] },
-  { id: 'family', members: ['heir', 'albacea', 'spouse'] },
-  { id: 'transactions', members: ['grantor', 'donor', 'seller', 'buyer', 'mortgagor', 'mortgagee', 'creditor', 'debtor'] },
-  { id: 'visual', members: ['photographer', 'artist'] }
+  { id: 'kinship', members: ['spouse', 'heir'] },
+  { id: 'legal_representation', members: ['attorney', 'guardian', 'executor'] }
 ];
 
 // Colours come from the theme tokens through theme-colors.js, which the
@@ -133,13 +128,30 @@ function roleCode(role) {
   return role ? String(role).toLowerCase() : '';
 }
 
-// The number of links for each role code, lowercased; links without a
-// role are skipped. The map has no prototype, so a role code such as
+// The key a link is filtered and counted under: its role code, or
+// "rel:<code>" when the link carries `related_to`, so a relation is kept
+// apart from a document role with the same code (the vocab partial lists
+// relation roles in the groups that way). '' for a link without a role.
+function roleKey(link) {
+  var r = roleCode(link && link.role);
+  if (!r) return '';
+  return link.related_to ? 'rel:' + r : r;
+}
+
+// The label of a role key from a code → label map: a relation code the
+// vocabulary does not declare reads as its bare code, never as "rel:<code>".
+function roleKeyLabel(labels, key) {
+  if (labels[key]) return labels[key];
+  return key.indexOf('rel:') === 0 ? key.slice(4) : key;
+}
+
+// The number of links for each role key; links without a role are
+// skipped. The map has no prototype, so a role code such as
 // "constructor" is counted like any other.
 function countRoles(links) {
   var counts = Object.create(null);
   for (var i = 0; i < links.length; i++) {
-    var r = roleCode(links[i].role);
+    var r = roleKey(links[i]);
     if (!r) continue;
     counts[r] = (counts[r] || 0) + 1;
   }
@@ -504,7 +516,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 
             var text = document.createElement('span');
             text.className = 'focal-role-option-label';
-            text.textContent = _entityRoleLabels[m.role] || m.role;
+            text.textContent = roleKeyLabel(_entityRoleLabels, m.role);
             optLabel.appendChild(text);
 
             var cnt = document.createElement('span');
@@ -621,10 +633,15 @@ document.addEventListener('DOMContentLoaded', async function() {
           date: link.date_expression || '',
           date_certainty: link.date_certainty || '',
           role: link.role || '',
+          // Every role key this entity has in the document, for the tooltip
+          roleKeys: [],
           expandable: null,  // null = unchecked, true/false after lookup
           color: graphColors.document
         });
       }
+      var docNode = graphNodes.get(link.reference_code);
+      var key = roleKey(link);
+      if (key && docNode.roleKeys && docNode.roleKeys.indexOf(key) === -1) docNode.roleKeys.push(key);
       graphEdges.push({ source: entityCode, target: link.reference_code, role: link.role });
     }
 
@@ -875,7 +892,9 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (node.date) {
       html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date), node.date_certainty)) + '</div>';
     }
-    if (node.role) {
+    if (node.roleKeys && node.roleKeys.length) {
+      html += '<div class="graph-tooltip-role">' + escapeHtml(node.roleKeys.map(function (k) { return roleKeyLabel(_entityRoleLabels, k); }).join(', ')) + '</div>';
+    } else if (node.role) {
       html += '<div class="graph-tooltip-role">' + escapeHtml(_entityRoleLabels[roleCode(node.role)] || node.role) + '</div>';
     }
     html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.id) + '/">' + escapeHtml(node.label) + '</a></div>';
@@ -1070,7 +1089,7 @@ document.addEventListener('DOMContentLoaded', async function() {
   function filterLinks(allLinks, active) {
     if (active.size === 0) return allLinks;
     return allLinks.filter(function(link) {
-      return active.has(roleCode(link.role) || 'unknown');
+      return active.has(roleKey(link) || 'unknown');
     });
   }
 
@@ -1080,7 +1099,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 
 function renderTimeline(container, links, activeRoles) {
   var filtered = activeRoles && activeRoles.size > 0
-    ? links.filter(function(l) { return activeRoles.has(roleCode(l.role) || 'unknown'); })
+    ? links.filter(function(l) { return activeRoles.has(roleKey(l) || 'unknown'); })
     : links;
 
   if (!filtered || filtered.length === 0) {
@@ -1144,7 +1163,8 @@ function renderTimelineEntry(link, isLast) {
     html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(link.date_expression), link.date_certainty)) + '</div>';
   }
   if (link.role) {
-    var roleLabel = _entityRoleLabels[roleCode(link.role)] || link.role;
+    // A relation reads with its relation label, under its rel: key
+    var roleLabel = roleKeyLabel(_entityRoleLabels, roleKey(link)) || link.role;
     html += '<span class="timeline-role-badge">' + escapeHtml(roleLabel) + '</span>';
   }
   html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(link.title) + '</a>';

@@ -60,7 +60,7 @@
  * Entity-type labels come from data-entity-types keyed by entity_type
  * code (no branching on display text).
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 
 /**
@@ -390,34 +390,8 @@ function buildPivotScopedFiltersPure(args) {
 // absent, as under a template override that leaves it out, and must stay
 // equal to data/vocab/role-groups.yaml (tests/role-groups-parity.test.js).
 var roleGroups = [
-  {
-    id: 'production',
-    members: ['creator', 'author', 'editor', 'publisher', 'mentioned', 'subject', 'official']
-  },
-  {
-    id: 'correspondence',
-    members: ['sender', 'recipient']
-  },
-  {
-    id: 'notarial',
-    members: ['scribe', 'witness', 'notary']
-  },
-  {
-    id: 'legal',
-    members: ['plaintiff', 'defendant', 'petitioner', 'judge', 'appellant', 'fiador', 'apoderado', 'victim']
-  },
-  {
-    id: 'family',
-    members: ['heir', 'albacea', 'spouse']
-  },
-  {
-    id: 'transactions',
-    members: ['grantor', 'donor', 'seller', 'buyer', 'mortgagor', 'mortgagee', 'creditor', 'debtor']
-  },
-  {
-    id: 'visual',
-    members: ['photographer', 'artist']
-  }
+  { id: 'kinship', members: ['spouse', 'heir'] },
+  { id: 'legal_representation', members: ['attorney', 'guardian', 'executor'] }
 ];
 
 // label-map:start
@@ -448,13 +422,30 @@ function roleCode(role) {
   return role ? String(role).toLowerCase() : '';
 }
 
-// The number of links for each role code, lowercased; links without a
-// role are skipped. The map has no prototype, so a role code such as
+// The key a link is filtered and counted under: its role code, or
+// "rel:<code>" when the link carries `related_to`, so a relation is kept
+// apart from a document role with the same code (the vocab partial lists
+// relation roles in the groups that way). '' for a link without a role.
+function roleKey(link) {
+  var r = roleCode(link && link.role);
+  if (!r) return '';
+  return link.related_to ? 'rel:' + r : r;
+}
+
+// The label of a role key from a code → label map: a relation code the
+// vocabulary does not declare reads as its bare code, never as "rel:<code>".
+function roleKeyLabel(labels, key) {
+  if (labels[key]) return labels[key];
+  return key.indexOf('rel:') === 0 ? key.slice(4) : key;
+}
+
+// The number of links for each role key; links without a role are
+// skipped. The map has no prototype, so a role code such as
 // "constructor" is counted like any other.
 function countRoles(links) {
   var counts = Object.create(null);
   for (var i = 0; i < links.length; i++) {
-    var r = roleCode(links[i].role);
+    var r = roleKey(links[i]);
     if (!r) continue;
     counts[r] = (counts[r] || 0) + 1;
   }
@@ -1574,7 +1565,7 @@ class EntityExplorer {
 
         const text = document.createElement('span');
         text.className = 'focal-role-option-label';
-        text.textContent = this._roleLabels[m.role] || m.role;
+        text.textContent = roleKeyLabel(this._roleLabels, m.role);
         optLabel.appendChild(text);
 
         const cnt = document.createElement('span');
@@ -2679,4 +2670,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, centuryLabel, centuryPivotValue, scopedFacetsFromEntities, scopedFacetCountsPure };
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

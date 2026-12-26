@@ -233,6 +233,10 @@ describe('precompute-links desc-entity-lookup.json', () => {
           { role: 'sibling', related_to: 'ne-2', relation_certainty: 'derived', attributes: { age: '30' }, sequence: 4 },
         ],
       }]);
+      // The entity's shard keeps the other party, so the role filters can
+      // count the relation apart; a document role carries none.
+      const shard = JSON.parse(fs.readFileSync(path.join(exp, 'entity-links', 'ne-1.json'), 'utf8'));
+      expect(shard.map(r => [r.role, r.related_to])).toEqual([['plaintiff', undefined], ['witness', undefined], ['sibling', 'ne-2']]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
