@@ -191,6 +191,66 @@
         }
       }
     },
+    "relation_roles": {
+      "type": "array",
+      "description": "One person's part in a relation to another: the role of an entity link that carries related_to.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "object",
+            "description": "The forms of the label in each language, keyed by language code: one per code in genders, unrecorded, and optionally alone.",
+            "additionalProperties": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": ["string", "null"]
+              }
+            }
+          },
+          "connector": {
+            "$ref": "#/definitions/bilingual"
+          },
+          "inverse": {
+            "type": ["string", "null"]
+          },
+          "group": {
+            "type": ["string", "null"]
+          },
+          "deprecated": {
+            "const": true
+          }
+        }
+      }
+    },
+    "genders": {
+      "type": "array",
+      "description": "The codes that gender on entities may hold. Without the array the engine reads female and male.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/definitions/bilingual"
+          },
+          "deprecated": {
+            "const": true
+          }
+        }
+      }
+    },
     "link_attributes": {
       "type": "array",
       "description": "The attributes a person can carry in a description (entity_links attributes), with their labels and display order.",

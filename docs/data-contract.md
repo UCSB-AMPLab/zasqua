@@ -61,6 +61,11 @@ schema rejects.
 - `attribution_certainty` on entity links and place links: `probable` or
   `possible` when it is not certain that the description is about the
   person or place.
+- `gender` on entities, and `relation_roles` and `genders` in
+  `vocabulary.json`: what the site uses to write a relation as a phrase.
+- `known_only_from_relation` and `qualified_name` on entities: a person
+  known only through a relation, and a fuller name for one known only by a
+  given name.
 
 ### Changes in 1.2
 
@@ -275,6 +280,7 @@ families). `entity_code` is the primary identifier and becomes the URL slug.
 | `modified_at` | string | No | ISO date (YYYY-MM-DD) of the last backend modification; used for per-page ETag stability. |
 | `known_only_from_relation` | boolean or null | No | `true` for a person the archive knows only through a relation to someone else. One linked to fewer distinct descriptions than the site's `thin_record_min_descriptions` (default 2) gets no page, no entry in the entities explorer and search, and no EAC-CPF record; the descriptions still name them, without a link. |
 | `qualified_name` | string or null | No | The name with what tells the person apart, for someone known only by a given name (e.g. `Juana, hija de Ana de Lugo`). Shown where the person stands alone: the page's heading and title, the explorer's cards and graphs, and search. Relation phrases and description pages keep `display_name`. |
+| `gender` | string or null | No | The person's gender as recorded: a code from `genders` in `vocabulary.json` (`female`, `male`). It chooses the form of a relation phrase ("wife of", "husband of"); the page does not state it. Null when it is not recorded, or for an entity that is not a person: the phrase then takes the `unrecorded` form. |
 | `former_codes` | array of strings | No | Codes the entity was published under before, each as it appeared in the page address. The engine does not build pages for them; a deployment can redirect them to the current address. |
 | `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
 
@@ -305,7 +311,7 @@ One row per entity appearance in a description. Many rows may share the same
 | `role_note` | string | No | A note on the person's part in the description. |
 | `sequence` | integer or null | No | The person's position among the description's links; 0 or null when unordered. On the description page, rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order. |
 | `attributes` | object | No | Attributes of the person in this description, keyed by the keys `vocabulary.json` declares in `link_attributes`, each value a string or null. Keys it does not declare are not shown. |
-| `related_to` | string or null | No | For a relation between two people that the description records: the `entity_code` of the other person. `role` is then a relation role, this person's part in the relation (`wife`), and the site writes it as a phrase, "wife of Gómez de Cifuentes", when the role has an `unrecorded` form in `relation_roles` of `vocabulary.json` and the name of the other person can be found. Otherwise the description page writes the role alone, and the entity page the role followed by the name, or by the `entity_code` when there is no name. The description page finds the name only when the other person has a link of their own to the description. Null, empty or absent on a link that is not a relation. |
+| `related_to` | string or null | No | For a relation between two people that the description records: the `entity_code` of the other person. `role` is then a code from `relation_roles` in `vocabulary.json`, this person's part in the relation (`spouse`), and the site writes it as a phrase, "wife of Gómez de Cifuentes", when the role has an `unrecorded` form there. Without that form, the description page writes the role alone and the entity page adds the other person's name after it. When the name cannot be found, the description page writes the role alone and the entity page uses the `entity_code` as the name. The description page finds the name only when the other person has a link of their own to the description. Null, empty or absent on a link that is not a relation. |
 | `relation_certainty` | string or null | No | How the relation in `related_to` is known, for this person's side of it. Null when the document states it. See [Certainty of a relation](#certainty-of-a-relation). |
 | `attribution_certainty` | string or null | No | How certain it is that the description is about this person or entity: `probable` or `possible`, the less certain of the two (case and surrounding spaces are ignored). Null when the source is certain. The site writes "probable attribution" or "possible attribution" beside the name on the description page and beside the role on the entity page. When a description has several links to one person or entity, nothing is written if any of them is certain or has another value; otherwise the more certain value is used. |
 
@@ -444,7 +450,8 @@ In the record template, `{title}`, `{date}`, `{reference_code}` and `{repository
 **Optional**
 
 Labels for the controlled values that the record files use as codes. Every
-entry has a `label` (bilingual). An entry that is no longer recommended
+entry has a `label` (bilingual, except in `relation_roles`, where each
+language has several forms). An entry that is no longer recommended
 carries `"deprecated": true`; approved entries omit the member. A deprecated
 value is still labelled wherever a record uses it.
 
@@ -455,6 +462,8 @@ value is still labelled wherever a record uses it.
 | `role_groups` | `code` | `order` (integer): position of the group on entity pages. |
 | `entity_roles` | `code` | `group`: the `code` of a role group, or null. Roles without a group are listed after the grouped ones. |
 | `place_roles` | `code` | — |
+| `relation_roles` | `code` | `label` (forms by language), `connector`, `inverse`, `group`. See [Relation roles](#relation-roles). |
+| `genders` | `code` | — |
 | `link_attributes` | `key` | `order` (number or null): position among a person's attributes on the description page (attributes without one follow, in file order); `hide_when_group` (a relation role group, or null): the attribute is not shown on a row that carries a relation in that group. The description page shows an attribute only when this array declares its key. |
 | `authority_sources` | `key` | `url_template` (a URL with `{id}`, or null for a resource the site records without linking), `uri_template` (optional: the linked-data URI with `{id}`, when it differs from `url_template`), `id_pattern` (optional: a regular expression a whole identifier must match before the EAC-CPF and Linked Places records link it), `applies_to` (array of record kinds: `entity`, `place`, `description`, `repository`). See [External identifiers](#external-identifiers). |
 
@@ -472,6 +481,41 @@ carries `related_to` apart from a document role with the same code.
 the code `otros` sets only that group's heading, never its position.
 `authority_sources` is applied to the engine's list of external resources
 as [External identifiers](#external-identifiers) describes.
+
+### Relation roles
+
+A relation role is one person's part in a relation to another person. An
+entity link that carries `related_to` has one as its `role`. The site
+writes it as a phrase made of a form of the label, the connector and the
+other person's name: "wife" + "of" + "Gómez de Cifuentes".
+
+```json
+{
+  "code": "spouse",
+  "label": {
+    "en": { "female": "wife", "male": "husband", "unrecorded": "spouse" },
+    "es": { "female": "esposa", "male": "esposo", "unrecorded": "cónyuge" }
+  },
+  "connector": { "en": "of", "es": "de" },
+  "inverse": "spouse",
+  "group": "kinship"
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `label` | object | For each language, the forms of the label: one per code in `genders`, `unrecorded` for a person whose gender is not recorded, and optionally `alone`, for the role without a name after it ("person with a guarantor"). A missing gender form is replaced by `unrecorded`, and so is a missing `alone`. A role without an `unrecorded` form in any language is never written as a phrase. |
+| `connector` | object | For each language, the word between the form and the name ("of", "for", "by"). Without one, the name follows the form directly. |
+| `inverse` | string or null | The code of the other person's role: `parent` for `child`. It need not be mutual: `curador` gives `ward`, and `ward` gives `tutor`. Used to find what the document says for a `derived` relation; see [Certainty of a relation](#certainty-of-a-relation). |
+| `group` | string or null | The `code` of a role group, under which the entity page lists the relation and its filter. |
+
+The forms and the connector of a phrase are always taken from one
+language: the site's or, when it has no `unrecorded` form, another
+language that has one.
+
+`genders` lists the codes that `gender` on entities may hold, each with a
+label. Without the array, the engine reads `female` and `male`. The site
+does not show these labels.
 
 ---
 
