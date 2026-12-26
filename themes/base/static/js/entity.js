@@ -265,6 +265,13 @@ function timelineCardFields(card, forms, gender, siteLang) {
       });
     }
   });
+  // How certain it is that the description is about this entity: nothing
+  // when a link is certain, else the surer value. As attributionOf in
+  // scripts/enrichment/relation-certainty.js.
+  var values = card.links.map(function (l) { return String(l.attribution_certainty || '').trim().toLowerCase(); });
+  if (values.every(function (v) { return v === 'probable' || v === 'possible'; })) {
+    out.attribution = values.indexOf('probable') !== -1 ? 'probable' : 'possible';
+  }
   // The certainty of each phrase, over the card's links that record it
   out.phrases.forEach(function (p) {
     var merged = mergeCertainty(linksByPhrase[p.id]);
@@ -1314,6 +1321,13 @@ function renderTimelineEntry(card, isLast) {
     // A relation reads with its relation label, under its rel: key
     html += '<span class="timeline-role-badge">' + escapeHtml(roleKeyLabel(_entityRoleLabels, key)) + '</span>';
   });
+  // Beside the badges: next to the title it would read as doubt about who
+  // wrote the document
+  var attribution = (_entityI18n.attribution || {})[f.attribution] || '';
+  if (attribution) {
+    html += f.keys.length ? ' <span class="timeline-attribution">' + escapeHtml(attribution) + '</span>'
+      : '<p class="timeline-attribution">' + escapeHtml(firstUpper(attribution)) + '</p>';
+  }
   f.phrases.forEach(function (p) {
     var marks = certaintyMarks(p.certainty, {
       forms: _entityRelationForms, siteLang: _pageLocale(), strings: _entityI18n.certainty,

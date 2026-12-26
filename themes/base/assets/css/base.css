@@ -1252,12 +1252,19 @@
   .entity-relation-more > summary { font-size: 0.8125rem; color: var(--color-primary); cursor: pointer; margin-top: 0.25rem; }
   .entity-relation-more > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
+  /* Words after a linked name whose link is not certain */
+  .attribution-mark { font-size: 0.8125rem; @apply text-stone-500; }
+
+  .attribution-mark .sep,
   .entity-link-roles .sep,
   .entity-link-meta .sep,
   .entity-link-more > summary .sep {
     @apply text-stone-300;
     margin: 0 0.35rem;
   }
+
+  /* A space precedes this one */
+  .attribution-mark .sep { margin-left: 0.1rem; }
 
   .entity-link-asrecorded,
   .entity-link-meta,
@@ -4076,6 +4083,8 @@
   /* One card per description: a badge per role, the relation phrases, the
      name as written, and the rest in the «Más datos» fold. */
   .timeline-role-badge + .timeline-role-badge { margin-left: 4px; }
+  .timeline-attribution { font-size: 0.75rem; color: var(--color-stone-500); margin-left: 4px; }
+  p.timeline-attribution { margin: 0 0 4px; }
   .timeline-relation { font-size: 0.8rem; color: var(--color-stone-700); margin: 0 0 4px; }
   .timeline-relation a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); }
   .timeline-asrecorded { font-size: 0.75rem; color: var(--color-stone-500); margin-top: 4px; }

@@ -110,6 +110,22 @@ describe('the certainty of several links', () => {
   });
 });
 
+describe('attributionOf', () => {
+  const of = (...values) => node.attributionOf(values.map(attribution_certainty => ({ attribution_certainty })));
+
+  it('is nothing when a link is certain, else the surer value', () => {
+    expect(of('possible')).toBe('possible');
+    expect(of('possible', ' Probable ')).toBe('probable');
+    expect(of('possible', null)).toBe('');
+    expect(of(undefined)).toBe('');
+    expect(of()).toBe('');
+  });
+
+  it('says nothing about a value it does not know', () => {
+    expect(of('unlikely')).toBe('');
+  });
+});
+
 describe('certaintyMarks', () => {
   const ctx = {
     forms: { parent_in_law: { byGender: { female: 'suegra' }, unrecorded: 'suegra o suegro', connector: 'de', lang: '' },

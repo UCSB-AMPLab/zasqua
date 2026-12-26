@@ -22,6 +22,8 @@
  *   - two role codes with the same label both show;
  *   - an attribute with `order: 0` comes first, and a label taken from
  *     another language carries its `lang`;
+ *   - a person or place whose links are not certain has words after the
+ *     name, and the others none;
  *   - thirteen bare "Mentioned" links go into one closed fold, with the
  *     count, the role and the linked names.
  *
@@ -80,12 +82,18 @@ function prepare(dir) {
     link('ne-smoke-k1', 'heir', { related_to: 'ne-smoke-v1' }),
     link('ne-smoke-v1', 'creator'),
     // Same group as the scribe, later in the export, but with a sequence.
-    link('ne-smoke-n1', 'notary', { sequence: 1000000000 }),
+    link('ne-smoke-n1', 'notary', { sequence: 1000000000, attribution_certainty: 'probable' }),
     // Two codes the export labels alike.
     link('ne-smoke-e1', 'publisher'),
     link('ne-smoke-e1', 'editor'),
   ];
   fs.writeFileSync(path.join(exp, 'entity_links.json'), JSON.stringify(links), 'utf8');
+
+  const places = JSON.parse(fs.readFileSync(path.join(exp, 'places.json'), 'utf8'));
+  const at = (role, attribution_certainty) => ({
+    reference_code: SLUG, title: 'Smoke', repository_code: 'co-smoke', place_code: places[0].place_code, role, attribution_certainty,
+  });
+  fs.writeFileSync(path.join(exp, 'place_links.json'), JSON.stringify([at('subject', 'possible'), at('created', 'probable')]), 'utf8');
 
   fs.writeFileSync(path.join(exp, 'vocabulary.json'), JSON.stringify({
     entity_roles: [
@@ -111,12 +119,15 @@ function prepare(dir) {
 describe('description page, people and entities', () => {
   let dir;
   let section;
+  let placesSection;
 
   beforeAll(() => {
     dir = buildSmokeInstance(null, { prefix: 'zasqua-entity-links-', prepare });
     const html = readPage(dir, SLUG);
     const start = html.indexOf('<h3>Related persons and entities</h3>');
     section = html.slice(start, html.indexOf('<div class=detail-section>', start));
+    const at = html.indexOf('</h3>', html.indexOf('<div class=detail-section>', start)) + 5;
+    placesSection = html.slice(at, html.indexOf('<div class=detail-section>', at));
   }, BUILD_TIMEOUT_MS);
 
   afterAll(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
@@ -156,6 +167,21 @@ describe('description page, people and entities', () => {
     const line = k.match(/entity-link-roles"?>([\s\S]*?)<\/div>/)[1];
     expect(text(line)).toBe('fellow witness Don Pedro Humo · scribe · legal guardian · heredera o heredero del Viejo');
     expect(line).toMatch(/<span class="?entity-link-relation"? lang="?es-CO"?>heredera o heredero del <a/);
+  });
+
+  it('says after the name that a link to a person or place is not certain', () => {
+    expect(text(rows().find(isRow('ne-smoke-n1')))).toMatch(/^Notario Humo · probable attribution Notary/);
+    expect(section.match(/attribution-mark/g)).toHaveLength(1);
+    // Two links to one place: the surer of the two
+    expect(text(placesSection)).toMatch(/ · probable attribution$/);
+  });
+
+  it('gives the timelines how certain each link is', () => {
+    const data = f => JSON.parse(fs.readFileSync(path.join(dir, 'public', 'data', f), 'utf8'));
+    expect(data('entity-links/ne-smoke-n1.json').map(l => l.attribution_certainty)).toEqual(['probable']);
+    expect(data('entity-links/ne-smoke-c1.json')[0]).not.toHaveProperty('attribution_certainty');
+    const [place] = JSON.parse(fs.readFileSync(path.join(dir, 'exports', 'places.json'), 'utf8'));
+    expect(data(`place-links/${place.place_code}.json`).map(l => l.attribution_certainty)).toEqual(['possible', 'probable']);
   });
 
   it('shows two role codes with the same label', () => {

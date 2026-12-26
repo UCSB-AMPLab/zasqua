@@ -242,6 +242,10 @@ derived = "Reciprocal role"
 derivedTitle = "Reciprocal role. In the document: {phrase}"
 key = "[?] doubtful reading · [ ] inferred by the cataloguer · ⇄ reciprocal role: the document gives only the other party's"
 
+[attribution]
+probable = "probable attribution"
+possible = "possible attribution"
+
 [entity.legend]
 person = "Person"
 corporate = "Institution"

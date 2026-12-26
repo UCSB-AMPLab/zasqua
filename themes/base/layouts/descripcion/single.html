@@ -154,7 +154,7 @@
             <h3>{{ i18n "description.placesHeader" }}</h3>
             {{ range .Params.place_links }}
               <div class="detail-field">
-                <a href="/{{ .place_code }}/">{{ .display_name }}</a>
+                <a href="/{{ .place_code }}/">{{ .display_name }}</a>{{ partial "attribution-mark.html" .attribution }}
               </div>
             {{ end }}
           </div>

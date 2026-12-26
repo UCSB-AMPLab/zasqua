@@ -253,6 +253,13 @@ function renderTimelineEntry(link, isLast, hideTrack) {
     var roleLabel = (typeof placeRoleLabels !== 'undefined' ? placeRoleLabels[roleCode(link.role)] : null) || link.role;
     html += '<span class="timeline-role-badge">' + escapeHtml(roleLabel) + '</span>';
   }
+  // Beside the role: next to the title it would read as doubt about who
+  // wrote the document
+  var attribution = (i18n.attribution || {})[link.attribution_certainty] || '';
+  if (attribution) {
+    html += link.role ? ' <span class="timeline-attribution">' + escapeHtml(attribution) + '</span>'
+      : '<p class="timeline-attribution">' + escapeHtml(attribution.charAt(0).toUpperCase() + attribution.slice(1)) + '</p>';
+  }
   html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(link.title) + '</a>';
   html += '<div class="timeline-ref">' + escapeHtml(link.reference_code) + '</div>';
   html += '</div>';

@@ -1,0 +1,14 @@
+{{/*
+  How certain a link between a description and a person or place is —
+  _partials/attribution-mark.html
+
+  Words after the name on the description page: "probable attribution" or
+  "possible attribution". Nothing for a certain link. They are words, not a
+  sign: [?] already marks a doubtful reading and has one degree.
+
+  Input: `attribution`, "probable" or "possible", or nothing.
+
+  Version: v1.8.0
+*/}}
+{{- if in (slice "probable" "possible") . }} <span class="attribution-mark"><span class="sep" aria-hidden="true">·</span>{{ i18n (printf "attribution.%s" .) }}</span>{{ end -}}
+{{/* Version: v1.8.0 */}}

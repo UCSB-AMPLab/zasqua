@@ -26,6 +26,9 @@
   attribute with a value, in the vocabulary's order, the deployment's
   label then the values as written; and the notes.
 
+  A link that is not certain says so in words after the name
+  (attribution-mark.html).
+
   How certain each relation is shows as a sign on its phrase
   (certainty-marks.html): none when the document states it. When any sign is
   printed, a line after the rows explains the signs.
@@ -93,7 +96,7 @@
   {{ range sort $rows "key" }}
     {{ $p := .p }}
     <div class="entity-link-row">
-      {{ if $p.no_page }}<span class="entity-link-name">{{ $p.display_name }}</span>{{ else }}<a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>{{ end }}
+      {{ if $p.no_page }}<span class="entity-link-name">{{ $p.display_name }}</span>{{ else }}<a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>{{ end }}{{ partial "attribution-mark.html" $p.attribution }}
       {{/* The document roles, one per code, then the relation phrases, one
            per role and other party, each in link order */}}
       {{ $seen := slice }}

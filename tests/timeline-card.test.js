@@ -224,6 +224,17 @@ describe('renderTimeline', () => {
     expect(render([{ reference_code: 'd7', role: 'mentioned' }], null)).toContain('<a href="/d7/" class="timeline-title">d7</a>');
   });
 
+  it('says beside the badges that a description may not be about the entity', () => {
+    const draw = renderer({
+      i18n: { attribution: { probable: 'atribución probable', possible: 'atribución posible' } },
+      labels: { mentioned: 'Mencionado' }, forms: FORMS, attributes: [], gender: 'female',
+    });
+    const at = (attribution_certainty, role = 'mentioned') => ({ reference_code: 'd1', title: 'Carta', role, attribution_certainty });
+    expect(draw([at('possible'), at('probable')], null)).toContain('Mencionado</span> <span class="timeline-attribution">atribución probable</span><a');
+    expect(draw([at('possible', '')], null)).toContain('<p class="timeline-attribution">Atribución posible</p>');
+    expect(draw([at('possible'), at(null)], null)).not.toContain('timeline-attribution');
+  });
+
   it('draws no fold without content, and escapes the title', () => {
     const html = render(links, null);
     expect(entries(html).find(e => e.includes('timeline-ref">d2'))).not.toContain('<details');

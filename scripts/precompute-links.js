@@ -92,7 +92,7 @@ const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
-const { derivedSources } = require('./enrichment/relation-certainty.js');
+const { attributionOf, derivedSources } = require('./enrichment/relation-certainty.js');
 const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
@@ -409,6 +409,7 @@ async function runGuardedMain(instanceRoot) {
         ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
+        ...(attributionOf([link]) ? { attribution_certainty: attributionOf([link]) } : {}),
       });
     }
     if (nullPlaceCount > 0) {
@@ -565,13 +566,18 @@ async function runGuardedMain(instanceRoot) {
         placeMap.set(code, {
           place_code: code,
           display_name: pl ? pl.display_name : code,
+          links: [],
         });
       }
+      placeMap.get(code).links.push(link);
     }
 
     const descPlaceLookup = {};
     for (const [refCode, placeMap] of descToPlaces) {
-      descPlaceLookup[refCode] = Array.from(placeMap.values());
+      descPlaceLookup[refCode] = Array.from(placeMap.values(), ({ links, ...place }) => {
+        const attribution = attributionOf(links);
+        return attribution ? { ...place, attribution } : place;
+      });
     }
 
     const descPlaceLookupPath = path.join(dataDir, 'desc-place-lookup.json');

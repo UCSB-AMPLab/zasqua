@@ -99,6 +99,20 @@ function mergeCertainty(links) {
 }
 
 /**
+ * How certain it is that a description's links to one person or place are
+ * about them: '' when any link is certain or has an unknown value, else the
+ * surer of the values recorded.
+ *
+ * @param {object[]} links — one person's or place's links in one description
+ * @returns {''|'probable'|'possible'}
+ */
+function attributionOf(links) {
+  const values = links.map(l => String(l.attribution_certainty || '').trim().toLowerCase());
+  if (!values.length || values.some(v => v !== 'probable' && v !== 'possible')) return '';
+  return values.includes('probable') ? 'probable' : 'possible';
+}
+
+/**
  * @param {{certainty: string, derived_from?: object}[]} items — one per description
  * @returns {{certainty: string, derived_from?: object}|null} null when they differ
  */
@@ -110,6 +124,6 @@ function agreedCertainty(items) {
   return same ? { certainty, derived_from: items[0].derived_from } : { certainty };
 }
 
-module.exports = { derivedSources, mergeCertainty, agreedCertainty, certaintyOf };
+module.exports = { derivedSources, mergeCertainty, agreedCertainty, certaintyOf, attributionOf };
 
 // Version: v1.8.0

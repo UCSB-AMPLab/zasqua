@@ -57,7 +57,7 @@
  * entity-links shard, which the timeline on the entity page reads: there
  * each link keeps its own fields, and the browser gathers a description's
  * links into one card.
- * `enrichPlaceLinks` passes place links through unchanged.
+ * `enrichPlaceLinks` gives each place's code, name and attribution.
  *
  * `searchNames` gathers what the search indexes hold of the names in the
  * links: for a description, the display name and each name as written of
@@ -70,7 +70,7 @@
 
 'use strict';
 
-const { mergeCertainty } = require('./relation-certainty.js');
+const { attributionOf, mergeCertainty } = require('./relation-certainty.js');
 
 // More bare rows than this with the same role go into the fold.
 const FOLD_THRESHOLD = 12;
@@ -317,6 +317,8 @@ function personRecord(entry, index, ctx) {
     else delete same[0].derived_from;
   }
 
+  const attribution = attributionOf(entry.links || []);
+
   const as_recorded = [...names, ...rolesAsWritten];
   const bare = outLinks.length === 1
     && !outLinks[0].related_to
@@ -332,6 +334,7 @@ function personRecord(entry, index, ctx) {
     display_name: entry.display_name,
     entity_type: entry.entity_type,
     ...(entry.no_page ? { no_page: true } : {}),
+    ...(attribution ? { attribution } : {}),
     gender: typeof entry.gender === 'string' && entry.gender ? entry.gender : null,
     roles,
     links: outLinks,
@@ -390,6 +393,7 @@ function shardDisplayFields(links, displayName, ctx, nameByCode, withoutPage = n
       if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
       if (sources.has(link)) out.derived_from = sources.get(link);
     }
+    if (link.attribution_certainty) out.attribution_certainty = link.attribution_certainty;
     return out;
   });
 }
@@ -443,6 +447,7 @@ function enrichPlaceLinks(referenceCode, descPlaceLookup) {
   return raw.map(entry => ({
     place_code: entry.place_code,
     display_name: entry.display_name,
+    ...(entry.attribution ? { attribution: entry.attribution } : {}),
   }));
 }
 

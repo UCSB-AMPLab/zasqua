@@ -252,6 +252,7 @@
                    "filteredEmpty" (i18n "place.filteredEmpty")
                    "selectedClose" (i18n "ui.selectedClose")
                    "dateConnector" (i18n "ui.dateConnector")
+                   "attribution"   (dict "probable" (i18n "attribution.probable") "possible" (i18n "attribution.possible"))
                    "linkedDescriptionsCount" (dict "one" (i18n "place.linkedDescriptionsCount" 1) "other" (i18n "place.linkedDescriptionsCount" 2))
                  ) | replaceRE "'" `\u0027`) | safeHTMLAttr }}>
               <p class="text-stone-500 text-sm">{{ i18n "general.loading" }}</p>

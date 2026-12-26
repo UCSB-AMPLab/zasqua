@@ -242,6 +242,10 @@ derived = "Rol recíproco"
 derivedTitle = "Rol recíproco. En el documento: {phrase}"
 key = "[?] lectura dudosa · [ ] inferido al catalogar · ⇄ rol recíproco: el documento solo indica el de la otra parte"
 
+[attribution]
+probable = "atribución probable"
+possible = "atribución posible"
+
 [entity.legend]
 person = "Persona"
 corporate = "Institución"
