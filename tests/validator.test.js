@@ -612,6 +612,33 @@ describe('validateInputs — codes the vocabulary does not define', () => {
     ]);
   });
 
+  it('looks up the role of a link between two people in relation_roles, and only there', () => {
+    const links = [
+      makeEntityLink({ role: 'Spouse', related_to: 'ne-other1' }),
+      makeEntityLink({ role: 'witness', related_to: 'ne-other1' }),
+      makeEntityLink({ role: 'spouse' }),
+      makeEntityLink({ role: 'witness', related_to: ' ' }),
+    ];
+    const { errors, warnings } = run({
+      ...DATA,
+      'entity_links.json': links,
+      'vocabulary.json': { ...VOCAB, relation_roles: [{ code: 'spouse' }] },
+    });
+    expect(errors).toEqual([]);
+    expect(warnings.filter((w) => /entity_links\.json/.test(w))).toEqual([
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'spouse' (1 record) is not defined in vocabulary.json entity_roles; shown with the engine's label\"",
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'witness' (1 record) is not defined in vocabulary.json relation_roles; shown as the code\"",
+    ]);
+  });
+
+  it('without vocabulary.json, tells a relation role from a document role', () => {
+    const { warnings } = run({ ...DATA, 'entity_links.json': [makeEntityLink({ role: 'ferryman' }), makeEntityLink({ role: 'ferryman', related_to: 'ne-other1' })] });
+    expect(warnings.filter((w) => /entity_links\.json/.test(w))).toEqual([
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'ferryman' (1 record) is not defined in the engine's bundled vocabulary; shown as the code\"",
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'ferryman' (1 record) is not defined in vocabulary.json relation_roles; shown as the code\"",
+    ]);
+  });
+
   it('reports Family as undefined and shown as the code when the vocabulary defines family', () => {
     const { errors, warnings } = run({
       ...DATA,
