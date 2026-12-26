@@ -12,7 +12,9 @@
     - Left: Identification, External identifiers (the site's list of
       external resources, through _partials/external-links.html), Control,
       Reuse
-    - Right: Map (when coordinates present) or no-coordinates notice;
+    - Right: Map (when coordinates present), with the circle the place lies
+      within when its uncertainty is recorded; without coordinates, the
+      location in words (location_text), or a notice that there is none;
       linked-descriptions list with chronological / alphabetical sort
   - head block: MapLibre GL CSS+JS (conditional on coordinates)
   - scripts block: /js/copy-url.js, /js/place.js
@@ -69,7 +71,11 @@
   {{ $countryName = or $countryName . }}
 {{ end }}
 
-{{ $hasCoords := and .Params.latitude .Params.longitude }}
+{{/* Compared with nil, since 0 is a valid coordinate and counts as false */}}
+{{ $hasCoords := and (ne .Params.latitude nil) (ne .Params.longitude nil) }}
+{{/* Where the place is, in words: only for a place without coordinates. */}}
+{{ $locationText := "" }}
+{{ if not $hasCoords }}{{ $locationText = strings.TrimSpace (.Params.location_text | default "") }}{{ end }}
 {{/* External identifiers: one row per resource in the site's list that
      applies to places and that the place has an identifier for. */}}
 {{ $externalLinks := partial "external-links.html" (dict "ids" .Params.external_ids "kind" "place") }}
@@ -154,7 +160,13 @@
           {{ if $hasCoords }}
             <div class="detail-field">
               <span class="detail-label">{{ i18n "place.fields.coordinates" }}</span>
-              <span class="detail-value">{{ .Params.latitude }}, {{ .Params.longitude }}</span>
+              <span class="detail-value">{{ .Params.latitude }}, {{ .Params.longitude }}{{ with .Params.uncertainty_label }} {{ . }}{{ end }}</span>
+            </div>
+          {{ end }}
+          {{ with $locationText }}
+            <div class="detail-field">
+              <span class="detail-label">{{ i18n "place.fields.locationText" }}</span>
+              {{ partial "text-value.html" . }}
             </div>
           {{ end }}
           {{ if $inExplorer }}
@@ -208,10 +220,17 @@
               <div class="place-map" id="place-map"
                    data-lat="{{ .Params.latitude }}"
                    data-lon="{{ .Params.longitude }}"
+                   {{ with .Params.uncertainty_radius }}data-radius="{{ . }}"{{ end }}
                    data-place-name="{{ .Params.display_name }}"
                    data-place-type="{{ $typeLabel }}"
                    data-maptiler-key="{{ site.Params.maptiler_key }}"
                    data-maptiler-style-id="{{ site.Params.maptiler_style_id }}"></div>
+            </div>
+          {{ else if $locationText }}
+            <div class="desc-notice">
+              <span class="material-symbols-outlined desc-notice-icon">location_on</span>
+              <div class="desc-notice-title">{{ i18n "place.locationTextTitle" }}</div>
+              <div class="desc-notice-text detail-value-text">{{ (partial "text-lines.html" $locationText).html }}</div>
             </div>
           {{ else }}
             <div class="desc-notice">
@@ -269,7 +288,7 @@
 {{ end }}
 
 {{ define "head" }}
-  {{ if and .Params.latitude .Params.longitude }}
+  {{ if and (ne .Params.latitude nil) (ne .Params.longitude nil) }}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css" />
     <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
   {{ end }}

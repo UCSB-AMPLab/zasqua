@@ -67,6 +67,9 @@ schema rejects.
   known only through a relation, and a fuller name for one known only by a
   given name.
 
+- `uncertainty_m` and `location_text` on places: how far from its
+  coordinates a place may lie, and where it is in words when it has no
+  coordinates.
 - `description_links.json`, an optional file: the links between related
   descriptions, shown on the pages of both.
 
@@ -376,6 +379,8 @@ identifier and becomes the URL slug.
 | `fclass` | string or null | No | GeoNames feature class: one of `A`, `H`, `L`, `P`, `R`, `S`, `T`. `zasqua places` writes it to Linked Places `fclasses`; a place without one is written with no `fclasses`, and a place with any other value is skipped with a warning. |
 | `latitude` | number or null | No | WGS 84 latitude; `null` for places without known coordinates. Places without coordinates are valid — the map skips them. Feeds the Linked Places Point geometry, which is `null` when both coordinates are. |
 | `longitude` | number or null | No | WGS 84 longitude; `null` for places without known coordinates. Feeds the Linked Places Point geometry. |
+| `uncertainty_m` | number or null | No | Radius in meters, above 0, of the circle the place lies within, around its coordinates; `null` when none is recorded. The place page draws the circle on its map and writes the radius after the coordinates; the places explorer writes it in the marker's tooltip. It is shown in kilometers, to one decimal below 10 km and never as less than 1 km ("± 1.5 km", "± 40 km"). Above 10 km the map shows the circle without a marker. Ignored for a place without coordinates. |
+| `location_text` | string or null | No | Where the place is, in words, for a place whose coordinates are not known. The place page shows it in place of the map. Ignored for a place with coordinates. |
 | `country_code` | string or null | No | ISO 3166-1 alpha-2 or alpha-3 country code; resolved to a country name via the Intl API. Not yet exported; would feed Linked Places `ccodes` when populated. |
 | `name_variants` | array | No | Array of name variant strings; included in Pagefind metadata. Each distinct variant feeds a further Linked Places name. |
 | `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Read as `external_ids.wikidata` when `external_ids` lacks it; deprecated, to be removed in 2.0. |

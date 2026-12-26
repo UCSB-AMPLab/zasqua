@@ -270,6 +270,34 @@ describe('csv adapter — unrecognised column header warning', () => {
   });
 });
 
+describe('csv adapter — place location', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads uncertainty_m as a number above zero and location_text as text, without a warning', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-location-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code\n' +
+      'co-loc-001,Test,fonds,,co-loc\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'places.csv'),
+      'place_code,display_name,latitude,longitude,uncertainty_m,location_text\n' +
+      'nl-loc1,A,4.6,-74.1,1500,\n' +
+      'nl-loc2,B,,,,North of A\n' +
+      'nl-loc3,C,4.6,-74.1,0,\n' +
+      'nl-loc4,D,4.6,-74.1,about 2 km,\n'
+    );
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const places = JSON.parse(fs.readFileSync(path.join(stagingDir, 'places.json'), 'utf8'));
+    expect(places.map(p => p.uncertainty_m)).toEqual([1500, null, null, null]);
+    expect(places[1].location_text).toBe('North of A');
+    expect(stderrSpy.mock.calls.map(args => String(args[0])).filter(m => /uncertainty_m|location_text/.test(m))).toEqual([]);
+  });
+});
+
 describe('csv adapter — identifier columns', () => {
   afterEach(() => {
     vi.restoreAllMocks();

@@ -54,7 +54,11 @@
  *                        by role and other party, from
  *                        enrichment/entity-relations.js), and
  *                        pass-through ISAAR CPF fields.
- *   places.json       — display_name, _linked_count, pass-through fields.
+ *   places.json       — display_name, _linked_count, the uncertainty of the
+ *                        location when it has one (uncertainty_radius in
+ *                        meters and uncertainty_label, from
+ *                        enrichment/place-uncertainty.js), pass-through
+ *                        fields.
  *   repositories.json — every repository record passed through, plus an
  *                        auto-derived root_descriptions array (the top-level
  *                        descriptions that seed the repository page's first
@@ -134,6 +138,7 @@ const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
 const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext, searchNames } = require('./enrichment/link-enrichment.js');
 const { relatedDescriptions } = require('./enrichment/description-links.js');
+const { shownRadius, uncertaintyLabel } = require('./enrichment/place-uncertainty.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 const { loadManifest } = require('../lib/manifest.js');
@@ -383,12 +388,23 @@ function enrichEntities(entities, countByCode, locale, relationsByCode = {}, rel
   });
 }
 
-function enrichPlaces(places, countById) {
-  return places.map(place => ({
-    ...place,
-    display_name: place.display_name || place.place_code,
-    _linked_count: countById.get(place.id) || 0,
-  }));
+function enrichPlaces(places, countById, locale) {
+  return places.map(place => {
+    const out = {
+      ...place,
+      display_name: place.display_name || place.place_code,
+      _linked_count: countById.get(place.id) || 0,
+    };
+    // The engine's own members: export fields of those names are replaced.
+    delete out.uncertainty_radius;
+    delete out.uncertainty_label;
+    const radius = shownRadius(place);
+    if (radius !== null) {
+      out.uncertainty_radius = radius;
+      out.uncertainty_label = uncertaintyLabel(place, locale);
+    }
+    return out;
+  });
 }
 
 async function main() {
@@ -576,7 +592,7 @@ async function main() {
 
   const placeStart = Date.now();
   const placeCounts = loadLinkedCounts('place-index.json', 'id');
-  const enrichedPlaces = enrichPlaces(placeSlice, placeCounts);
+  const enrichedPlaces = enrichPlaces(placeSlice, placeCounts, locale);
   for (const p of enrichedPlaces) setExternalIds(p, externalResources);
   writeJSON('places.json', enrichedPlaces);
   console.log(`[generate-content] places: ${fmt(enrichedPlaces.length)} enriched in ${((Date.now() - placeStart) / 1000).toFixed(1)}s`);

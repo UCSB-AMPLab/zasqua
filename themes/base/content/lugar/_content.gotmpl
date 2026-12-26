@@ -33,7 +33,7 @@
   contract 1.x, from the legacy <key>_id fields) for the resources in the
   site's list. The page template turns it into links.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 
 {{ if hugo.Data.manifest.modules.places }}
@@ -62,6 +62,9 @@
       "fclass" .fclass
       "latitude" .latitude
       "longitude" .longitude
+      "uncertainty_radius" .uncertainty_radius
+      "uncertainty_label" .uncertainty_label
+      "location_text" .location_text
       "country_code" .country_code
       "name_variants" .name_variants
       "external_ids" .external_ids

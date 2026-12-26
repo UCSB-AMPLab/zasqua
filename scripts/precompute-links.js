@@ -55,7 +55,9 @@
  * identifier for any resource in the site's list of external resources that
  * applies to places (lib/external-resources.js, which also reads
  * exports/vocabulary.json and hugo.toml). The place explorer counts it for
- * its authority facet when the map viewport filters the list.
+ * its authority facet when the map viewport filters the list. A place whose
+ * location has an `uncertainty_m` carries it as text, `uncertainty_label`
+ * (enrichment/place-uncertainty.js), for the tooltip of its marker.
  *
  * Guarded reads: each optional-module input is gated on the capability
  * manifest loaded from `zasqua.manifest.toml` at the instance root.
@@ -92,6 +94,8 @@
 const fs = require('fs');
 const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
+const { siteLanguage } = require('../lib/site-language.js');
+const { uncertaintyLabel } = require('./enrichment/place-uncertainty.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
 const { attributionOf, derivedSources, inverseRoles } = require('./enrichment/relation-certainty.js');
@@ -466,6 +470,7 @@ async function runGuardedMain(instanceRoot) {
     console.log(`[precompute-links] places.json: ${places.length} records`);
 
     const externalResources = loadExternalResources({ dataDir, instanceRoot: root });
+    const { locale } = siteLanguage(manifest);
     const placeIndexAll = places.map(p => ({
       id: p.id,
       display_name: p.display_name,
@@ -477,6 +482,8 @@ async function runGuardedMain(instanceRoot) {
       // applies to places; the explorer counts it for the authority facet.
       has_authority: hasExternalId(p, 'place', externalResources),
       linked_description_count: (byPlace.get(p.place_code) || []).length,
+      // Left out of the file when undefined
+      uncertainty_label: uncertaintyLabel(p, locale) || undefined,
     }));
 
     // Exclude coordinate-less singletons from the explorer index —

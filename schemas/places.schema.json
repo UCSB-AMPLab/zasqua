@@ -21,6 +21,8 @@
       "fclass": { "type": ["string", "null"] },
       "latitude": { "type": ["number", "null"] },
       "longitude": { "type": ["number", "null"] },
+      "uncertainty_m": { "type": ["number", "null"], "exclusiveMinimum": 0, "description": "Radius in meters of the circle the place lies within, around its coordinates. Null when none is recorded." },
+      "location_text": { "type": ["string", "null"], "description": "Where the place is, in words, for a place whose coordinates are not known. Shown only when the place has no coordinates." },
       "country_code": { "type": ["string", "null"] },
       "name_variants": { "type": "array" },
       "wikidata_id": { "type": ["string", "null"] },

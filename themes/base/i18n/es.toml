@@ -275,6 +275,7 @@ shardError = "No se pudieron cargar las descripciones vinculadas. Intenta recarg
 noDateLabel = "Sin fecha"
 noCoordinatesTitle = "Ubicación no disponible"
 noCoordinatesText = "Este lugar no cuenta con coordenadas geográficas en el registro de autoridad."
+locationTextTitle = "Descripción de la ubicación"
 explorerTitle = "Explorar lugares"
 explorerIntro = "Explora los {count} lugares vinculados a las descripciones de {{ .Site }}. Busca por nombre, filtra por tipo o selecciona un lugar en el mapa."
 explorerExamplesPrefix = "Prueba con"
@@ -325,6 +326,7 @@ type = "Tipo"
 placeCode = "Identificador"
 nameVariants = "Variantes del nombre"
 coordinates = "Coordenadas"
+locationText = "Descripción de la ubicación"
 countryCode = "País"
 
 [place.document]

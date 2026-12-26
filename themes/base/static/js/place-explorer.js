@@ -41,7 +41,7 @@
  *   explorer template slots (`#place-search-input`,
  *   `#sidebar-facets`, `#place-explorer`, `#selected-place-card`).
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 /**
@@ -748,15 +748,9 @@ class PlaceExplorer {
         this.map.getCanvas().style.cursor = 'pointer';
         var feat = e.features[0];
         if (!feat) return;
-        var props = feat.properties;
-        var name = props.display_name || '';
-        var n = props.linked_description_count || 0;
-        var docText = n > 0
-          ? ' \u2014 ' + this._fmt.format(n) + ' ' + (this._i18n.document || {})[this._pr.select(n)]
-          : '';
         this._hoverPopup
           .setLngLat(feat.geometry.coordinates)
-          .setHTML(this.escapeHtml(name) + docText)
+          .setHTML(this.markerTooltip(feat.properties))
           .addTo(this.map);
       });
       this.map.on('mouseleave', 'unclustered-point', () => {
@@ -1583,6 +1577,16 @@ class PlaceExplorer {
 
   // ─── Map data update ────────────────────────────────────────────────────────
 
+  // «name (± radius) — n descriptions», for a marker's properties
+  markerTooltip(props) {
+    var n = props.linked_description_count || 0;
+    var radius = props.uncertainty_label ? ' (' + this.escapeHtml(props.uncertainty_label) + ')' : '';
+    var docText = n > 0
+      ? ' \u2014 ' + this._fmt.format(n) + ' ' + (this._i18n.document || {})[this._pr.select(n)]
+      : '';
+    return this.escapeHtml(props.display_name || '') + radius + docText;
+  }
+
   updateMap(places) {
     if (!this.mapReady) return;
     var features = places
@@ -1595,7 +1599,8 @@ class PlaceExplorer {
             id: p.id,
             display_name: p.display_name,
             place_type: p.place_type,
-            linked_description_count: p.linked_description_count
+            linked_description_count: p.linked_description_count,
+            uncertainty_label: p.uncertainty_label || ''
           }
         };
       });
@@ -1631,7 +1636,7 @@ if (typeof document !== 'undefined') {
 // so the block is a no-op. Kept symmetric with the same footer in
 // `static/js/search.js` and `static/js/entity-explorer.js`.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, computeMapExtent, parseBounds, resolveInitialBounds, MAP_FIT_MAX_ZOOM, viewportFacetsFromPlaces, scopedFacetCountsPure };
+  module.exports = { PlaceExplorer, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, computeMapExtent, parseBounds, resolveInitialBounds, MAP_FIT_MAX_ZOOM, viewportFacetsFromPlaces, scopedFacetCountsPure };
 }
 
-// Version: v1.7.0
+// Version: v1.8.0
