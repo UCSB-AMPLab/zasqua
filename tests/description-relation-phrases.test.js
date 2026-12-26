@@ -246,6 +246,38 @@ describe('entity page, Relaciones section', () => {
     expect(readPage(dir, 'ne-smoke-k4')).not.toMatch(/data-gender=/);
   });
 
+  it('gives the explorer the vocabulary, the strings and the counts for its relation lines', () => {
+    const explorer = readPage(dir, 'entidades');
+    const forms = [...explorer.matchAll(/data-relation-forms='([^']*)'/g)].map(m => JSON.parse(m[1]));
+    // The sidebar card and the graph tooltips
+    expect(forms).toHaveLength(2);
+    for (const f of forms) expect(f.spouse.byGender.female).toBe('esposa');
+    // and the standalone labels, for a relation role without forms
+    const labels = [...explorer.matchAll(/data-relation-labels='([^']*)'/g)].map(m => JSON.parse(m[1]));
+    expect(labels).toHaveLength(2);
+    for (const l of labels) expect(l.ward).toEqual({ text: 'pupila o pupilo', lang: '' });
+    const blobs = [...explorer.matchAll(/data-i18n='([^']*)'/g)].map(m => JSON.parse(m[1]));
+    expect(blobs.find(b => b.cardRelations)).toMatchObject({ cardRelations: 'Relaciones', cardRelationsAll: 'Ver todas en la ficha' });
+    expect(blobs.find(b => b.relationCount)).toMatchObject({
+      relationCount: { one: '{count} relación registrada', other: '{count} relaciones registradas' },
+      moreRelations: 'y {count} más',
+    });
+    // The phrase helpers load before the controllers that use them
+    const order = ['relations.js', 'infinite-bipartite-explorer.js', 'entity-explorer.js'].map(f => explorer.indexOf(`/js/${f}`));
+    expect(order.every(i => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const page = readPage(dir, 'ne-smoke-k1');
+    expect(page.indexOf('/js/relations.js')).toBeGreaterThan(0);
+    expect(page.indexOf('/js/relations.js')).toBeLessThan(page.indexOf('/js/entity.js'));
+    const index = JSON.parse(fs.readFileSync(path.join(dir, 'public', 'data', 'entity-index.json'), 'utf8'));
+    const k1 = index.find(r => r.entity_code === 'ne-smoke-k1');
+    expect(k1.gender).toBe('female');
+    // spouse and godmother towards Gómez, sibling towards El Tuerto and
+    // Juana: four lines, however many links and descriptions record them
+    expect(k1.relation_count).toBe(4);
+    expect(index.find(r => r.entity_code === 'ne-smoke-p1')).not.toHaveProperty('relation_count');
+  });
+
   it('writes the other party\'s name into the shard the timeline reads', () => {
     const shard = JSON.parse(fs.readFileSync(path.join(dir, 'public', 'data', 'entity-links', 'ne-smoke-k1.json'), 'utf8'));
     const spouse = shard.find(r => r.role === 'spouse' && r.related_to === 'ne-smoke-k2');

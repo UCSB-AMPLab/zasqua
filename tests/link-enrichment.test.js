@@ -260,6 +260,7 @@ describe('precompute-links desc-entity-lookup.json', () => {
       fs.writeFileSync(path.join(dir, 'zasqua.manifest.toml'), '[modules]\nentities = true\nplaces = false\n');
       fs.writeFileSync(path.join(exp, 'entities.json'), JSON.stringify([
         { entity_code: 'ne-1', display_name: 'Mayor García', entity_type: 'person' },
+        { entity_code: 'ne-3', display_name: 'Pedro Ruiz', entity_type: 'person', gender: 'male' },
       ]));
       const base = { reference_code: 'd1', entity_code: 'ne-1', role_raw: '', name_as_recorded: '', honorific: '',
         role_note: '', sequence: 0, attributes: {}, related_to: null, relation_certainty: null };
@@ -293,6 +294,14 @@ describe('precompute-links desc-entity-lookup.json', () => {
         { role: 'sibling', role_raw: undefined, name_as_recorded: undefined, related_name: undefined, relation_certainty: 'derived' },
       ]);
       expect(shard[0].attributes).toBeUndefined();
+      // The index gives the explorer the relation count, one per role and
+      // other party as the Relaciones section lists them; gender only when
+      // recorded
+      const index = JSON.parse(fs.readFileSync(path.join(exp, 'entity-index.json'), 'utf8'));
+      expect(index[0]).toMatchObject({ entity_code: 'ne-1', linked_description_count: 1, relation_count: 1 });
+      expect(index[0]).not.toHaveProperty('gender');
+      expect(index[1]).toMatchObject({ entity_code: 'ne-3', gender: 'male', linked_description_count: 0 });
+      expect(index[1]).not.toHaveProperty('relation_count');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

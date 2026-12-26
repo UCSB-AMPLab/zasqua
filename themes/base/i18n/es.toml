@@ -183,6 +183,8 @@ focalRoleTitle = "Filtrar conexiones a documentos por rol"
 variantsLabel = "También conocido como: "
 cardEyebrow = "Entidad seleccionada"
 cardLink = "Ver ficha completa →"
+cardRelations = "Relaciones"
+cardRelationsAll = "Ver todas en la ficha"
 deselect = "Deseleccionar entidad"
 searchPlaceholder = "Buscar entidades..."
 searchAria = "Buscar entidades"
@@ -446,10 +448,15 @@ docsMore = "{count} documentos más"
 loadNextBatch = "Haz clic para cargar el siguiente lote"
 refocus = "Seleccionar y desplegar vínculos"
 overflowDocs = "+{count} documentos"
+moreRelations = "y {count} más"
 
 [graph.linkedDocs]
 one = "{count} documento vinculado"
 other = "{count} documentos vinculados"
+
+[graph.relationCount]
+one = "{count} relación registrada"
+other = "{count} relaciones registradas"
 
 [graph.connectedTo]
 one = "Conectado a {count} entidad más."

@@ -183,6 +183,8 @@ focalRoleTitle = "Filter connections to documents by role"
 variantsLabel = "Also known as: "
 cardEyebrow = "Selected entity"
 cardLink = "View full record →"
+cardRelations = "Relations"
+cardRelationsAll = "See all on the record"
 deselect = "Deselect entity"
 searchPlaceholder = "Search entities..."
 searchAria = "Search entities"
@@ -444,10 +446,15 @@ docsMore = "{count} more documents"
 loadNextBatch = "Click to load the next batch"
 refocus = "Select and expand links"
 overflowDocs = "+{count} documents"
+moreRelations = "and {count} more"
 
 [graph.linkedDocs]
 one = "{count} linked document"
 other = "{count} linked documents"
+
+[graph.relationCount]
+one = "{count} recorded relation"
+other = "{count} recorded relations"
 
 [graph.connectedTo]
 one = "Connected to {count} more entity."

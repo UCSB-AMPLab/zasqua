@@ -22,7 +22,8 @@
  *
  * `attachRelations(relations, ctx)` runs in generate-content and gives each
  * line what the page needs and the lookup does not carry: the relation
- * role's `group` from vocabulary.json `relation_roles`, the other party's
+ * role's `group` from vocabulary.json `relation_roles` ('' for none or
+ * "otros", the catch-all the vocab partial also reads as none), the other party's
  * display name (`related_name`), whether the other party has a page in
  * this build (`related_has_page`, from `ctx.pageCodes`, which DEV_LIMIT
  * can shorten), the year shown before each description, whether the
@@ -101,6 +102,13 @@ function collectEntityRelations(entityLinks) {
   return out;
 }
 
+// A relation role's group as the page groups it: "otros" is the catch-all
+// for roles in no group, as the vocab partial reads it, so a role the
+// vocabulary puts there is listed with the ungrouped lines.
+function lineGroup(group) {
+  return group && group !== 'otros' ? group : '';
+}
+
 // The year of an ISO date or a bare year ("1578-03-02" and "1578" →
 // "1578", "-0044-01-01" → "-44"), or "" when there is none.
 function yearOf(dateStart) {
@@ -133,7 +141,7 @@ function attachRelations(lines, ctx) {
     }).sort(byDateThenCode);
     return {
       role: line.role,
-      group: ctx.relationGroups.get(line.role) || '',
+      group: lineGroup(ctx.relationGroups.get(line.role)),
       related_to: line.related_to,
       related_name: name || line.related_to,
       related_has_page: Boolean(other) && (!ctx.pageCodes || ctx.pageCodes.has(line.related_to)),

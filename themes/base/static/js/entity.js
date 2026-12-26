@@ -39,6 +39,9 @@
  * data-role-groups, with the module's roleGroups array as the fallback
  * when the attribute is absent.
  *
+ * Load order: after relations.js, whose phrase helpers the timeline
+ * cards use.
+ *
  * @version v1.8.0
  */
 
@@ -166,6 +169,8 @@ function countRoles(links) {
 // role-counts:end
 
 // timeline-card:start
+// relationPhraseParts, firstUpper, hasOwn and dateSortKey come from
+// relations.js, which the page loads first.
 // The timeline draws one card per description, holding the entity's links
 // to it in shard order; the first link gives the date and the title. With
 // a role filter on, a card is drawn when one of its links passes it, and
@@ -204,16 +209,6 @@ function cardDescription(cardLinks) {
   return out;
 }
 
-// A number that sorts ISO dates in time order, years before the common
-// era included ("-0100" before "-0044"); null when date_start is not a
-// date.
-function dateSortKey(dateStart) {
-  var m = typeof dateStart === 'string' && dateStart.match(/^(-?)(\d+)(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
-  if (!m) return null;
-  var year = Number(m[2]) * (m[1] ? -1 : 1);
-  return year * 10000 + Number(m[3] || 0) * 100 + Number(m[4] || 0);
-}
-
 // The number of distinct descriptions among an entity's links.
 function descriptionCount(links) {
   var seen = Object.create(null);
@@ -223,38 +218,6 @@ function descriptionCount(links) {
     if (ref && !seen[ref]) { seen[ref] = true; n++; }
   }
   return n;
-}
-
-function hasOwn(obj, key) {
-  return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
-}
-
-// The parts of "{form} {connector} {name}", as relation-phrase.html builds
-// them for the description page: the form for the entity's gender, else
-// the `unrecorded` form; form and connector from one language (`lang`,
-// '' when it is the site's); in Spanish "de El" contracted to "del". Null
-// when the role has no forms or there is no name, and the card then shows
-// only the role's badge.
-function relationPhraseParts(forms, role, gender, name, siteLang) {
-  var f = hasOwn(forms, role) ? forms[role] : null;
-  if (!f || !name) return null;
-  var form = f.unrecorded || '';
-  if (gender && f.byGender && hasOwn(f.byGender, gender) && f.byGender[gender]) form = f.byGender[gender];
-  if (!form) return null;
-  var lang = f.lang || '';
-  var connector = f.connector || '';
-  var phraseLang = String(lang || siteLang || '').toLowerCase().split('-')[0];
-  if (phraseLang === 'es' && connector === 'de' && name.indexOf('El ') === 0) {
-    connector = 'del';
-    name = name.slice(3);
-  }
-  return { form: form, connector: connector, name: name, lang: lang };
-}
-
-function firstUpper(text) {
-  var chars = Array.from(String(text || ''));
-  if (!chars.length) return '';
-  return chars[0].toUpperCase() + chars.slice(1).join('');
 }
 
 // What a card shows, gathered from its links, each value once: the role

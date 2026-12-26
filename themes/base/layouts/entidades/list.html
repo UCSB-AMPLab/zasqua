@@ -4,8 +4,9 @@
   Renders the entity explorer page: a force-graph panel on top, a
   selected-entity card, a filter column with viewport toggle + search
   + facets, and a results column driven by Pagefind. All interactivity
-  lives in the accompanying JS files (infinite-bipartite-explorer.js
-  + entity-explorer.js + this page's inline IIFE).
+  lives in the accompanying JS files (relations.js, loaded first,
+  + infinite-bipartite-explorer.js + entity-explorer.js +
+  entidades-wiring.js).
 
   Data attributes on the #entity-explorer host carry the render-time
   vocabulary so the client controller never hardcodes a label:
@@ -15,7 +16,11 @@
   data-role-group-labels (vocab.roleGroups, the accordion headers keyed
   by the English group IDs entity-explorer.js uses), and data-role-groups
   (vocab.roleGroupFilter, the ordered groups with their document roles
-  and their relation roles as "rel:<code>"). Each is
+  and their relation roles as "rel:<code>"), and data-relation-forms
+  (vocab.relationForms, the label forms and connector of each relation
+  role, for the relation lines in the selected-entity card) with
+  data-relation-labels (vocab.relationRoles, the standalone label of each
+  relation role, for a role without forms). Each is
   emitted via printf + safeHTMLAttr to preserve raw double quotes.
 
   Vocab source: _partials/vocab.html, which applies the export's
@@ -27,8 +32,10 @@
   infinite-bipartite-explorer.js) carries its own data-role-labels
   (vocab.filterRoleLabels) and data-entity-type-labels (keyed by code) plus a
   data-i18n blob with the legend items, tooltip/expand strings, and
-  graph.* count strings (docsMore, loadNextBatch, refocus, overflowDocs)
-  and the connectedTo and linkedDocs {one,other} plurals. The bipartite
+  graph.* count strings (docsMore, loadNextBatch, refocus, overflowDocs,
+  moreRelations) and the connectedTo, linkedDocs and relationCount
+  {one,other} plurals, and the same data-relation-forms and
+  data-relation-labels for the relation lines in the document tooltip. The bipartite
   graph reads every string blob-only, no Spanish fallback.
 
   The single data-i18n blob is built by merging the shared chrome dict
@@ -80,6 +87,8 @@
   "errorTitle"          (i18n "entity.errorTitle")
   "errorHint"           (i18n "entity.errorHint")
   "focalRoleTitle"      (i18n "entity.focalRoleTitle")
+  "cardRelations"       (i18n "entity.cardRelations")
+  "cardRelationsAll"    (i18n "entity.cardRelationsAll")
   "facetEntityType"     (i18n "entity.facetEntityType")
   "facetPrimaryFunction" (i18n "entity.facetPrimaryFunction")
   "filterToggle"        (i18n "entity.filterToggle")
@@ -106,6 +115,8 @@
 
     <section class="explorer-graph-panel entity-graph-frame">
       <div id="graph-container" style="width:100%;height:100%"
+           {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify (dict
@@ -125,6 +136,8 @@
              "legendDocExpandable"  (i18n "entity.legend.docExpandable")
              "legendDocPlain"       (i18n "entity.legend.docPlain")
              "dateConnector"        (i18n "ui.dateConnector")
+             "relationCount"        (dict "one" (i18n "graph.relationCount" 1) "other" (i18n "graph.relationCount" 2))
+             "moreRelations"        (i18n "graph.moreRelations")
            ) | replaceRE "'" `\u0027`) | safeHTMLAttr }}></div>
       <div id="graph-legend" class="graph-legend"></div>
       <div id="graph-tooltip" class="graph-tooltip" style="display:none"></div>
@@ -177,6 +190,8 @@
 
     <div class="explorer-results-col">
       <div id="entity-explorer"
+           {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-types='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
@@ -190,6 +205,7 @@
 {{ end }}
 
 {{ define "scripts" }}
+  <script src="/js/relations.js"></script>
   <script src="/js/infinite-bipartite-explorer.js"></script>
   <script src="/js/entity-explorer.js"></script>
   <script src="/js/entidades-wiring.js"></script>

@@ -35,6 +35,12 @@
  *   exports/entity-relations.json (each person's relation lines, read by
  *     generate-content for the entity page)
  *
+ * Each entity in entity-index.json carries its `gender` when one is
+ * recorded and its `relation_count` when it has relations: the number of
+ * lines, one per relation role and other party, that the Relaciones
+ * section of its page lists. The explorer reads both for the relation
+ * lines and the tooltips.
+ *
  * Each place in place-index.json carries `has_authority`: whether it has an
  * identifier for any resource in the site's list of external resources that
  * applies to places (lib/external-resources.js, which also reads
@@ -152,6 +158,8 @@ async function runGuardedMain(instanceRoot) {
   let docEntitiesShardCount = 0;
   let entityCodesToWrite = [];
   let entityIndex = [];
+  // entity code → relation lines (enrichment/entity-relations.js)
+  let relationsByEntity = {};
 
   if (!manifest.modules.entities) {
     console.log('[precompute-links] entities module disabled — skipping entity link shards');
@@ -293,6 +301,9 @@ async function runGuardedMain(instanceRoot) {
     }
     console.log(`[precompute-links] Computed roles for ${entityRoles.size} entities`);
 
+    // Each person's relation lines (role and other party), counted in the
+    // index for the explorer's tooltips, as the Relaciones section lists them
+    relationsByEntity = collectEntityRelations(entityLinks);
     entityIndex = entities.map(e => ({
       entity_code: e.entity_code,
       display_name: e.display_name,
@@ -304,6 +315,11 @@ async function runGuardedMain(instanceRoot) {
       // Descriptions, each once however many of the entity's links it has
       linked_description_count: new Set((byEntity.get(e.entity_code) || []).map(r => r.reference_code)).size,
       roles: Array.from(entityRoles.get(e.entity_code) || []),
+      // Only when recorded, so the index grows by what the data carries;
+      // the explorer reads gender for the relation phrase's form
+      ...(e.gender ? { gender: e.gender } : {}),
+      ...((relationsByEntity[e.entity_code] || []).length
+        ? { relation_count: relationsByEntity[e.entity_code].length } : {}),
     }));
 
     const entityIndexPath = path.join(dataDir, 'entity-index.json');
@@ -494,7 +510,7 @@ async function runGuardedMain(instanceRoot) {
     fs.writeFileSync(descEntityLookupPath, JSON.stringify(descEntityLookup));
     // Each person's relations across descriptions, for the Relaciones
     // section of the entity page (enrichment/entity-relations.js).
-    fs.writeFileSync(path.join(dataDir, 'entity-relations.json'), JSON.stringify(collectEntityRelations(entityLinks)));
+    fs.writeFileSync(path.join(dataDir, 'entity-relations.json'), JSON.stringify(relationsByEntity));
     descToEntitiesSize = descToEntities.size;
     console.log(`[precompute-links] Wrote enriched desc-entity-lookup.json with ${descToEntities.size} keys`);
   } else {

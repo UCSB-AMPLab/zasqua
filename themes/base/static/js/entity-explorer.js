@@ -60,6 +60,13 @@
  * Entity-type labels come from data-entity-types keyed by entity_type
  * code (no branching on display text).
  *
+ * The selected-entity card lists the entity's relations from its links
+ * shard, up to five, by role group (data-role-groups) and then by first
+ * date as on the entity page, each name refocusing the graph on that
+ * person through `onEntitySelected`. The phrases are built by relations.js,
+ * which the page loads before this file, from data-relation-forms and
+ * the entity's gender in entity-index.json.
+ *
  * @version v1.8.0
  */
 
@@ -209,6 +216,10 @@ function scopedFacetCountsPure(searchResult, activeFilters, globalFilters) {
   }
   return out;
 }
+
+// Relation lines the selected-entity card shows before the link to the
+// entity's page
+const CARD_RELATIONS = 5;
 
 const PIVOT_KEYS = ['century', 'decade', 'entity_type', 'primary_function'];
 
@@ -492,6 +503,12 @@ class EntityExplorer {
     // ordered list of {id, members}.
     this._roleLabels = parseLabelMap(container.dataset.roleLabels);
     this._roleGroupLabels = parseLabelMap(container.dataset.roleGroupLabels);
+    // Label forms and connector of each relation role (vocab relationForms),
+    // for the relation lines in the selected-entity card (relations.js)
+    this._relationForms = parseObjectMap(container.dataset.relationForms);
+    // Standalone labels of the relation roles (vocab relationRoles), for a
+    // role without forms
+    this._relationLabels = parseObjectMap(container.dataset.relationLabels);
 
     this._roleGroups = roleGroups;
     if (container.dataset.roleGroups) {
@@ -1693,6 +1710,61 @@ class EntityExplorer {
     }
   }
 
+  // --- Relations in the selected-entity card ---
+  //
+  // One line per relation role and other party in the focal entity's
+  // shard, «{Form} {connector} {name} · {count}», with the count of
+  // descriptions that record it, in the order of the entity page's
+  // Relaciones section (relations.js). The name is a button that makes
+  // the other party the focal entity, as clicking their node does. Beyond
+  // CARD_RELATIONS lines, a link opens the Relaciones section of the
+  // entity's page. Null when the shard has no relations.
+  renderFocalRelations(entityCode, entityMeta, shard) {
+    const lines = relationLines(shard, relationGroupRank(this._roleGroups));
+    if (!lines.length) return null;
+    const lang = document.documentElement.lang || '';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'selected-entity-relations';
+    const title = document.createElement('div');
+    title.className = 'selected-entity-relations-title';
+    title.textContent = this._i18n.cardRelations || '';
+    wrap.appendChild(title);
+
+    lines.slice(0, CARD_RELATIONS).forEach(line => {
+      const p = relationLineParts(this._relationForms, line, entityMeta && entityMeta.gender, lang, this._relationLabels);
+      const row = document.createElement('div');
+      row.className = 'selected-entity-relation';
+      const phrase = document.createElement('span');
+      phrase.textContent = firstUpper(p.form) + (p.connector ? ' ' + p.connector : '') + ' ';
+      if (p.lang) phrase.lang = p.lang;
+      row.appendChild(phrase);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = p.name;
+      btn.addEventListener('click', () => {
+        if (typeof this.onEntitySelected === 'function') this.onEntitySelected(line.related_to);
+      });
+      row.appendChild(btn);
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = ' \u00b7 ' + this._fmt.format(line.count);
+      row.appendChild(count);
+      wrap.appendChild(row);
+    });
+
+    if (lines.length > CARD_RELATIONS) {
+      const all = document.createElement('a');
+      all.className = 'selected-entity-relations-all';
+      all.href = `/${entityCode}/#relaciones`;
+      all.target = '_blank';
+      all.rel = 'noopener';
+      all.textContent = this._i18n.cardRelationsAll || '';
+      wrap.appendChild(all);
+    }
+    return wrap;
+  }
+
   // --- Selected entity card (right column) ---
   // Renders into the #focal-entity-card host. Layout matches the
   // EntityExplorerRefinedPage Make spec: eyebrow + Cormorant name +
@@ -1700,8 +1772,10 @@ class EntityExplorer {
   // link, with an X button that restores the stub state.
 
   highlightEntity(entityCode, entityMeta, shard) {
+    // The graph can pass null when it has no metadata for the entity yet
+    entityMeta = entityMeta || {};
     this._currentFocalCode = entityCode;
-    this._currentFocalMeta = entityMeta || {};
+    this._currentFocalMeta = entityMeta;
 
     // Reset focal-card role filter when focal entity changes
     if (entityCode !== this._lastFocalForRoleFilter) {
@@ -1768,6 +1842,11 @@ class EntityExplorer {
       stat.appendChild(statNum);
       stat.appendChild(statLbl);
       cardEl.appendChild(stat);
+
+      // Relations, from the shard: up to five lines, then a link to the
+      // Relaciones section of the entity's page.
+      const relations = this.renderFocalRelations(entityCode, entityMeta, this.focalShard);
+      if (relations) cardEl.appendChild(relations);
 
       // Documentary-role facet (scoped to this entity's docs).
       // Hidden entirely if the shard has no roles to show.

@@ -6,8 +6,8 @@
  * name as written on the card, and the honorifics, attributes, roles as
  * written and notes in the «Más datos» fold. The helpers that decide this
  * sit between the `timeline-card:start/end` markers and use roleKey from
- * the `role-counts` block; this test lifts both blocks out and runs them
- * under Node. The phrase follows relation-phrase.html, which builds the
+ * the `role-counts` block and the phrase helpers in relations.js; this
+ * test lifts both blocks out and runs them under Node after relations.js. The phrase follows relation-phrase.html, which builds the
  * same phrase on the description page.
  *
  * @version v1.8.0
@@ -17,7 +17,10 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'themes', 'base', 'static', 'js', 'entity.js'), 'utf8');
+const JS = path.join(__dirname, '..', 'themes', 'base', 'static', 'js');
+const SRC = fs.readFileSync(path.join(JS, 'entity.js'), 'utf8');
+// The phrase helpers, which the page loads before entity.js
+const RELATIONS = fs.readFileSync(path.join(JS, 'relations.js'), 'utf8');
 
 function block(marker) {
   const m = SRC.match(new RegExp(`// ${marker}:start\\n([\\s\\S]*?)// ${marker}:end`));
@@ -26,7 +29,7 @@ function block(marker) {
 }
 
 const { timelineCards, relationPhraseParts, timelineCardFields, firstUpper, dateSortKey, descriptionCount } = new Function(
-  `${block('role-counts')}\n${block('timeline-card')}\nreturn { timelineCards, relationPhraseParts, timelineCardFields, firstUpper, dateSortKey, descriptionCount };`,
+  `${RELATIONS}\n${block('role-counts')}\n${block('timeline-card')}\nreturn { timelineCards, relationPhraseParts, timelineCardFields, firstUpper, dateSortKey, descriptionCount };`,
 )();
 
 // The renderer, with the page globals entity.js reads off #entity-intro
@@ -45,7 +48,7 @@ function renderer(globals) {
       if (str === null || str === undefined || str === '') return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }`;
-  const render = new Function(`${stubs}\n${block('role-counts')}\n${block('timeline-card')}\n${block('timeline-render')}\nreturn renderTimeline;`)();
+  const render = new Function(`${stubs}\n${RELATIONS}\n${block('role-counts')}\n${block('timeline-card')}\n${block('timeline-render')}\nreturn renderTimeline;`)();
   return (links, active) => { const el = { innerHTML: '' }; render(el, links, active); return el.innerHTML; };
 }
 

@@ -3664,6 +3664,64 @@
     text-decoration: underline;
   }
 
+  /* Relations in the selected-entity card: a line per relation role and
+     other party; the name is a button that refocuses the graph */
+  .selected-entity-relations {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-stone-100, #f5f5f4);
+  }
+
+  .selected-entity-relations-title {
+    font-family: var(--font-sans);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-stone-500, #78716c);
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .selected-entity-relation {
+    font-size: 0.8125rem;
+    color: var(--color-stone-700, #44403c);
+    padding: 3px 0;
+  }
+
+  .selected-entity-relation button {
+    font: inherit;
+    color: var(--color-primary);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300, #d6d3d1);
+  }
+
+  .selected-entity-relation button:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .selected-entity-relation .count {
+    color: var(--color-stone-400, #a8a29e);
+    font-size: 0.75rem;
+  }
+
+  .selected-entity-relations-all {
+    display: inline-block;
+    margin-top: 4px;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    color: var(--color-primary);
+    text-decoration: none;
+  }
+
+  .selected-entity-relations-all:hover {
+    text-decoration: underline;
+  }
+
   /* Focal-card documentary-role facet */
   .focal-role-facet {
     margin-top: 16px;
@@ -4175,6 +4233,18 @@
   }
   .graph-tooltip.is-hover .graph-tooltip-role,
   .graph-tooltip.is-hover .graph-tooltip-ref {
+    color: #a8a29e; /* stone-400 */
+  }
+  /* A relation of the focal entity, or its relation count */
+  .graph-tooltip-relation {
+    font-size: 0.8rem;
+    margin-top: 3px;
+    line-height: 1.35;
+  }
+  .graph-tooltip.is-hover .graph-tooltip-relation {
+    color: #fafaf9;
+  }
+  .graph-tooltip.is-hover .graph-tooltip-relation--more {
     color: #a8a29e; /* stone-400 */
   }
   .graph-tooltip.is-hover .graph-tooltip-name a {

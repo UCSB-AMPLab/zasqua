@@ -21,10 +21,18 @@
  *     20–45 s on Bolívar-class focals on prod because each check
  *     cost one CDN round-trip and ran serially per doc.
  *   - `/data/entity-index.json` — one record per entity carrying
- *     display_name, entity_type, and linked_description_count.
- *     `fetchEntityMeta` reads a node's label, type, and linked count
- *     from this structured index (fetched once, memoized), keyed by
- *     entity_code.
+ *     display_name, entity_type, and linked_description_count, and
+ *     gender and relation_count when the entity has them.
+ *     `fetchEntityMeta` reads a node's label, type, linked count,
+ *     gender and relation count from this structured index (fetched
+ *     once, memoized), keyed by entity_code.
+ *
+ * Relations: the entity hover tooltip gives the entity's number of
+ * relations (graph.relationCount); the document hover tooltip gives a
+ * line per relation of the focal entity recorded in that description,
+ * at most three, then graph.moreRelations. The phrases are built by
+ * relations.js, which the page loads before this file, from the label
+ * forms in data-relation-forms and the focal entity's gender.
  *
  * Graph behaviour highlights: lazy node loading, hop-distance
  * pruning at MAX_HOPS, BFS distance recomputation on focal change,
@@ -94,6 +102,8 @@
   // hit this and the prune is mostly a long-session safety valve.
   var MAX_HOPS = 50;
   var DEFAULT_ENTITY = 'ne-69501';
+  // Relation lines a document tooltip lists before «y {count} más»
+  var MAX_DOC_RELATIONS = 3;
 
   // The number of descriptions in an entity's links shard, each once however
   // many of the entity's links it has, as entity-index.json counts them.
@@ -133,6 +143,12 @@
     // Render-time vocab from data-* attributes (ui.yaml single-source).
     this._roleLabels = parseLabelMap(container && container.dataset.roleLabels);
     this._typeLabels = parseLabelMap(container && container.dataset.entityTypeLabels);
+    // Label forms and connector of each relation role (vocab relationForms),
+    // for the relation lines in the document tooltip (relations.js)
+    this._relationForms = parseObjectMap(container && container.dataset.relationForms);
+    // Standalone labels of the relation roles (vocab relationRoles), for a
+    // role without forms
+    this._relationLabels = parseObjectMap(container && container.dataset.relationLabels);
 
     // Graph state
     this.graphInstance = null;
@@ -145,7 +161,7 @@
     this.shardCache = new Map();   // entityCode -> links array
     this.docEntitiesShards = new Set(); // focal codes whose sidecar has been merged
     this.docEntitiesMap = new Map();    // refCode -> [entityCodes] (merged across focals)
-    this.entityMeta = new Map();   // entityCode -> {label, entity_type, linked_count}
+    this.entityMeta = new Map();   // entityCode -> {label, entity_type, linked_count, gender, relation_count}
     this.entityIndexPromise = null; // memoized fetch of /data/entity-index.json
     this.entityIndexMap = null;     // entity_code -> index record (built once)
     // Focal doc → aggregated role set. The entity-links shard format is
@@ -187,6 +203,62 @@
       tpl = (known ? tpl[this._pr.select(count)] : null) || tpl.other || '';
     }
     return String(tpl || '').replace('{count}', known ? count : '?');
+  };
+
+  // The metadata the focus callback passes the card: the index record when
+  // it loaded, else a fallback with the code as label, and always the
+  // count of descriptions in the shard, which the index's equals.
+  // An entity whose metadata fell back on a failed index load takes its
+  // record once a later call has loaded the index.
+  InfiniteBipartiteExplorer.prototype._focusMeta = function (entityCode) {
+    if (!this.entityMeta.has(entityCode) && this.entityIndexMap) {
+      var recovered = metaFromRecord(entityCode, this.entityIndexMap.get(entityCode));
+      this.entityMeta.set(entityCode, recovered);
+      // The node drawn with the fallback takes the label and type too
+      var node = this.graphNodes.get(entityCode);
+      if (node) {
+        node.label = recovered.label;
+        node.entity_type = recovered.entity_type;
+        // Its type decides whether the sidebar's type filter shows it
+        this._recomputeVisibility();
+      }
+    }
+    var meta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person' };
+    return Object.assign({}, meta, { linked_count: distinctDescriptions(this.shardCache.get(entityCode) || []) });
+  };
+
+  // graph.relationCount {one,other} for n, or '' when there is none.
+  InfiniteBipartiteExplorer.prototype._relationCountLabel = function (n) {
+    var dict = this._i18n.relationCount;
+    if (!n || !dict || typeof dict !== 'object') return '';
+    var form = dict[this._pr.select(n)] || dict.other || '';
+    return form.replace('{count}', new Intl.NumberFormat(this._locale).format(n));
+  };
+
+  // The lines of the focal entity's relations recorded in a description,
+  // «{focal}, {form} {connector} {other}», at most MAX_DOC_RELATIONS, then
+  // «y {count} más». Empty when the focal entity has none there.
+  InfiniteBipartiteExplorer.prototype._docRelationLinesHtml = function (referenceCode) {
+    var focal = this.focalEntityCode;
+    var shard = focal ? this.shardCache.get(focal) : null;
+    if (!shard) return '';
+    var lines = documentRelationLines(shard, referenceCode);
+    if (!lines.length) return '';
+    var meta = this.entityMeta.get(focal) || {};
+    var focalName = meta.label || focal;
+    var html = '';
+    var self = this;
+    lines.slice(0, MAX_DOC_RELATIONS).forEach(function (line) {
+      var p = relationLineParts(self._relationForms, line, meta.gender, self._locale, self._relationLabels);
+      var phrase = escapeHtml(p.form + (p.connector ? ' ' + p.connector : ''));
+      if (p.lang) phrase = '<span lang="' + escapeHtml(p.lang) + '">' + phrase + '</span>';
+      html += '<div class="graph-tooltip-relation">' + escapeHtml(focalName) + ', ' + phrase + ' ' + escapeHtml(p.name) + '</div>';
+    });
+    if (lines.length > MAX_DOC_RELATIONS) {
+      var more = String(this._i18n.moreRelations || '').replace('{count}', lines.length - MAX_DOC_RELATIONS);
+      if (more) html += '<div class="graph-tooltip-relation graph-tooltip-relation--more">' + escapeHtml(more) + '</div>';
+    }
+    return html;
   };
 
   // graph.connectedTo {one,other} — selects the CLDR form for n and
@@ -240,11 +312,7 @@
     });
 
     // Back button navigation
-    window.addEventListener('popstate', function (e) {
-      if (e.state && e.state.entidad) {
-        self.refocusOn(e.state.entidad);
-      }
-    });
+    window.addEventListener('popstate', function (e) { self._onPopState(e); });
 
     // Skip auto-load when the host wants the empty-state overlay to show
     // first (no ?entidad= URL param). User interaction will trigger
@@ -270,14 +338,15 @@
       }
     }
 
-    await this.loadEntity(startingEntity);
+    var loaded = await this.loadEntity(startingEntity);
 
     // Fire focal callback so the sidebar/overlay shows the initial entity
-    // immediately, not just after the user clicks something.
-    if (this.onEntityFocused) {
+    // immediately, not just after the user clicks something; not when a
+    // refocus has overtaken the initial load.
+    if (loaded && this.onEntityFocused) {
       this.onEntityFocused(
         startingEntity,
-        this.entityMeta.get(startingEntity) || null,
+        this._focusMeta(startingEntity),
         this.shardCache.get(startingEntity) || []
       );
     }
@@ -513,6 +582,9 @@
     html += '</span></div>';
     html += '<div class="graph-tooltip-name">' + escapeHtml(node.label || node.id) + '</div>';
     html += '<div class="graph-tooltip-meta">' + escapeHtml(this._linkedDocsLabel(node.linked_count)) + '</div>';
+    var relMeta = this.entityMeta.get(node.id);
+    var relCount = this._relationCountLabel(relMeta && relMeta.relation_count);
+    if (relCount) html += '<div class="graph-tooltip-relation">' + escapeHtml(relCount) + '</div>';
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
@@ -538,6 +610,7 @@
     }
     html += '<div class="graph-tooltip-name">' + escapeHtml(node.title || node.reference_code) + '</div>';
     html += '<div class="graph-tooltip-ref">' + escapeHtml(node.reference_code) + '</div>';
+    html += this._docRelationLinesHtml(node.reference_code);
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
@@ -724,7 +797,18 @@
   // focal is free.
   // -----------------------------------------------------------------------
 
-  InfiniteBipartiteExplorer.prototype.loadDocEntitiesShard = async function (entityCode) {
+  // A second call while the first is pending returns the same promise, so a
+  // refocus back to a focal waits for its sidecar instead of drawing its
+  // documents as not expandable.
+  InfiniteBipartiteExplorer.prototype.loadDocEntitiesShard = function (entityCode) {
+    this._docEntitiesPending = this._docEntitiesPending || new Map();
+    if (this._docEntitiesPending.has(entityCode)) return this._docEntitiesPending.get(entityCode);
+    var p = this._loadDocEntitiesShard(entityCode);
+    this._docEntitiesPending.set(entityCode, p);
+    return p;
+  };
+
+  InfiniteBipartiteExplorer.prototype._loadDocEntitiesShard = async function (entityCode) {
     if (this.docEntitiesShards.has(entityCode)) return;
     this.docEntitiesShards.add(entityCode);
     try {
@@ -820,8 +904,13 @@
     return { docNodes: docNodes, docEdges: docEdges };
   };
 
+  // Resolves true when it drew the entity, false when a refocus overtook
+  // it, which then leaves the graph to the refocus.
   InfiniteBipartiteExplorer.prototype.loadEntity = async function (entityCode) {
     this.focalEntityCode = entityCode;
+    var gen = this._refocusGen = (this._refocusGen || 0) + 1;
+    var selfGen = this;
+    var current = function () { return selfGen._refocusGen === gen; };
     // Role aggregations are per-focal; clear on focal change so a doc
     // that re-appears under a different focal doesn't inherit stale roles.
     this.focalDocRoles.clear();
@@ -835,8 +924,9 @@
       : fetch('/data/entity-links/' + entityCode + '.json')
           .then(function (res) { return res.ok ? res.json() : []; })
           .catch(function () { return []; })
-          .then(function (data) { self.shardCache.set(entityCode, data); });
+          .then(function (data) { if (current()) self.shardCache.set(entityCode, data); });
     await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode)]);
+    if (!current()) return false;
 
     var shard = this.shardCache.get(entityCode) || [];
 
@@ -849,6 +939,7 @@
 
     // Entity node metadata
     var meta = await this.fetchEntityMeta(entityCode);
+    if (!current()) return false;
     var entityNode = {
       id: entityCode,
       type: 'entity',
@@ -860,6 +951,8 @@
     var projection = this.buildFocalBipartite(entityCode, capped);
     var newNodes = [entityNode].concat(projection.docNodes);
     this.addNodesToGraph(newNodes, projection.docEdges, entityCode);
+    this._drawnFocal = entityCode;
+    return true;
   };
 
   // -----------------------------------------------------------------------
@@ -904,21 +997,30 @@
       return this.entityMeta.get(entityCode);
     }
 
-    var meta = { label: entityCode, entity_type: 'person', linked_count: 0 };
-
     var index = this.entityIndexMap || await this.loadEntityIndex();
-    var rec = index.get(entityCode);
+    // A failed load gives an empty map and leaves entityIndexMap null: the
+    // fallback is returned but not cached, so a later call reads the index
+    var indexLoaded = this.entityIndexMap !== null;
+    var meta = metaFromRecord(entityCode, index.get(entityCode));
+    if (indexLoaded) this.entityMeta.set(entityCode, meta);
+    return meta;
+  };
+
+  // A node's metadata from its entity-index.json record, or the fallback
+  // (the code as label, a person, no count) when there is none.
+  function metaFromRecord(entityCode, rec) {
+    var meta = { label: entityCode, entity_type: 'person', linked_count: 0 };
     if (rec) {
       if (rec.display_name) meta.label = rec.display_name;
       if (rec.entity_type) meta.entity_type = rec.entity_type;
       if (rec.linked_description_count != null) {
         meta.linked_count = rec.linked_description_count;
       }
+      if (rec.gender) meta.gender = rec.gender;
+      if (rec.relation_count) meta.relation_count = rec.relation_count;
     }
-
-    this.entityMeta.set(entityCode, meta);
     return meta;
-  };
+  }
 
   // -----------------------------------------------------------------------
   // Incremental node addition (adapted from entity.js lines 716-760)
@@ -1253,7 +1355,7 @@
     if (this.onEntityFocused) {
       this.onEntityFocused(
         this.focalEntityCode,
-        this.entityMeta.get(this.focalEntityCode) || null,
+        this._focusMeta(this.focalEntityCode),
         this.shardCache.get(this.focalEntityCode) || []
       );
     }
@@ -1263,16 +1365,30 @@
   // Refocus on a new entity
   // -----------------------------------------------------------------------
 
-  InfiniteBipartiteExplorer.prototype.refocusOn = async function (entityCode) {
+  // Back and Forward refocus on the entity the entry names, in its state
+  // or, for the entry the page was opened at, in its address, without
+  // adding an entry of their own. They refocus even on the current entity,
+  // so that a click still loading is overtaken and pushes no entry over the
+  // forward history.
+  InfiniteBipartiteExplorer.prototype._onPopState = function (e) {
+    var code = (e && e.state && e.state.entidad) || new URLSearchParams(location.search).get('entidad');
+    if (code) this.refocusOn(code, { fromHistory: true });
+  };
+
+  // opts.fromHistory: the refocus comes from Back or Forward, so the
+  // address already names the entity and no entry is pushed.
+  InfiniteBipartiteExplorer.prototype.refocusOn = async function (entityCode, opts) {
     this.dismissTooltip();
     this.focalEntityCode = entityCode;
+    // Each refocus gets a number; one that a later refocus has overtaken,
+    // even to the same entity, stops at its next await and writes nothing
+    var gen = this._refocusGen = (this._refocusGen || 0) + 1;
+    var selfGen = this;
+    var current = function () { return selfGen._refocusGen === gen; };
     // Role aggregations are per-focal; clear on focal change. Mirrors
     // the loadEntity reset so the tooltip never shows stale roles from
     // a previous focal.
     this.focalDocRoles.clear();
-
-    // Prune distant nodes first
-    this.pruneDistantNodes(entityCode);
 
     // Fetch entity-links shard + doc-entities sidecar in parallel.
     var selfRefocus = this;
@@ -1281,8 +1397,10 @@
       : fetch('/data/entity-links/' + entityCode + '.json')
           .then(function (res) { return res.ok ? res.json() : []; })
           .catch(function () { return []; })
-          .then(function (data) { selfRefocus.shardCache.set(entityCode, data); });
+          .then(function (data) { if (current()) selfRefocus.shardCache.set(entityCode, data); });
     await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode)]);
+    // A later refocus has taken over: leave the graph, card and URL to it
+    if (!current()) return;
 
     var shard = this.shardCache.get(entityCode) || [];
     // Focal entity: render all linked documents (matches entity detail page)
@@ -1292,9 +1410,18 @@
       return selfRefocus._coll.compare(db, da);
     });
 
+    // The index record: label, type, gender and relation count. On a failed
+    // index load it is a fallback, not cached, with no count of its own.
+    var meta = await this.fetchEntityMeta(entityCode);
+    if (!current()) return;
+    var fromIndex = this.entityMeta.has(entityCode);
+
+    // Prune distant nodes, after the last await, once this refocus is known
+    // to be the latest
+    this.pruneDistantNodes(entityCode);
+
     // Ensure entity node exists (may not if it was pruned as too distant)
     if (!this.graphNodes.has(entityCode)) {
-      var meta = await this.fetchEntityMeta(entityCode);
       var entityNodeForRefocus = {
         id: entityCode,
         type: 'entity',
@@ -1304,9 +1431,14 @@
       };
       this.addNodesToGraph([entityNodeForRefocus], [], entityCode);
     } else {
-      // Update linked_count on existing node
+      // Update linked_count on existing node, and its label and type once
+      // the index has them
       var existingNode = this.graphNodes.get(entityCode);
       existingNode.linked_count = distinctDescriptions(shard);
+      if (fromIndex) {
+        existingNode.label = meta.label;
+        existingNode.entity_type = meta.entity_type;
+      }
     }
 
     var self = this;
@@ -1316,7 +1448,9 @@
     this.computeHopDistances();
 
     // Update URL
-    history.pushState({ entidad: entityCode }, '', '?entidad=' + entityCode);
+    if (!(opts && opts.fromHistory)) {
+      history.pushState({ entidad: entityCode }, '', '?entidad=' + entityCode);
+    }
 
     // Pan to entity node
     var node = this.graphNodes.get(entityCode);
@@ -1324,12 +1458,20 @@
       this.graphInstance.centerAt(node.x, node.y, 400);
     }
 
-    // Reset focal-card role filter on focal change
-    this.focalRoleFilter = new Set();
+    // Reset focal-card role filter on focal change; a refocus on the entity
+    // already drawn (Back to its own entry) keeps it, as the sidebar does
+    if (this._drawnFocal !== entityCode) this.focalRoleFilter = new Set();
+    this._drawnFocal = entityCode;
 
-    // Fire callback for sidebar sync
+    // Apply the sidebar and role filters to the graph as it now stands: a
+    // filter change during the load was computed against the entity then
+    // drawn, and a recovered node may have changed type
+    this._recomputeVisibility();
+
+    // Fire callback for sidebar sync, with the index record (gender and
+    // relation count included) even when the node was already drawn
     if (this.onEntityFocused) {
-      var entityMeta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person', linked_count: distinctDescriptions(shard) };
+      var entityMeta = this._focusMeta(entityCode);
       this.onEntityFocused(entityCode, entityMeta, shard);
     }
   };

@@ -67,6 +67,11 @@ describe('attachRelations', () => {
     expect(line).toMatchObject({ group: '', related_name: 'zz', related_has_page: false });
   });
 
+  it('lists a role in the catch-all group "otros" with the ungrouped lines, as the vocab partial reads it', () => {
+    const [line] = attachRelations([{ role: 'kin', related_to: 'zz', docs: [] }], { relationGroups: new Map([['kin', 'otros']]), entityByCode: new Map() });
+    expect(line.group).toBe('');
+  });
+
   it('links the other party only when they get a page in this build', () => {
     const [line] = attachRelations([{ role: 'kin', related_to: 'b', docs: [] }],
       { relationGroups: new Map(), entityByCode: new Map([['b', { display_name: 'B' }]]), pageCodes: new Set(['a']) });
