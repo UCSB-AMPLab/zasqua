@@ -46,8 +46,13 @@
  * from the site's list of external resources: the engine's default, the
  * export's vocabulary.json and hugo.toml (see lib/external-resources.js).
  *
+ * An entity known only from a relation gets no file when the site builds no
+ * page for it (lib/thin-records.js), and the run logs how many were left out.
+ *
  * Reads:
  *   exports/entities.json   — the entity contract (one object per entity)
+ *   exports/entity_links.json — only when some entity is known only from a
+ *                             relation, to count its descriptions
  *   hugo.toml [params]      — EAC config (see readEacConfig) and
  *                             external_resources
  *   exports/publisher.json  — optional; legal_name names the maintenance agency
@@ -64,7 +69,7 @@
  *   DATA_DIR       — override the default exports directory (absolute path).
  *   EAC_DIR        — override the default public/eac output directory.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 const fs = require('fs');
@@ -72,6 +77,7 @@ const path = require('path');
 const { parse: parseToml } = require('smol-toml');
 const { readPublisher } = require('../lib/publisher');
 const { isUnderDir } = require('../lib/under-dir');
+const { loadCodesWithoutPage } = require('../lib/thin-records');
 const {
   mergeResources, loadDefaultResources, loadExternalResources, externalLinks, matchesIdPattern,
 } = require('../lib/external-resources');
@@ -698,12 +704,6 @@ async function main() {
     );
   }
 
-  // Inputs are read and checked by now, so a run that failed earlier has not
-  // emptied the directory. Clear the previous output before writing the new.
-  fs.mkdirSync(EAC_DIR, { recursive: true });
-  const removed = clearOutputDir(EAC_DIR);
-  console.log(`[generate-eac] Removed ${removed} xml file${removed === 1 ? '' : 's'} from ${EAC_DIR} before writing`);
-
   // The external resources the identity relations link to, labelled in the
   // site's language.
   const resources = loadExternalResources({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT });
@@ -716,11 +716,20 @@ async function main() {
     console.warn(`[generate-eac] WARN: could not read the site language (${err.message}); using "${lang}"`);
   }
 
+  const withoutPage = loadCodesWithoutPage({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT, entities });
+
+  // Inputs are read and checked by now, so a run that failed earlier has not
+  // emptied the directory. Clear the previous output before writing the new.
+  fs.mkdirSync(EAC_DIR, { recursive: true });
+  const removed = clearOutputDir(EAC_DIR);
+  console.log(`[generate-eac] Removed ${removed} xml file${removed === 1 ? '' : 's'} from ${EAC_DIR} before writing`);
+
   const opts = { agencyName, agencyCode, languageCode, resources, lang };
   const slugOwners = new Map();
   let written = 0;
   let skipped = 0;
   for (const entity of entities) {
+    if (entity && withoutPage.has(entity.entity_code)) continue;
     const plan = planEacRecord(entity, opts, slugOwners);
     if (plan.skip) {
       skipped++;
@@ -735,6 +744,9 @@ async function main() {
   }
 
   console.log(`[generate-eac] Wrote ${written} EAC-CPF files to ${EAC_DIR}`);
+  if (withoutPage.size > 0) {
+    console.log(`[generate-eac] Left out ${withoutPage.size} entities known only from a relation, which have no page`);
+  }
   if (skipped > 0) {
     console.warn(`[generate-eac] Skipped ${skipped} record(s)`);
   }
@@ -752,4 +764,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.7.0
+// Version: v1.8.0

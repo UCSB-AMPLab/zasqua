@@ -1716,7 +1716,8 @@ class EntityExplorer {
   // shard, «{Form} {connector} {name} · {count}», with the count of
   // descriptions that record it, in the order of the entity page's
   // Relaciones section (relations.js). The name is a button that makes
-  // the other party the focal entity, as clicking their node does. Beyond
+  // the other party the focal entity, as clicking their node does; a
+  // person without a page is not in the explorer and is plain text. Beyond
   // CARD_RELATIONS lines, a link opens the Relaciones section of the
   // entity's page. Null when the shard has no relations.
   renderFocalRelations(entityCode, entityMeta, shard) {
@@ -1739,13 +1740,15 @@ class EntityExplorer {
       phrase.textContent = firstUpper(p.form) + (p.connector ? ' ' + p.connector : '') + ' ';
       if (p.lang) phrase.lang = p.lang;
       row.appendChild(phrase);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = p.name;
-      btn.addEventListener('click', () => {
-        if (typeof this.onEntitySelected === 'function') this.onEntitySelected(line.related_to);
-      });
-      row.appendChild(btn);
+      const name = document.createElement(line.no_page ? 'span' : 'button');
+      name.textContent = p.name;
+      if (!line.no_page) {
+        name.type = 'button';
+        name.addEventListener('click', () => {
+          if (typeof this.onEntitySelected === 'function') this.onEntitySelected(line.related_to);
+        });
+      }
+      row.appendChild(name);
       const count = document.createElement('span');
       count.className = 'count';
       count.textContent = ' \u00b7 ' + this._fmt.format(line.count);

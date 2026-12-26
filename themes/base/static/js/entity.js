@@ -242,6 +242,8 @@ function timelineCardFields(card, forms, gender, siteLang) {
         if (parts) {
           seenPhrase[id] = true;
           parts.code = link.related_to;
+          // The other party has no page to link to
+          if (link.related_no_page) parts.unlinked = true;
           out.phrases.push(parts);
         }
       }
@@ -1106,11 +1108,8 @@ document.addEventListener('DOMContentLoaded', async function() {
     // from entity_links.json while the index and the /{entity_code}/ pages
     // are built from entities.json, and nothing cross-checks that every
     // linked code has an authority record. A node without one is a dead end
-    // (its page 404s), so omission is the correct failure mode here. This
-    // deliberately diverges from infinite-bipartite-explorer.js, which
-    // renders index-missing entities with a default label: expanded
-    // entities here are user-triggered detail; graph nodes there are bulk
-    // display.
+    // (its page 404s), so omission is the correct failure mode here, as it is
+    // in infinite-bipartite-explorer.js.
     var index = entityIndexMap || await loadEntityIndex();
     for (var i = 0; i < newEntities.length; i++) {
       var code = newEntities[i];
@@ -1299,7 +1298,8 @@ function renderTimelineEntry(card, isLast) {
   f.phrases.forEach(function (p) {
     html += '<p class="timeline-relation"' + (p.lang ? ' lang="' + escapeHtml(p.lang) + '"' : '') + '>' +
       escapeHtml(firstUpper(p.form)) + (p.connector ? ' ' + escapeHtml(p.connector) : '') +
-      ' <a href="/' + escapeHtml(String(p.code).replace(/[?#]/g, '')) + '/">' + escapeHtml(p.name) + '</a></p>';
+      ' ' + (p.unlinked ? escapeHtml(p.name)
+        : '<a href="/' + escapeHtml(String(p.code).replace(/[?#]/g, '')) + '/">' + escapeHtml(p.name) + '</a>') + '</p>';
   });
   // A description without a title is linked by its reference code
   html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(first.title || card.reference_code) + '</a>';

@@ -199,6 +199,12 @@ describe('renderTimeline', () => {
     expect(entries(html).pop()).toContain('timeline-entry-last');
   });
 
+  it('names a person without a page in plain text', () => {
+    const html = render([doc('d1', { role: 'spouse', related_to: 'ne-2', related_name: 'Juana <b>', related_no_page: true })], null);
+    expect(html).toContain('<p class="timeline-relation">Esposa de Juana &lt;b&gt;</p>');
+    expect(html).not.toContain('/ne-2/');
+  });
+
   it('puts badges, the phrase and the name as written on the card, and the rest in the fold', () => {
     const card = entries(render(links, null)).find(e => e.includes('timeline-ref">d1'));
     expect(card.match(/timeline-role-badge">([^<]*)/g)).toEqual(['timeline-role-badge">Mencionado', 'timeline-role-badge">Cónyuge de…']);

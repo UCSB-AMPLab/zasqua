@@ -132,6 +132,7 @@ const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
 const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
+const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 const { loadManifest } = require('../lib/manifest.js');
 const { siteLanguage } = require('../lib/site-language.js');
 const { readMetsConfig } = require('./generate-mets.js');
@@ -414,6 +415,10 @@ async function main() {
 
   const entities = readOptionalModule('entities', 'entities.json', []);
   const places = readOptionalModule('places', 'places.json', []);
+  // People known only from a relation, in too few descriptions for a page
+  // (lib/thin-records.js): no entity record is written for them.
+  const withoutPage = loadCodesWithoutPage({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT, entities });
+  const entitiesWithPage = entities.filter(e => !withoutPage.has(e.entity_code));
   const descEntityLookup = readOptionalModule('entities', 'desc-entity-lookup.json', {});
   const descPlaceLookup = readOptionalModule('places', 'desc-place-lookup.json', {});
 
@@ -461,7 +466,7 @@ async function main() {
   }
 
   const descSlice = DEV_LIMIT ? descriptions.slice(0, DEV_LIMIT) : descriptions;
-  const entitySlice = DEV_LIMIT ? entities.slice(0, DEV_LIMIT) : entities;
+  const entitySlice = DEV_LIMIT ? entitiesWithPage.slice(0, DEV_LIMIT) : entitiesWithPage;
   const placeSlice = DEV_LIMIT ? places.slice(0, DEV_LIMIT) : places;
 
   const descStart = Date.now();
@@ -487,6 +492,9 @@ async function main() {
   // its shard filename so the Hugo adapter (or any consumer)
   // can locate a record in O(1) without iterating shards.
   const SHARD_SIZE = 20000;
+  // Hugo and the search index read every shard in the directory, so the
+  // shards of an earlier, larger export must not stay in it.
+  fs.rmSync(path.join(OUT_DIR, 'descriptions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, 'descriptions'), { recursive: true });
   const sortedDescs = [...enrichedDescs].sort((a, b) => {
     const ra = a.repository_code || '_unknown';

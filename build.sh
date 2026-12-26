@@ -235,6 +235,11 @@ fi
 echo "=== Stage 6: hugo --minify ==="
 hugo --minify
 
+# Hugo writes into public/ without deleting what is there. This removes the
+# entity pages and shards of an earlier build that the site no longer has,
+# once Hugo has succeeded, so a failed build leaves the earlier one alone.
+node "$ENGINE_ROOT/scripts/remove-old-output.js"
+
 # ---- Stage 7: Pagefind indices (Node API) ----
 # The Node-API generator reads enriched JSON under assets/hugo-data/ and
 # writes three corpus-pure bundles to public/pagefind*/ via Pagefind's

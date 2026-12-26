@@ -138,7 +138,7 @@ walkthrough — from install to a hosted, branded site — see
 | `zasqua build` | Validate the manifest and data, assemble the base theme, and run the full static-site pipeline into `public/` |
 | `zasqua dev` | Assemble the theme and start a local Hugo preview server at `127.0.0.1:1313` |
 | `zasqua mets` | Write one METS XML document per description to `METS_DIR` (default `public/mets/`) |
-| `zasqua eac` | Write one EAC-CPF XML record per entity to `EAC_DIR` (default `public/eac/`) |
+| `zasqua eac` | Write one EAC-CPF XML record per entity with a page to `EAC_DIR` (default `public/eac/`) |
 | `zasqua places` | Write one Linked Places record per place, plus an `index.json` collection, to `PLACES_DIR` (default `public/places/`) |
 | `zasqua init` | Scan `exports/` and scaffold a commented `zasqua.manifest.toml` |
 | `zasqua validate` | Check the dataset against the contract (`--strict` adds full JSON Schema conformance) |

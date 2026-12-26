@@ -940,6 +940,7 @@
     // Entity node metadata
     var meta = await this.fetchEntityMeta(entityCode);
     if (!current()) return false;
+    if (this._leaveMissingEntity(entityCode)) return false;
     var entityNode = {
       id: entityCode,
       type: 'entity',
@@ -1004,6 +1005,27 @@
     var meta = metaFromRecord(entityCode, index.get(entityCode));
     if (indexLoaded) this.entityMeta.set(entityCode, meta);
     return meta;
+  };
+
+  // An address or an example button can name an entity the site has no page
+  // for, which the index leaves out. Drawing it would give a node named by
+  // its code and a card linking to a missing page, so the graph is emptied,
+  // whatever it held, and the host shows its opening message.
+  // Returns whether the entity is missing; false when the index did not load.
+  InfiniteBipartiteExplorer.prototype._leaveMissingEntity = function (entityCode) {
+    if (!this.entityIndexMap || this.entityIndexMap.has(entityCode)) return false;
+    this.entityMeta.delete(entityCode);
+    this.focalEntityCode = null;
+    this._drawnFocal = null;
+    this.focalRoleFilter = new Set();
+    this.dismissTooltip();
+    this.graphNodes.clear();
+    this.graphEdges = [];
+    this.hopDistance = new Map();
+    if (this.graphInstance) this.graphInstance.graphData({ nodes: [], links: [] });
+    this.rebuildAdjacency();
+    if (this.onEntityMissing) this.onEntityMissing(entityCode);
+    return true;
   };
 
   // A node's metadata from its entity-index.json record, or the fallback
@@ -1331,8 +1353,18 @@
       return self.fetchEntityMeta(code);
     }));
 
-    var newEntityNodes = newCodes.map(function (code, i) {
-      var meta = metaResults[i];
+    // A refocus during the load may have taken the document off the graph
+    if (!this.graphNodes.has(node.id)) return;
+
+    // A linked code without a record in the index has no page, so it gets no
+    // node, as on the entity page's graph
+    var index = this.entityIndexMap;
+    var known = newCodes.map(function (code, i) { return { code: code, meta: metaResults[i] }; })
+      .filter(function (e) { return !index || index.has(e.code); });
+
+    var newEntityNodes = known.map(function (e) {
+      var code = e.code;
+      var meta = e.meta;
       return {
         id: code,
         type: 'entity',
@@ -1342,8 +1374,8 @@
       };
     });
 
-    var newEdges = newCodes.map(function (code) {
-      return { source: node.reference_code, target: code, role: '' };
+    var newEdges = known.map(function (e) {
+      return { source: node.reference_code, target: e.code, role: '' };
     });
 
     // Mark document as expanded
@@ -1352,7 +1384,8 @@
     this.addNodesToGraph(newEntityNodes, newEdges, node.id);
     this.computeHopDistances();
 
-    if (this.onEntityFocused) {
+    // While a refocus is loading, the card is left for it to fill
+    if (this.onEntityFocused && this._drawnFocal === this.focalEntityCode) {
       this.onEntityFocused(
         this.focalEntityCode,
         this._focusMeta(this.focalEntityCode),
@@ -1414,6 +1447,7 @@
     // index load it is a fallback, not cached, with no count of its own.
     var meta = await this.fetchEntityMeta(entityCode);
     if (!current()) return;
+    if (this._leaveMissingEntity(entityCode)) return;
     var fromIndex = this.entityMeta.has(entityCode);
 
     // Prune distant nodes, after the last await, once this refocus is known

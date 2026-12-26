@@ -32,9 +32,12 @@
   `sequence` (rows without one after rows with one); then by export
   order.
 
+  A person without a page (`no_page`, and `related_no_page` on a relation
+  towards them) is named in plain text, in rows, phrases and folds.
+
   Fold: rows marked `folded` (bare rows, more than the enrichment's
   threshold with the same role) are listed, per role, in a closed
-  <details> as a comma-separated list of linked names, after the rows.
+  <details> as a comma-separated list of names, after the rows.
   Its summary gives the count and the role.
 
   Version: v1.8.0
@@ -85,7 +88,7 @@
   {{ range sort $rows "key" }}
     {{ $p := .p }}
     <div class="entity-link-row">
-      <a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>
+      {{ if $p.no_page }}<span class="entity-link-name">{{ $p.display_name }}</span>{{ else }}<a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>{{ end }}
       {{/* The document roles, one per code, then the relation phrases, one
            per role and other party, each in link order */}}
       {{ $seen := slice }}
@@ -104,7 +107,7 @@
           {{ if not (in $seen $id) }}
             {{ $seen = $seen | append $id }}
             {{ with partial "relation-phrase.html" (dict "vocab" $vocab "role" .role "gender" $p.gender "name" .related_name) }}
-              {{ $phrases = $phrases | append (merge . (dict "code" $link.related_to)) }}
+              {{ $phrases = $phrases | append (merge . (dict "code" $link.related_to "unlinked" $link.related_no_page)) }}
             {{ else }}
               {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
               {{ $phrases = $phrases | append (dict "form" $l.text "lang" $l.lang) }}
@@ -120,7 +123,7 @@
           {{- range $i, $r := $phrases -}}
             {{ if or $i $labels }}<span class="sep" aria-hidden="true">·</span>{{ end }}
             {{- if $r.code -}}
-              <span class="entity-link-relation"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}{{ with $r.connector }} {{ . }}{{ end }} <a href="/{{ $r.code }}/">{{ $r.name }}</a></span>
+              <span class="entity-link-relation"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}{{ with $r.connector }} {{ . }}{{ end }} {{ if $r.unlinked }}{{ $r.name }}{{ else }}<a href="/{{ $r.code }}/">{{ $r.name }}</a>{{ end }}</span>
             {{- else -}}
               <span class="entity-link-role"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}</span>
             {{- end -}}
@@ -163,7 +166,7 @@
     <details class="entity-link-more">
       <summary>{{ replace (i18n "description.entitiesMore" $n) "{count}" (lang.FormatNumber 0 $n) }}<span class="sep" aria-hidden="true">·</span><span class="entity-link-role">{{ index $vocab.roles $role | default $role }}</span></summary>
       <p class="entity-link-inline-list">
-        {{- range $i, $e := $list }}{{ if $i }}, {{ end }}<a href="/{{ $e.p.entity_code }}/">{{ $e.p.display_name }}</a>{{ end -}}
+        {{- range $i, $e := $list }}{{ if $i }}, {{ end }}{{ if $e.p.no_page }}{{ $e.p.display_name }}{{ else }}<a href="/{{ $e.p.entity_code }}/">{{ $e.p.display_name }}</a>{{ end }}{{ end -}}
       </p>
     </details>
   {{ end }}

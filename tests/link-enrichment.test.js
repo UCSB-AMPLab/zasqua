@@ -228,7 +228,8 @@ describe('shardDisplayFields', () => {
       { reference_code: 'd1', role: 'enslaved', related_to: 'ne-9' },
     ])).toEqual([
       { related_name: 'Ana de Lugo', relation_certainty: 'doubtful' },
-      {},
+      // No record, so no page to link to
+      { related_no_page: true },
     ]);
   });
 

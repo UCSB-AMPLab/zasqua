@@ -41,6 +41,13 @@
  * section of its page lists. The explorer reads both for the relation
  * lines and the tooltips.
  *
+ * An entity known only from a relation and linked to too few descriptions
+ * for a page of its own (lib/thin-records.js) gets no shard and no entry in
+ * the index, the doc-entities maps or the relation edges. It stays in
+ * desc-entity-lookup.json, marked `no_page`, and a relation towards it is
+ * marked `related_no_page` in the other person's shard, so that its name is
+ * printed without a link. So is a party entities.json has no record of.
+ *
  * Each place in place-index.json carries `has_authority`: whether it has an
  * identifier for any resource in the site's list of external resources that
  * applies to places (lib/external-resources.js, which also reads
@@ -86,6 +93,7 @@ const { loadExternalResources, hasExternalId } = require('../lib/external-resour
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
 const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
+const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -160,6 +168,8 @@ async function runGuardedMain(instanceRoot) {
   let entityIndex = [];
   // entity code → relation lines (enrichment/entity-relations.js)
   let relationsByEntity = {};
+  // Codes of the entities the site builds no page for
+  let withoutPage = new Set();
 
   if (!manifest.modules.entities) {
     console.log('[precompute-links] entities module disabled — skipping entity link shards');
@@ -188,6 +198,11 @@ async function runGuardedMain(instanceRoot) {
     const entityLinksRaw = fs.readFileSync(entityLinksPath, 'utf8');
     entityLinks = JSON.parse(entityLinksRaw);
     console.log(`[precompute-links] entity_links.json: ${entityLinks.length} records`);
+    withoutPage = loadCodesWithoutPage({ dataDir, instanceRoot: root, entities, entityLinks });
+    if (withoutPage.size) console.log(`[precompute-links] ${withoutPage.size} entities known only from a relation get no page`);
+
+    // The explorer draws no node for a code without a record
+    const recordCodes = new Set(entities.map(e => e.entity_code));
 
     // Group by entity_code, and simultaneously build a reference_code →
     // Set<entity_code> reverse map used by the doc-entities shard pass below.
@@ -218,7 +233,7 @@ async function runGuardedMain(instanceRoot) {
         ...(typeof link.related_to === 'string' && link.related_to.trim() ? { related_to: link.related_to.trim() } : {}),
       });
       const ref = link.reference_code;
-      if (ref) {
+      if (ref && recordCodes.has(code) && !withoutPage.has(code)) {
         if (!refToEntities.has(ref)) refToEntities.set(ref, new Set());
         refToEntities.get(ref).add(code);
       }
@@ -226,9 +241,13 @@ async function runGuardedMain(instanceRoot) {
 
     // Write per-entity shards
     const entityShardsDir = path.join(dataDir, 'entity-links');
+    // An entity with a shard from an earlier build of this exports/ may have
+    // no links or no page now, and its old shard would name entities that
+    // have none either.
+    fs.rmSync(entityShardsDir, { recursive: true, force: true });
     fs.mkdirSync(entityShardsDir, { recursive: true });
 
-    const entityCodes = Array.from(byEntity.keys());
+    const entityCodes = Array.from(byEntity.keys()).filter(code => !withoutPage.has(code));
     entityCodesToWrite = devMode ? entityCodes.slice(0, devLimit) : entityCodes;
 
     // What the timeline shows of each link beyond the description: the
@@ -241,7 +260,7 @@ async function runGuardedMain(instanceRoot) {
     for (const code of entityCodesToWrite) {
       const shardPath = path.join(entityShardsDir, `${code}.json`);
       const rows = byEntity.get(code);
-      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode);
+      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode, withoutPage);
       fs.writeFileSync(shardPath, JSON.stringify(rows.map((row, i) => ({ ...row, ...extra[i] }))));
       entityShardCount++;
       if (entityShardCount % 10000 === 0) {
@@ -263,6 +282,7 @@ async function runGuardedMain(instanceRoot) {
     // -----------------------------------------------------------------------
 
     const docEntitiesShardsDir = path.join(dataDir, 'doc-entities');
+    fs.rmSync(docEntitiesShardsDir, { recursive: true, force: true });
     fs.mkdirSync(docEntitiesShardsDir, { recursive: true });
 
     for (const code of entityCodesToWrite) {
@@ -304,7 +324,7 @@ async function runGuardedMain(instanceRoot) {
     // Each person's relation lines (role and other party), counted in the
     // index for the explorer's tooltips, as the Relaciones section lists them
     relationsByEntity = collectEntityRelations(entityLinks);
-    entityIndex = entities.map(e => ({
+    entityIndex = entities.filter(e => !withoutPage.has(e.entity_code)).map(e => ({
       entity_code: e.entity_code,
       display_name: e.display_name,
       sort_name: e.sort_name,
@@ -495,6 +515,7 @@ async function runGuardedMain(instanceRoot) {
         // The gender code chooses the form of a relation label; null or
         // absent means not recorded.
         if (ent && typeof ent.gender === 'string' && ent.gender) entry.gender = ent.gender;
+        if (!ent || withoutPage.has(code)) entry.no_page = true;
         entMap.set(code, entry);
       }
       const person = entMap.get(code);

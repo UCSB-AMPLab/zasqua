@@ -15,6 +15,7 @@
     "scripts/generate-mets.js",
     "scripts/generate-eac.js",
     "scripts/generate-places.js",
+    "scripts/remove-old-output.js",
     "scripts/enrichment/",
     "schemas/",
     "docs/",

@@ -15,6 +15,9 @@
  *
  *   - `gender`: the person's gender code, or null when not recorded; the
  *     template picks the relation label's form by it.
+ *   - `no_page`: true for a person the site builds no page for, whose name
+ *     is printed without a link; absent otherwise. A link's
+ *     `related_no_page` says the same of the other party.
  *   - `links`: every link, in export order, with its role and, for a
  *     relation, `related_to`, the other party's display name
  *     (`related_name`, taken from the people linked to the same
@@ -261,6 +264,7 @@ function personRecord(entry, index, ctx) {
       const other = ctx.peopleInDescription && ctx.peopleInDescription.get(link.related_to);
       const otherName = other && other.display_name ? String(other.display_name).trim() : '';
       if (otherName) out.related_name = otherName;
+      if (other && other.no_page) out.related_no_page = true;
       if (seen.group) {
         out.group = seen.group;
         relationGroups.add(seen.group);
@@ -301,6 +305,7 @@ function personRecord(entry, index, ctx) {
     entity_code: entry.code,
     display_name: entry.display_name,
     entity_type: entry.entity_type,
+    ...(entry.no_page ? { no_page: true } : {}),
     gender: typeof entry.gender === 'string' && entry.gender ? entry.gender : null,
     roles,
     links: outLinks,
@@ -328,9 +333,10 @@ function personRecord(entry, index, ctx) {
  * @param {string} displayName — the entity's display name
  * @param {object} ctx — from linkDisplayContext()
  * @param {Map<string, string>} nameByCode — entity code → display name
+ * @param {Set<string>} [withoutPage] — codes of the entities without a page
  * @returns {object[]} one object per link, without `role`
  */
-function shardDisplayFields(links, displayName, ctx, nameByCode) {
+function shardDisplayFields(links, displayName, ctx, nameByCode, withoutPage = new Set()) {
   const displayFolded = foldForComparison(displayName);
   const seen = links.map(link => visibleLinkFields(link, displayFolded, ctx));
   const groupsByDoc = new Map();
@@ -352,6 +358,7 @@ function shardDisplayFields(links, displayName, ctx, nameByCode) {
     if (other) {
       const name = nameByCode.get(other);
       if (name && String(name).trim()) out.related_name = String(name).trim();
+      if (!nameByCode.has(other) || withoutPage.has(other)) out.related_no_page = true;
       if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
     }
     return out;

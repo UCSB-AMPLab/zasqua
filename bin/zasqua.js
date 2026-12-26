@@ -102,7 +102,7 @@ function usage() {
     '  build    Validate manifest, copy base theme, run the full 7-stage pipeline\n' +
     '  dev      Copy base theme and start hugo server (127.0.0.1:1313)\n' +
     '  mets     Generate one METS XML per description into METS_DIR (default public/mets)\n' +
-    '  eac      Generate one EAC-CPF XML per entity into EAC_DIR (default public/eac)\n' +
+    '  eac      Generate one EAC-CPF XML per entity with a page into EAC_DIR (default public/eac)\n' +
     '  places   Generate one Linked Places record per place, plus index.json, into PLACES_DIR (default public/places)\n' +
     '  init     Scan data dir and scaffold a commented zasqua.manifest.toml\n' +
     '  validate Validate manifest + data inputs (standalone)\n' +

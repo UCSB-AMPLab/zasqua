@@ -93,6 +93,11 @@ describe('relationLines', () => {
     expect(lines.map(l => l.role)).toEqual(['godmother', 'heir', 'spouse', 'ward', 'kin']);
   });
 
+  it('marks a line whose other party has no page', () => {
+    const [line] = relationLines([rel('d1', 'spouse', 'ne-2', 'Juana'), { ...rel('d2', 'spouse', 'ne-2', 'Juana'), related_no_page: true }]);
+    expect(line).toEqual({ role: 'spouse', related_to: 'ne-2', related_name: 'Juana', count: 2, no_page: true });
+  });
+
   it('gives the lines of one description', () => {
     const shard = [rel('d1', 'spouse', 'ne-2', 'Gómez'), rel('d2', 'heir', 'ne-3', 'Ana')];
     expect(documentRelationLines(shard, 'd2').map(l => l.related_to)).toEqual(['ne-3']);
@@ -170,6 +175,18 @@ function highlighted(meta, shard) {
 }
 
 describe('the selected-entity card', () => {
+  it('names a person without a page in plain text', () => {
+    const { wrap, selected } = card([
+      { ...rel('d1', 'spouse', 'ne-2', 'Juana'), related_no_page: true },
+      rel('d2', 'heir', 'ne-3', 'Ana', '1590-01-01'),
+    ], 'male');
+    const names = wrap.children.filter(c => c.className === 'selected-entity-relation').map(r => r.children[1]);
+    expect(names.map(n => [n.tag, n.textContent])).toEqual([['span', 'Juana'], ['button', 'Ana']]);
+    expect(names[0].listeners.click).toBeUndefined();
+    names[1].listeners.click();
+    expect(selected).toEqual(['ne-3']);
+  });
+
   it('is drawn by highlightEntity in the order of the role groups, with the gender from the metadata', () => {
     const shard = [
       rel('d1', 'spouse', 'ne-2', 'Gómez de Cifuentes', '1601-01-01'),
@@ -374,6 +391,47 @@ describe('the graph controller', () => {
     expect(focused.map(f => [f.code, f.n])).toEqual([['ne-A', 1]]);
     // and the node drawn before the index loaded takes its label and type
     expect(g.graphNodes.get('ne-A')).toMatchObject({ label: 'A', entity_type: 'person' });
+  });
+
+  it('empties the graph for an entity the index leaves out, at the first load and on Back', async () => {
+    const { g, queue, pushed, focused } = racing(new Map([['ne-A', { entity_code: 'ne-A', display_name: 'A', entity_type: 'person' }]]));
+    const missing = [];
+    let drawn = null;
+    g.onEntityMissing = code => missing.push(code);
+    g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn || { nodes: [], links: [] }; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {} };
+    const first = g.loadEntity('ne-thin');
+    queue[0].fail();
+    expect(await first).toBe(false);
+    expect([missing, g.focalEntityCode]).toEqual([['ne-thin'], null]);
+
+    g.graphNodes.set('ne-A', { id: 'ne-A', type: 'entity' });
+    // the node a failed index load had drawn for the missing one
+    g.graphNodes.set('ne-thin', { id: 'ne-thin', type: 'entity' });
+    const a = g.refocusOn('ne-A');
+    queue[1].ok([rel('d1', 'spouse', 'ne-2', 'Gómez')]);
+    await a;
+    await g.refocusOn('ne-thin', { fromHistory: true });
+    expect([g.focalEntityCode, g.graphNodes.size, drawn]).toEqual([null, 0, { nodes: [], links: [] }]);
+    expect(pushed).toEqual(['?entidad=ne-A']);
+    expect(focused.map(f => f.code)).toEqual(['ne-A']);
+    expect(missing).toEqual(['ne-thin', 'ne-thin']);
+  });
+
+  it('expands a document without the codes the index leaves out, and leaves the card to a pending refocus', async () => {
+    const { g, focused } = racing(new Map([['ne-A', { entity_code: 'ne-A' }], ['ne-B', { entity_code: 'ne-B', display_name: 'B' }]]));
+    const added = [];
+    g.addNodesToGraph = (nodes, edges) => added.push([nodes.map(n => n.id), edges.map(e => e.target)]);
+    const doc = { id: 'd1', type: 'document', reference_code: 'd1' };
+    g.graphNodes.set('ne-A', { id: 'ne-A' });
+    g.graphNodes.set('d1', doc);
+    g.docEntitiesMap.set('d1', ['ne-A', 'ne-B', 'ne-none']);
+    g.focalEntityCode = g._drawnFocal = 'ne-A';
+    await g.expandDocument(doc);
+    expect(added).toEqual([[['ne-B'], ['ne-B']]]);
+    expect(focused.map(f => f.code)).toEqual(['ne-A']);
+    g.focalEntityCode = 'ne-B';
+    await g.expandDocument(doc);
+    expect(focused).toHaveLength(1);
   });
 
   it('counts the shard\'s descriptions and keeps the code as label when the index fails to load', async () => {

@@ -299,15 +299,18 @@ generates IIIF.
 ### EAC-CPF records (`zasqua eac`)
 
 EAC-CPF generation is also a separate command, not a build stage. It reads
-`exports/entities.json` and `hugo.toml` directly, so it can run on its own and
-target its own host:
+`exports/entities.json` and `hugo.toml` directly, and `exports/entity_links.json`
+when some entity is marked `known_only_from_relation` and
+`thin_record_min_descriptions` is above 0, so it can run on its own and target
+its own host:
 
 ```
 zasqua eac
 ```
 
-This writes one EAC-CPF 2010 XML record per entity (person, corporate body or
-family) to `EAC_DIR`, which defaults to `public/eac/`, so a single-bucket
+This writes one EAC-CPF 2010 XML record per entity with a page (person, corporate
+body or family; see [People known only from a relation](#people-known-only-from-a-relation)
+for those without one) to `EAC_DIR`, which defaults to `public/eac/`, so a single-bucket
 deployment runs `zasqua build` then `zasqua eac` and serves the records with the
 site at `/eac/{entity_code}.xml`. A deployment that hosts the records on a
 separate domain sets `EAC_DIR` to a staging directory outside `public/` and
@@ -537,6 +540,23 @@ place_examples = [
   { code = "PLACE-CODE", label = "Name on the button" },
 ]
 ```
+
+### People known only from a relation
+
+An archive can name a person only through someone else: the wife of a
+litigant, the ward of a guardian. The export marks such a record
+`known_only_from_relation`, and the site builds a page for it only when it is
+linked to at least two distinct descriptions. Change the number in `[params]`:
+
+```toml
+[params]
+  thin_record_min_descriptions = 3
+```
+
+`0` gives every record a page. A person below the number is still named on the
+descriptions they are linked to and in other people's relations, in plain text.
+They are not in the entities explorer, its graph or its search, and `zasqua eac`
+writes no record for them. Records without the mark always have a page.
 
 ### Initial map view of the places explorer
 

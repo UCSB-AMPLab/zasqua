@@ -595,9 +595,10 @@ const FIELD_MAP = {
       if (r.reference_code) ancestors.push(r.reference_code);
       if (ancestors.length) f.ancestor = ancestors;
 
-      // Emitted as `entidad` for parity with the Eleventy template.
+      // Emitted as `entidad` for parity with the Eleventy template. A person
+      // without a page has no link that would use the filter.
       if (Array.isArray(r.entity_links) && r.entity_links.length) {
-        const codes = r.entity_links.map(l => l && l.entity_code).filter(Boolean);
+        const codes = r.entity_links.map(l => l && !l.no_page && l.entity_code).filter(Boolean);
         if (codes.length) f.entidad = codes;
       }
 

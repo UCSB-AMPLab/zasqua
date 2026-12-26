@@ -98,7 +98,8 @@ function relationKeyOf(link) {
 
 // One line per relation role and other party among `links`:
 // { role, related_to, related_name, count }, where count is the number of
-// descriptions that record it. With `groupRank` (role code → position of
+// descriptions that record it, plus no_page: true when the other party has
+// no page. With `groupRank` (role code → position of
 // its role group, as relationGroupRank gives it), lines are ordered by
 // group first, as the Relaciones section groups them; within a group, by
 // the earliest of their descriptions' dates, undated last, then by the
@@ -110,9 +111,10 @@ function relationLines(links, groupRank) {
     var k = relationKeyOf(link);
     if (!k) return;
     var id = k.role + '\u0000' + k.related_to;
-    if (!byKey.has(id)) byKey.set(id, { role: k.role, related_to: k.related_to, related_name: '', refs: Object.create(null), count: 0, first: null });
+    if (!byKey.has(id)) byKey.set(id, { role: k.role, related_to: k.related_to, related_name: '', no_page: false, refs: Object.create(null), count: 0, first: null });
     var line = byKey.get(id);
     if (!line.related_name && link.related_name) line.related_name = String(link.related_name);
+    if (link.related_no_page) line.no_page = true;
     if (!line.refs[link.reference_code]) { line.refs[link.reference_code] = true; line.count++; }
     var key = dateSortKey(link.date_start);
     if (key !== null && (line.first === null || key < line.first)) line.first = key;
@@ -132,7 +134,9 @@ function relationLines(links, groupRank) {
       return a.related_to < b.related_to ? -1 : a.related_to > b.related_to ? 1 : 0;
     })
     .map(function (line) {
-      return { role: line.role, related_to: line.related_to, related_name: line.related_name || line.related_to, count: line.count };
+      var out = { role: line.role, related_to: line.related_to, related_name: line.related_name || line.related_to, count: line.count };
+      if (line.no_page) out.no_page = true;
+      return out;
     });
 }
 

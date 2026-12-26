@@ -1179,9 +1179,12 @@
     line-height: 1.45;
   }
 
-  a.entity-link-name {
+  .entity-link-name {
     font-weight: 500;
     @apply text-stone-900;
+  }
+
+  a.entity-link-name {
     text-decoration: underline;
     text-decoration-color: var(--color-stone-300);
     text-underline-offset: 2px;

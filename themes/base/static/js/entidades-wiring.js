@@ -26,7 +26,7 @@
  * This file contains only static JS and no server-rendered values; the
  * i18n strings it reads are blob-only, with no Spanish fallback.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 (function() {
   'use strict';
@@ -110,6 +110,14 @@
     if (prevOnFocused) prevOnFocused(entityCode, entityMeta, shard);
   };
 
+  // The address names an entity the site has no page for
+  graph.onEntityMissing = function() {
+    sidebar.clearFocalCard();
+    // The graph has dropped its role filter with the entity
+    sidebar.focalRoleFilter = new Set();
+    if (emptyState) emptyState.classList.add('is-active');
+  };
+
   graph.init({ skipAutoLoad: !hasUrlEntity });
   sidebar.init();
 
@@ -131,4 +139,4 @@
   };
 })();
 
-// Version: v1.6.0
+// Version: v1.8.0

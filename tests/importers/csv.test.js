@@ -159,6 +159,28 @@ describe('csv adapter — csv-import golden fixture', () => {
 // injection fixture round-trip
 // ---------------------------------------------------------------------------
 
+describe('csv adapter — typed columns', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads known_only_from_relation as a boolean and sequence as a whole number', async () => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const input = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-types-'));
+    const staging = makeStagingDir();
+    fs.writeFileSync(path.join(input, 'descriptions.csv'), 'reference_code,title,description_level,parent_reference_code,repository_code\nd1,Test,fonds,,co-1\n');
+    fs.writeFileSync(path.join(input, 'entities.csv'), 'entity_code,display_name,entity_type,known_only_from_relation\n'
+      + ['TRUE', 'false', '', 'perhaps'].map((v, i) => `ne-${i},N,person,${v}\n`).join(''));
+    fs.writeFileSync(path.join(input, 'entity_links.csv'), 'reference_code,entity_code,role,sequence\n'
+      + ['2', '0', '', '1.5', '-1'].map(v => `d1,ne-0,creator,${v}\n`).join(''));
+    await runCsvImport({ src: input, stagingDir: staging, standard: 'isadg' });
+    const read = name => JSON.parse(fs.readFileSync(path.join(staging, name), 'utf8'));
+    expect(read('entities.json').map(e => e.known_only_from_relation)).toEqual([true, false, null, null]);
+    expect(read('entity_links.json').map(l => l.sequence)).toEqual([2, 0, null, null, null]);
+    expect(stderrSpy.mock.calls.map(args => String(args[0])).filter(m => /known_only|sequence/.test(m))).toEqual([]);
+  });
+});
+
 describe('csv adapter — injection fixture round-trip', () => {
   it('produces output deep-equal to injection/expected/descriptions.json', async () => {
     const stagingDir = makeStagingDir();
