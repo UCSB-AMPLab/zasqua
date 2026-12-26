@@ -60,7 +60,16 @@
  * Entity-type labels come from data-entity-types keyed by entity_type
  * code (no branching on display text).
  *
- * @version v1.6.0
+ * The selected-entity card shows what is selected in the graph. For a
+ * person it lists their relations under the documents that record them;
+ * for a document (`showDocument`), its title, date and code, the relations
+ * it records, and a button that adds the rest of its people to the graph.
+ * The lists are built by relation-panel.js, which the page loads before
+ * this file, and clicking a relation leaves only its path lit in the
+ * graph. The card reaches the graph through `graphSource`, set by
+ * entidades-wiring.js.
+ *
+ * @version v1.8.0
  */
 
 /**
@@ -390,34 +399,8 @@ function buildPivotScopedFiltersPure(args) {
 // absent, as under a template override that leaves it out, and must stay
 // equal to data/vocab/role-groups.yaml (tests/role-groups-parity.test.js).
 var roleGroups = [
-  {
-    id: 'production',
-    members: ['creator', 'author', 'editor', 'publisher', 'mentioned', 'subject', 'official']
-  },
-  {
-    id: 'correspondence',
-    members: ['sender', 'recipient']
-  },
-  {
-    id: 'notarial',
-    members: ['scribe', 'witness', 'notary']
-  },
-  {
-    id: 'legal',
-    members: ['plaintiff', 'defendant', 'petitioner', 'judge', 'appellant', 'fiador', 'apoderado', 'victim']
-  },
-  {
-    id: 'family',
-    members: ['heir', 'albacea', 'spouse']
-  },
-  {
-    id: 'transactions',
-    members: ['grantor', 'donor', 'seller', 'buyer', 'mortgagor', 'mortgagee', 'creditor', 'debtor']
-  },
-  {
-    id: 'visual',
-    members: ['photographer', 'artist']
-  }
+  { id: 'kinship', members: ['spouse', 'heir'] },
+  { id: 'legal_representation', members: ['attorney', 'guardian', 'executor'] }
 ];
 
 // label-map:start
@@ -448,13 +431,30 @@ function roleCode(role) {
   return role ? String(role).toLowerCase() : '';
 }
 
-// The number of links for each role code, lowercased; links without a
-// role are skipped. The map has no prototype, so a role code such as
+// The key a link is filtered and counted under: its role code, or
+// "rel:<code>" when the link carries `related_to`, so a relation is kept
+// apart from a document role with the same code (the vocab partial lists
+// relation roles in the groups that way). '' for a link without a role.
+function roleKey(link) {
+  var r = roleCode(link && link.role);
+  if (!r) return '';
+  return link.related_to ? 'rel:' + r : r;
+}
+
+// The label of a role key from a code → label map: a relation code the
+// vocabulary does not declare reads as its bare code, never as "rel:<code>".
+function roleKeyLabel(labels, key) {
+  if (labels[key]) return labels[key];
+  return key.indexOf('rel:') === 0 ? key.slice(4) : key;
+}
+
+// The number of links for each role key; links without a role are
+// skipped. The map has no prototype, so a role code such as
 // "constructor" is counted like any other.
 function countRoles(links) {
   var counts = Object.create(null);
   for (var i = 0; i < links.length; i++) {
-    var r = roleCode(links[i].role);
+    var r = roleKey(links[i]);
     if (!r) continue;
     counts[r] = (counts[r] || 0) + 1;
   }
@@ -501,6 +501,12 @@ class EntityExplorer {
     // ordered list of {id, members}.
     this._roleLabels = parseLabelMap(container.dataset.roleLabels);
     this._roleGroupLabels = parseLabelMap(container.dataset.roleGroupLabels);
+    // Label forms and connector of each relation role (vocab relationForms),
+    // for the relation lines in the selected-entity card (relations.js)
+    this._relationForms = parseObjectMap(container.dataset.relationForms);
+    // Standalone labels of the relation roles (vocab relationRoles), for a
+    // role without forms
+    this._relationLabels = parseObjectMap(container.dataset.relationLabels);
 
     this._roleGroups = roleGroups;
     if (container.dataset.roleGroups) {
@@ -614,14 +620,13 @@ class EntityExplorer {
         // source. Re-trigger the landing render chain here when the
         // sidebar is still empty; active-filter paths (pivot-scoped or
         // overload fallback) paint their own sidebar and this guard
-        // skips them. `onReady` is re-called because `search()` does
-        // not touch `#entity-count-live` — that DOM slot is owned by
-        // the wiring-script's `onReady`, whose initial call in init
-        // fell through the `t > 0` guard while globalFilters was null.
+        // skips them.
         const sb = document.getElementById('sidebar-facets');
         if (sb && sb.childElementCount === 0) {
-          this.search();
-          if (typeof this.onReady === 'function') this.onReady();
+          // "Explore all" lists its own results: a search now would
+          // overtake it and bring the opening prompt back
+          if (this._allGen && this._allGen === this._searchGen) this.renderSidebarFacets(sb, gf);
+          else this.search();
         }
       })
       .catch(() => { /* swallowed; surfaces on first user action */ });
@@ -629,7 +634,6 @@ class EntityExplorer {
     // Render sidebar facets (entity type, role, date) and the search input
     // into their dedicated containers
     this.renderSidebarFacets(document.getElementById('sidebar-facets'));
-    if (typeof this.onReady === 'function') this.onReady();
     const searchInputContainer = document.getElementById('entity-search-input');
     if (searchInputContainer) {
       searchInputContainer.innerHTML = '';
@@ -637,7 +641,11 @@ class EntityExplorer {
     }
 
     window.addEventListener('popstate', () => {
+      // Text typed just before would otherwise push an entry of its own
+      clearTimeout(this._queryDebounce);
       this.parseUrlParams();
+      const input = searchInputContainer && searchInputContainer.querySelector('input');
+      if (input) input.value = this.state.q;
       this.search();
     });
 
@@ -662,10 +670,10 @@ class EntityExplorer {
       if (fechaNivel === 'year') {
         this.state.dateFilter = { level: 'year', label: fechaValor, years: [fechaValor] };
       } else if (fechaNivel === 'decade') {
-        const base = parseInt(fechaValor, 10);
+        const base = Math.floor(parseInt(fechaValor, 10) / 10) * 10;
         const years = [];
         for (let i = base; i < base + 10; i++) years.push(String(i));
-        this.state.dateFilter = { level: 'decade', label: `${fechaValor}s`, years };
+        this.state.dateFilter = { level: 'decade', label: `${base}s`, years };
       } else if (fechaNivel === 'century') {
         const num = parseInt(fechaValor, 10);
         // Strict century span: century N covers years (N-1)*100+1 .. N*100
@@ -680,6 +688,10 @@ class EntityExplorer {
 
   updateUrl() {
     const params = new URLSearchParams();
+    // The entity drawn in the graph, whose address this is too: Back to an
+    // entry without it empties the graph
+    const entity = new URLSearchParams(window.location.search).get('entidad');
+    if (entity) params.set('entidad', entity);
     if (this.state.q) params.set('q', this.state.q);
     for (const t of this.state.entity_type) params.append('tipo', t);
     for (const f of this.state.primary_function) params.append('funcion', f);
@@ -693,7 +705,9 @@ class EntityExplorer {
         params.set('fecha_valor', df.years[0]);
       } else if (df.level === 'decade') {
         params.set('fecha_nivel', 'decade');
-        params.set('fecha_valor', df.years[0]);
+        // years holds only the years in the index, so the first of them need
+        // not be the first of the decade
+        params.set('fecha_valor', String(Math.floor(parseInt(df.years[0], 10) / 10) * 10));
       } else if (df.level === 'century') {
         const firstYear = parseInt(df.years[0], 10);
         const centuryNum = Math.floor((firstYear - 1) / 100) + 1;
@@ -712,6 +726,21 @@ class EntityExplorer {
   async search() {
     if (!this.pagefind) return;
 
+    // Each search gets a number; one that a later search has overtaken
+    // renders nothing when its results come
+    const gen = this._searchGen = (this._searchGen || 0) + 1;
+    const current = () => gen === this._searchGen;
+
+    // The graph shows the same filters, whichever way the results are
+    // rendered below: a list, the opening prompt or the too-many prompt.
+    if (this.onFilterChanged) {
+      this.onFilterChanged({
+        entityTypes: new Set(this.state.entity_type),
+        functions: new Set(this.state.primary_function),
+        searchQuery: this.state.q
+      });
+    }
+
     const hasActiveFilters = this.state.entity_type.length > 0 ||
       this.state.primary_function.length > 0 ||
       this.state.dateFilter !== null ||
@@ -726,6 +755,7 @@ class EntityExplorer {
     // switches to it later), which would otherwise leave the explorer
     // permanently stuck on the loading spinner.
     await new Promise(r => setTimeout(r, 0));
+    if (!current()) return;
 
     try {
       if (isPreSearch) {
@@ -812,6 +842,7 @@ class EntityExplorer {
             this.pagefind.search(this.state.q || null, {
               filters: pfOverloadArg
             }).then(overloadSearch => {
+              if (!current()) return;
               const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
               const el = document.getElementById('sidebar-facets');
               if (el) this.renderSidebarFacets(el, scopedOverloadFilters);
@@ -840,6 +871,7 @@ class EntityExplorer {
           const overloadSearch = await this.pagefind.search(this.state.q || null, {
             filters: pfOverloadArg
           });
+          if (!current()) return;
           const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
           const sidebarEl = document.getElementById('sidebar-facets');
           if (sidebarEl) this.renderSidebarFacets(sidebarEl, scopedOverloadFilters);
@@ -923,7 +955,8 @@ class EntityExplorer {
               entity_type: e.entity_type,
               linked_count: String(e.linked_count || 0),
               date_earliest: e.date_earliest || '',
-              date_latest: e.date_latest || ''
+              date_latest: e.date_latest || '',
+              thin: e.thin ? 'true' : ''
             }
           })
         }));
@@ -937,6 +970,7 @@ class EntityExplorer {
           filters: Object.keys(pfFilters).length ? pfFilters : undefined,
           sort: pfSort
         });
+        if (!current()) return;
         allResults = search.results;
         // Combine viewport with other filters: post-filter by visible code set.
         if (this.viewportFilter && typeof this._visibleCodeSource === 'function') {
@@ -953,6 +987,7 @@ class EntityExplorer {
       const start = (this.state.page - 1) * this.perPage;
       const pageResults = allResults.slice(start, start + this.perPage);
       const hits = await Promise.all(pageResults.map(r => r.data()));
+      if (!current()) return;
 
       // Per-value lookups via selectFacetCounts. Shape is
       // `{ facetKey: { value: count } }` so renderSidebarFacets /
@@ -973,16 +1008,8 @@ class EntityExplorer {
         total_pages: totalPages,
         query: this.state.q
       });
-
-      // Fire the filter callback so the graph stays in sync.
-      if (this.onFilterChanged) {
-        this.onFilterChanged({
-          entityTypes: new Set(this.state.entity_type),
-          functions: new Set(this.state.primary_function),
-          searchQuery: this.state.q
-        });
-      }
     } catch (error) {
+      if (!current()) return;
       console.error('EntityExplorer: search error:', error);
       this.showError();
     }
@@ -1137,6 +1164,7 @@ class EntityExplorer {
         this.updateUrl();
 
         this.showLoading();
+        const gen = this._allGen = this._searchGen = (this._searchGen || 0) + 1;
         await new Promise(r => setTimeout(r, 0));
         try {
           const search = await this.pagefind.search(null);
@@ -1144,6 +1172,7 @@ class EntityExplorer {
           const totalPages = Math.ceil(total / this.perPage);
           const pageResults = search.results.slice(0, this.perPage);
           const hits = await Promise.all(pageResults.map(r => r.data()));
+          if (gen !== this._searchGen) return;
           this.renderSearchResults({
             hits,
             filters: search.filters || (this.globalFilters || {}),
@@ -1153,6 +1182,7 @@ class EntityExplorer {
             query: ''
           });
         } catch (e) {
+          if (gen !== this._searchGen) return;
           console.error('EntityExplorer: explore all error:', e);
           this.showError();
         }
@@ -1223,10 +1253,9 @@ class EntityExplorer {
     input.value = this.state.q;
     input.setAttribute('aria-label', this._i18n.searchAria);
 
-    let debounce = null;
     input.addEventListener('input', () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => {
+      clearTimeout(this._queryDebounce);
+      this._queryDebounce = setTimeout(() => {
         this.state.q = input.value.trim();
         this.state.page = 1;
         this.updateUrl();
@@ -1306,7 +1335,10 @@ class EntityExplorer {
     const linkedCountRaw = hit.meta.linked_count || hit.meta.count || '';
     const linkedCount = parseInt(linkedCountRaw, 10) || 0;
 
-    if (primaryFunction || linkedCount > 0) {
+    // A record known only from a relation is marked «Ficha breve»
+    const thinLabel = hit.meta.thin === 'true' ? this._i18n.thinLabel : '';
+
+    if (primaryFunction || linkedCount > 0 || thinLabel) {
       const row2 = document.createElement('div');
       row2.style.marginTop = '2px';
 
@@ -1326,6 +1358,14 @@ class EntityExplorer {
         countSpan.className = 'entity-result-doccount';
         countSpan.textContent = this._plural(this._i18n.resultDocCount, linkedCount);
         row2.appendChild(countSpan);
+      }
+
+      if (thinLabel) {
+        if (primaryFunction || linkedCount > 0) row2.appendChild(document.createTextNode(' \u00B7 '));
+        const thinSpan = document.createElement('span');
+        thinSpan.className = 'entity-result-doccount';
+        thinSpan.textContent = thinLabel;
+        row2.appendChild(thinSpan);
       }
 
       item.appendChild(row2);
@@ -1574,7 +1614,7 @@ class EntityExplorer {
 
         const text = document.createElement('span');
         text.className = 'focal-role-option-label';
-        text.textContent = this._roleLabels[m.role] || m.role;
+        text.textContent = roleKeyLabel(this._roleLabels, m.role);
         optLabel.appendChild(text);
 
         const cnt = document.createElement('span');
@@ -1702,6 +1742,105 @@ class EntityExplorer {
     }
   }
 
+  // --- Relations in the selected-entity card ---
+
+  // What relation-panel.js needs, or null until the graph has loaded the
+  // site's relations. `graphSource` has relations(), picked(), docOf(code),
+  // dateOf(doc), pickRelation(path), selectDocument(code),
+  // hiddenEntityCount(code) and expandDocument(code).
+  _relationPanelOptions() {
+    const graph = this.graphSource;
+    const data = graph && graph.relations();
+    if (!data) return null;
+    return {
+      data,
+      vocab: { forms: this._relationForms, labels: this._relationLabels, lang: document.documentElement.lang || '' },
+      strings: { heading: this._i18n.cardRelations, certainty: this._i18n.certainty },
+      picked: graph.picked(),
+      onPick: path => graph.pickRelation(path),
+      docOf: ref => graph.docOf(ref),
+      dateOf: doc => graph.dateOf(doc),
+      onDocument: ref => graph.selectDocument(ref),
+    };
+  }
+
+  // The card's close button, which clears the selection in the graph too.
+  _cardCloseButton() {
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'selected-entity-close';
+    closeBtn.setAttribute('aria-label', this._i18n.deselect);
+    closeBtn.textContent = '\u2715';
+    closeBtn.addEventListener('click', () => {
+      this.clearFocalCard();
+      if (typeof this.onFocalCleared === 'function') this.onFocalCleared();
+    });
+    return closeBtn;
+  }
+
+  // The card of a document selected in the graph: { reference_code, title,
+  // date_expression }.
+  showDocument(doc) {
+    const cardEl = document.getElementById('focal-entity-card');
+    if (!cardEl || !doc) return;
+    const shown = cardEl.querySelector('.selected-document-title');
+    const same = !!shown && shown.getAttribute('href') === `/${doc.reference_code.replace(/[?#]/g, '')}/`;
+    redrawPanel(cardEl, same, () => this._drawDocumentCard(cardEl, doc));
+  }
+
+  _drawDocumentCard(cardEl, doc) {
+    const ref = doc.reference_code;
+    const options = this._relationPanelOptions();
+    cardEl.classList.remove('is-stub');
+    cardEl.classList.remove('is-excluded');
+    cardEl.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'selected-entity-header';
+    const title = document.createElement('a');
+    title.className = 'selected-document-title';
+    title.href = `/${ref.replace(/[?#]/g, '')}/`;
+    title.target = '_blank';
+    title.rel = 'noopener';
+    title.textContent = doc.title || ref;
+    header.appendChild(title);
+    header.appendChild(this._cardCloseButton());
+    cardEl.appendChild(header);
+
+    const count = options ? documentRelationRows(options.data, ref).length : 0;
+    const meta = document.createElement('div');
+    meta.className = 'selected-document-meta';
+    meta.textContent = [
+      options ? options.dateOf(doc) : '',
+      ref,
+      count ? this._plural(this._i18n.relationCount, count) : '',
+    ].filter(Boolean).join(' \u00b7 ');
+    cardEl.appendChild(meta);
+
+    const relations = options && documentRelationsElement(ref, options);
+    if (relations) cardEl.appendChild(relations);
+
+    const hidden = this.graphSource ? this.graphSource.hiddenEntityCount(ref) : 0;
+    if (hidden) {
+      const more = document.createElement('div');
+      more.className = 'selected-document-expand';
+      const text = document.createElement('span');
+      text.textContent = this._plural(this._i18n.connectedTo, hidden) + ' ';
+      more.appendChild(text);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'graph-tooltip-btn';
+      btn.textContent = this._i18n.expand || '';
+      btn.addEventListener('click', () => {
+        btn.textContent = this._i18n.loading || '';
+        btn.disabled = true;
+        this.graphSource.expandDocument(ref);
+      });
+      more.appendChild(btn);
+      cardEl.appendChild(more);
+    }
+  }
+
   // --- Selected entity card (right column) ---
   // Renders into the #focal-entity-card host. Layout matches the
   // EntityExplorerRefinedPage Make spec: eyebrow + Cormorant name +
@@ -1709,8 +1848,10 @@ class EntityExplorer {
   // link, with an X button that restores the stub state.
 
   highlightEntity(entityCode, entityMeta, shard) {
+    // The graph can pass null when it has no metadata for the entity yet
+    entityMeta = entityMeta || {};
     this._currentFocalCode = entityCode;
-    this._currentFocalMeta = entityMeta || {};
+    this._currentFocalMeta = entityMeta;
 
     // Reset focal-card role filter when focal entity changes
     if (entityCode !== this._lastFocalForRoleFilter) {
@@ -1734,16 +1875,7 @@ class EntityExplorer {
       eyebrow.textContent = this._i18n.cardEyebrow;
       header.appendChild(eyebrow);
 
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'selected-entity-close';
-      closeBtn.setAttribute('aria-label', this._i18n.deselect);
-      closeBtn.textContent = '\u2715';
-      closeBtn.addEventListener('click', () => {
-        this.clearFocalCard();
-        if (typeof this.onFocalCleared === 'function') this.onFocalCleared();
-      });
-      header.appendChild(closeBtn);
+      header.appendChild(this._cardCloseButton());
       cardEl.appendChild(header);
 
       const nameEl = document.createElement('div');
@@ -1777,6 +1909,11 @@ class EntityExplorer {
       stat.appendChild(statNum);
       stat.appendChild(statLbl);
       cardEl.appendChild(stat);
+
+      // Relations, under the documents that record them
+      const options = this._relationPanelOptions();
+      const relations = options && personRelationsElement(entityCode, options);
+      if (relations) cardEl.appendChild(relations);
 
       // Documentary-role facet (scoped to this entity's docs).
       // Hidden entirely if the shard has no roles to show.
@@ -1906,10 +2043,9 @@ class EntityExplorer {
     input.value = this.state.q;
     input.setAttribute('aria-label', this._i18n.searchAria);
 
-    let debounce = null;
     input.addEventListener('input', () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => {
+      clearTimeout(this._queryDebounce);
+      this._queryDebounce = setTimeout(() => {
         this.state.q = input.value.trim();
         this.state.page = 1;
         this.updateUrl();
@@ -2679,4 +2815,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, centuryLabel, centuryPivotValue, scopedFacetsFromEntities, scopedFacetCountsPure };
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

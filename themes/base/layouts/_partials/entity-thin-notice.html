@@ -1,0 +1,36 @@
+{{/*
+  Notice on the page of a person known only from a relation —
+  _partials/entity-thin-notice.html
+  Opens the Identificación section of an entity marked
+  `known_only_from_relation` with one line saying that the archive knows
+  the person only through someone else. With one relation line the notice
+  gives it as a phrase in mid-sentence, the other party linked to their
+  page when they have one: «En el archivo, a esta persona solo se le
+  conoce como hijo de Silvestre López.» (i18n entity.thinNotice, `one`,
+  with {relation}). With several, or when the relation role has no label
+  forms to build the phrase from, it refers to the Relaciones section
+  (`other`). Nothing is printed for any other entity, or when the page
+  lists no relation.
+  Input: the entity page
+  Version: v1.8.0
+*/}}
+{{ if and (eq .Params.known_only_from_relation true) .Params.relations }}
+  {{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
+  {{ $phrase := "" }}
+  {{ $line := index .Params.relations 0 }}
+  {{ if eq (len .Params.relations) 1 }}
+    {{ $phrase = partial "relation-phrase.html" (dict "vocab" $vocab "role" $line.role "gender" .Params.gender "name" $line.related_name) }}
+  {{ end }}
+  <p class="entity-thin-notice">
+    <span class="material-symbols-outlined" aria-hidden="true">info</span>
+    <span>
+      {{- if $phrase -}}
+        {{- $parts := split (i18n "entity.thinNotice" 1) "{relation}" -}}
+        {{ index $parts 0 }}<span{{ with $phrase.lang }} lang="{{ . }}"{{ end }}>{{ $phrase.form }}{{ with $phrase.connector }} {{ . }}{{ end }} {{ if $line.related_has_page }}<a href="/{{ $line.related_to }}/">{{ $phrase.name }}</a>{{ else }}{{ $phrase.name }}{{ end }}</span>{{ delimit (after 1 $parts) "" }}
+      {{- else -}}
+        {{ i18n "entity.thinNotice" 2 }}
+      {{- end -}}
+    </span>
+  </p>
+{{ end }}
+{{/* Version: v1.8.0 */}}

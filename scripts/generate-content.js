@@ -6,8 +6,8 @@
  * exports and the Hugo static-site build. It reads the contract files
  * under `exports/`, attaches every piece of computed context
  * each Hugo template will need (breadcrumb chains, pre-formatted dates,
- * inline repository objects, translated role labels, linked-document
- * counts), and writes three denormalised JSON files to `assets/hugo-
+ * inline repository objects, each description's people with the details
+ * their rows show, linked-document counts), and writes three denormalised JSON files to `assets/hugo-
  * data/` — one for descriptions, one for entities, one for places.
  *
  * Dates and counts are formatted in the site's interface language, the
@@ -18,7 +18,7 @@
  * (where all the existing logic already lives) saves minutes per build
  * at the Zasqua scale (192K pages).
  * It also means every byte of date formatting, cycle protection, and
- * role translation is covered by the vitest suite — not buried in Go
+ * link shaping is covered by the vitest suite — not buried in Go
  * templates where it would be untestable in isolation.
  *
  * Pipeline context:
@@ -28,7 +28,9 @@
  *
  * Inputs (all under exports/):
  *   descriptions.json, entities.json, places.json, repositories.json
+ *   description_links.json (optional: pairs of related descriptions)
  *   desc-entity-lookup.json, desc-place-lookup.json
+ *   entity-relations.json (each person's relation lines)
  *   entity-links/{code}.json (one file per entity, length = _linked_count)
  *   place-links/{code}.json  (same for places)
  *
@@ -36,7 +38,8 @@
  *   descriptions/NNN.json — enriched records for one fixed-size shard
  *                        (SHARD_SIZE = 20,000); every record carries
  *                        ancestor_chain, date_formatted, repository
- *                        (inline), entity_links, place_links, plus
+ *                        (inline), entity_links, place_links,
+ *                        related_descriptions (when it has any), plus
  *                        pass-through ISAD(G) fields. Fixed record-count
  *                        sharding is universal — any corpus, any repo
  *                        distribution, always under V8's 512 MiB max-
@@ -47,8 +50,15 @@
  *                        so templates and tests can locate any record's
  *                        shard in O(1).
  *   entities.json     — display_name, date_formatted range, _linked_count,
- *                        and pass-through ISAAR CPF fields.
- *   places.json       — display_name, _linked_count, pass-through fields.
+ *                        `relations` for a person with relations (lines
+ *                        by role and other party, from
+ *                        enrichment/entity-relations.js), and
+ *                        pass-through ISAAR CPF fields.
+ *   places.json       — display_name, _linked_count, the uncertainty of the
+ *                        location when it has one (uncertainty_radius in
+ *                        meters and uncertainty_label, from
+ *                        enrichment/place-uncertainty.js), pass-through
+ *                        fields.
  *   repositories.json — every repository record passed through, plus an
  *                        auto-derived root_descriptions array (the top-level
  *                        descriptions that seed the repository page's first
@@ -114,7 +124,7 @@
  * the script throws an actionable Error naming the module and the missing
  * path rather than letting a raw ENOENT stack escape.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 'use strict';
@@ -123,9 +133,14 @@ const fs = require('fs');
 const path = require('path');
 
 const { formatDateNarrative } = require('./enrichment/date-format.js');
+const { attachRelations } = require('./enrichment/entity-relations.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
-const { enrichEntityLinks, enrichPlaceLinks } = require('./enrichment/link-enrichment.js');
+const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext, searchNames } = require('./enrichment/link-enrichment.js');
+const { relatedDescriptions } = require('./enrichment/description-links.js');
+const { shownRadius, uncertaintyLabel } = require('./enrichment/place-uncertainty.js');
+const { vocabRolesByLang } = require('../lib/vocab-roles.js');
+const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 const { loadManifest } = require('../lib/manifest.js');
 const { siteLanguage } = require('../lib/site-language.js');
 const { readMetsConfig } = require('./generate-mets.js');
@@ -160,6 +175,18 @@ function copyOptionalObject(name) {
   }
   fs.writeFileSync(dest, JSON.stringify(parsed, null, 2));
   return true;
+}
+
+/**
+ * Read description_links.json, the pairs of related descriptions. An
+ * export without the file has no links.
+ */
+function readDescriptionLinks() {
+  const file = path.join(DATA_DIR, 'description_links.json');
+  if (!fs.existsSync(file)) return [];
+  const pairs = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!Array.isArray(pairs)) throw new Error(`${file} must be a JSON array`);
+  return pairs;
 }
 
 function writeJSON(name, data) {
@@ -231,14 +258,16 @@ function deriveMetsUrl(desc, metsBaseUrl) {
   return desc.mets_url || (slug ? `/mets/${slug}.xml` : '');
 }
 
-function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, rolesMap, metsBaseUrl, locale) {
+function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale) {
   return descriptions.map(desc => ({
     ...desc,
     ancestor_chain: buildAncestorChain(desc, byRefCode),
     repository: reposByCode.get(desc.repository_code) || null,
     date_formatted: formatDateNarrative(desc.date_expression, locale),
-    entity_links: enrichEntityLinks(desc.reference_code, descEntityLookup, rolesMap),
+    entity_links: enrichEntityLinks(desc.reference_code, descEntityLookup, linkCtx),
     place_links: enrichPlaceLinks(desc.reference_code, descPlaceLookup),
+    // For the search index; an export field of that name is replaced.
+    search_names: searchNames(descEntityLookup[desc.reference_code] || []),
     mets_url: deriveMetsUrl(desc, metsBaseUrl),
   }));
 }
@@ -334,21 +363,48 @@ function setExternalIds(record, resources) {
   return record;
 }
 
-function enrichEntities(entities, countByCode, locale) {
-  return entities.map(entity => ({
-    ...entity,
-    display_name: entityDisplayName(entity),
-    date_formatted: formatDateNarrative(entity.dates_of_existence, locale) || entity.dates_of_existence || '',
-    _linked_count: countByCode.get(entity.entity_code) || 0,
-  }));
+function enrichEntities(entities, countByCode, locale, relationsByCode = {}, relationCtx = null, linksByCode = new Map()) {
+  return entities.map(entity => {
+    const out = {
+      ...entity,
+      display_name: entityDisplayName(entity),
+      date_formatted: formatDateNarrative(entity.dates_of_existence, locale) || entity.dates_of_existence || '',
+      _linked_count: countByCode.get(entity.entity_code) || 0,
+    };
+    // A blank one would leave the page and the search result without a title
+    const qualified = typeof entity.qualified_name === 'string' ? entity.qualified_name.trim() : '';
+    if (qualified) out.qualified_name = qualified;
+    else delete out.qualified_name;
+    // `relations` and `search_names` are the engine's: an export field of
+    // either name is replaced.
+    delete out.relations;
+    out.search_names = searchNames(
+      [{ links: linksByCode.get(entity.entity_code) }],
+      [out.display_name, qualified, ...(entity.name_variants || [])]
+    );
+    const lines = relationCtx && relationsByCode[entity.entity_code];
+    if (lines && lines.length) out.relations = attachRelations(lines, relationCtx);
+    return out;
+  });
 }
 
-function enrichPlaces(places, countById) {
-  return places.map(place => ({
-    ...place,
-    display_name: place.display_name || place.place_code,
-    _linked_count: countById.get(place.id) || 0,
-  }));
+function enrichPlaces(places, countById, locale) {
+  return places.map(place => {
+    const out = {
+      ...place,
+      display_name: place.display_name || place.place_code,
+      _linked_count: countById.get(place.id) || 0,
+    };
+    // The engine's own members: export fields of those names are replaced.
+    delete out.uncertainty_radius;
+    delete out.uncertainty_label;
+    const radius = shownRadius(place);
+    if (radius !== null) {
+      out.uncertainty_radius = radius;
+      out.uncertainty_label = uncertaintyLabel(place, locale);
+    }
+    return out;
+  });
 }
 
 async function main() {
@@ -401,11 +457,16 @@ async function main() {
 
   const entities = readOptionalModule('entities', 'entities.json', []);
   const places = readOptionalModule('places', 'places.json', []);
+  // People known only from a relation, in too few descriptions for a page
+  // (lib/thin-records.js): no entity record is written for them.
+  const withoutPage = loadCodesWithoutPage({ dataDir: DATA_DIR, instanceRoot: INSTANCE_ROOT, entities });
+  const entitiesWithPage = entities.filter(e => !withoutPage.has(e.entity_code));
   const descEntityLookup = readOptionalModule('entities', 'desc-entity-lookup.json', {});
   const descPlaceLookup = readOptionalModule('places', 'desc-place-lookup.json', {});
 
-  const ui = require(path.join(__dirname, 'enrichment', 'ui-data.js'));
-  const rolesMap = ui.roles || {};
+  const vocabularyPath = path.join(DATA_DIR, 'vocabulary.json');
+  const vocabulary = fs.existsSync(vocabularyPath) ? JSON.parse(fs.readFileSync(vocabularyPath, 'utf8')) : null;
+  const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(INSTANCE_ROOT));
 
   const byRefCode = new Map();
   for (const d of descriptions) byRefCode.set(d.reference_code, d);
@@ -422,7 +483,15 @@ async function main() {
   const rootsByRepo = deriveRootDescriptions(descriptions);
   const enrichedRepositories = repositories.map(r => {
     if (Array.isArray(r.root_descriptions) && r.root_descriptions.length > 0) {
-      return setExternalIds({ ...r }, externalResources); // deployer-supplied roots — respect them
+      // Deployer-supplied roots are respected; a root without a
+      // date_certainty of its own takes its description's, so the tree
+      // marks its date as the description page does.
+      const roots = r.root_descriptions.map(root => {
+        if (!root || typeof root !== 'object' || root.date_certainty) return root;
+        const desc = byRefCode.get(root.reference_code);
+        return desc && desc.date_certainty ? { ...root, date_certainty: desc.date_certainty } : root;
+      });
+      return setExternalIds({ ...r, root_descriptions: roots }, externalResources);
     }
     return setExternalIds({ ...r, root_descriptions: rootsByRepo.get(r.code) || [] }, externalResources);
   });
@@ -439,12 +508,19 @@ async function main() {
   }
 
   const descSlice = DEV_LIMIT ? descriptions.slice(0, DEV_LIMIT) : descriptions;
-  const entitySlice = DEV_LIMIT ? entities.slice(0, DEV_LIMIT) : entities;
+  const entitySlice = DEV_LIMIT ? entitiesWithPage.slice(0, DEV_LIMIT) : entitiesWithPage;
   const placeSlice = DEV_LIMIT ? places.slice(0, DEV_LIMIT) : places;
 
   const descStart = Date.now();
-  const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, rolesMap, metsBaseUrl, locale);
-  for (const d of enrichedDescs) setExternalIds(d, externalResources);
+  const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale);
+  const related = relatedDescriptions(readDescriptionLinks(), byRefCode, new Set(descSlice.map(d => d.reference_code)));
+  for (const d of enrichedDescs) {
+    setExternalIds(d, externalResources);
+    // The engine's own member: an export field of that name is replaced.
+    delete d.related_descriptions;
+    const links = related.get(d.reference_code);
+    if (links) d.related_descriptions = links;
+  }
   // Shard by a fixed record count. One unified descriptions.json at the
   // full scale would weigh ~610 MB — over V8's 512 MiB max-string limit,
   // which means no Node consumer could JSON.parse it. Sharding by
@@ -465,6 +541,9 @@ async function main() {
   // its shard filename so the Hugo adapter (or any consumer)
   // can locate a record in O(1) without iterating shards.
   const SHARD_SIZE = 20000;
+  // Hugo and the search index read every shard in the directory, so the
+  // shards of an earlier, larger export must not stay in it.
+  fs.rmSync(path.join(OUT_DIR, 'descriptions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, 'descriptions'), { recursive: true });
   const sortedDescs = [...enrichedDescs].sort((a, b) => {
     const ra = a.repository_code || '_unknown';
@@ -488,14 +567,32 @@ async function main() {
 
   const entStart = Date.now();
   const entityCounts = loadLinkedCounts('entity-index.json', 'entity_code');
-  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale);
+  // Written by precompute-links; absent when the entities module is off.
+  const relationsPath = path.join(DATA_DIR, 'entity-relations.json');
+  const relationsByCode = manifest.modules.entities && fs.existsSync(relationsPath)
+    ? JSON.parse(fs.readFileSync(relationsPath, 'utf8')) : {};
+  const relationCtx = {
+    relationGroups: linkCtx.relationGroups,
+    entityByCode: new Map(entities.map(e => [e.entity_code, { display_name: entityDisplayName(e) }])),
+    pageCodes: new Set(entitySlice.map(e => e.entity_code)),
+    descByCode: byRefCode,
+    descPageCodes: new Set(descSlice.map(d => d.reference_code)),
+  };
+  const linksByCode = new Map();
+  for (const entries of Object.values(descEntityLookup)) {
+    for (const entry of entries) {
+      if (!linksByCode.has(entry.code)) linksByCode.set(entry.code, []);
+      linksByCode.get(entry.code).push(...entry.links);
+    }
+  }
+  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale, relationsByCode, relationCtx, linksByCode);
   for (const e of enrichedEntities) setExternalIds(e, externalResources);
   writeJSON('entities.json', enrichedEntities);
   console.log(`[generate-content] entities: ${fmt(enrichedEntities.length)} enriched in ${((Date.now() - entStart) / 1000).toFixed(1)}s`);
 
   const placeStart = Date.now();
   const placeCounts = loadLinkedCounts('place-index.json', 'id');
-  const enrichedPlaces = enrichPlaces(placeSlice, placeCounts);
+  const enrichedPlaces = enrichPlaces(placeSlice, placeCounts, locale);
   for (const p of enrichedPlaces) setExternalIds(p, externalResources);
   writeJSON('places.json', enrichedPlaces);
   console.log(`[generate-content] places: ${fmt(enrichedPlaces.length)} enriched in ${((Date.now() - placeStart) / 1000).toFixed(1)}s`);
@@ -524,4 +621,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.7.0
+// Version: v1.8.0

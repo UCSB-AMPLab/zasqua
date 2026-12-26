@@ -612,6 +612,33 @@ describe('validateInputs — codes the vocabulary does not define', () => {
     ]);
   });
 
+  it('looks up the role of a link between two people in relation_roles, and only there', () => {
+    const links = [
+      makeEntityLink({ role: 'Spouse', related_to: 'ne-other1' }),
+      makeEntityLink({ role: 'witness', related_to: 'ne-other1' }),
+      makeEntityLink({ role: 'spouse' }),
+      makeEntityLink({ role: 'witness', related_to: ' ' }),
+    ];
+    const { errors, warnings } = run({
+      ...DATA,
+      'entity_links.json': links,
+      'vocabulary.json': { ...VOCAB, relation_roles: [{ code: 'spouse' }] },
+    });
+    expect(errors).toEqual([]);
+    expect(warnings.filter((w) => /entity_links\.json/.test(w))).toEqual([
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'spouse' (1 record) is not defined in vocabulary.json entity_roles; shown with the engine's label\"",
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'witness' (1 record) is not defined in vocabulary.json relation_roles; shown as the code\"",
+    ]);
+  });
+
+  it('without vocabulary.json, tells a relation role from a document role', () => {
+    const { warnings } = run({ ...DATA, 'entity_links.json': [makeEntityLink({ role: 'ferryman' }), makeEntityLink({ role: 'ferryman', related_to: 'ne-other1' })] });
+    expect(warnings.filter((w) => /entity_links\.json/.test(w))).toEqual([
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'ferryman' (1 record) is not defined in the engine's bundled vocabulary; shown as the code\"",
+      "validate module=entity_links status=warn warning=\"entity_links.json role 'ferryman' (1 record) is not defined in vocabulary.json relation_roles; shown as the code\"",
+    ]);
+  });
+
   it('reports Family as undefined and shown as the code when the vocabulary defines family', () => {
     const { errors, warnings } = run({
       ...DATA,
@@ -751,6 +778,22 @@ describe('validateInputs — former codes that are also live codes', () => {
     ]);
   });
 
+  it('compares reference codes as they stand in an address, without ? and #', () => {
+    const { warnings } = run({
+      'descriptions.json': [
+        makeDesc({ reference_code: 'co-former-1#a' }),
+        makeDesc({ id: 2, reference_code: 'co-former-1a' }),
+        makeDesc({ id: 3, reference_code: 'co-ahrb-003', former_reference_codes: ['co-former-1?a'] }),
+      ],
+      // the site keeps both characters in the address of an entity
+      'entities.json': [makeEntity({ entity_code: 'ne-former1' }), makeEntity({ id: 2, entity_code: 'ne-former#1' })],
+    });
+    expect(warnings).toEqual([
+      "validate module=descriptions status=warn warning=\"descriptions.json reference_code 'co-former-1#a' and 'co-former-1a' have the same address, /co-former-1a/; only one of the two pages is built\"",
+      "validate module=descriptions status=warn warning=\"descriptions.json former_reference_codes 'co-former-1?a' of 'co-ahrb-003' is the reference_code of another record; that address shows the other record, not a redirect\"",
+    ]);
+  });
+
   it('checks entities and places only when their modules are enabled', () => {
     const { warnings } = run(
       { 'entities.json': [makeEntity({ former_codes: ['ne-abc12'] })] },
@@ -760,4 +803,69 @@ describe('validateInputs — former codes that are also live codes', () => {
   });
 });
 
-// Version: v1.6.0
+describe('validateInputs — date_certainty values the site does not mark', () => {
+  const manifest = { modules: { entities: true, places: true } };
+  const BASE = {
+    'descriptions.json': [makeDesc()],
+    'repositories.json': [makeRepo()],
+    'entities.json': [makeEntity()],
+    'entity_links.json': [makeEntityLink()],
+    'places.json': [makePlace()],
+    'place_links.json': [makePlaceLink()],
+  };
+
+  function run(files, m = manifest) {
+    const dataDir = makeTmpDataDir({ ...BASE, ...files });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const errors = validateInputs(m, dataDir);
+      return { errors, warnings: warn.mock.calls.map((c) => c.join(' ')).filter((w) => /date_certainty/.test(w)) };
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
+  }
+
+  it('is silent for approximate, uncertain, null, empty and absent', () => {
+    const { errors, warnings } = run({
+      'descriptions.json': [
+        makeDesc({ date_certainty: 'approximate' }),
+        makeDesc({ id: 2, reference_code: 'co-ahrb-002', date_certainty: 'uncertain' }),
+        makeDesc({ id: 3, reference_code: 'co-ahrb-003', date_certainty: null }),
+        makeDesc({ id: 4, reference_code: 'co-ahrb-004', date_certainty: '' }),
+      ],
+      'entity_links.json': [makeEntityLink({ date_certainty: 'uncertain' })],
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns once per file and value, with the count, and never adds an error', () => {
+    const { errors, warnings } = run({
+      'descriptions.json': [
+        makeDesc({ date_certainty: 'circa' }),
+        makeDesc({ id: 2, reference_code: 'co-ahrb-002', date_certainty: 'circa' }),
+        makeDesc({ id: 3, reference_code: 'co-ahrb-003', date_certainty: 'Approximate' }),
+      ],
+      'entity_links.json': [makeEntityLink({ date_certainty: 'circa' })],
+      'place_links.json': [makePlaceLink({ date_certainty: 'dudosa' }), makePlaceLink({ date_certainty: 7 }), makePlaceLink({ date_certainty: '7' })],
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      "validate module=descriptions status=warn warning=\"descriptions.json date_certainty 'circa' on 2 records is not approximate or uncertain; the date is shown with no mark\"",
+      "validate module=descriptions status=warn warning=\"descriptions.json date_certainty 'Approximate' on 1 record is not approximate or uncertain; the date is shown with no mark\"",
+      "validate module=entity_links status=warn warning=\"entity_links.json date_certainty 'circa' on 1 record is not approximate or uncertain; the date is shown with no mark\"",
+      "validate module=place_links status=warn warning=\"place_links.json date_certainty 'dudosa' on 1 record is not approximate or uncertain; the date is shown with no mark\"",
+      "validate module=place_links status=warn warning=\"place_links.json date_certainty 7 on 1 record is not approximate or uncertain; the date is shown with no mark\"",
+      "validate module=place_links status=warn warning=\"place_links.json date_certainty '7' on 1 record is not approximate or uncertain; the date is shown with no mark\"",
+    ]);
+  });
+
+  it('reads links only when their modules are enabled', () => {
+    const { warnings } = run({ 'entity_links.json': [makeEntityLink({ date_certainty: 'circa' })] }, { modules: {} });
+    expect(warnings).toEqual([]);
+  });
+});
+
+// Version: v1.8.0

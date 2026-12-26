@@ -28,10 +28,10 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     environment: 'node',
     testTimeout: 10000,
-    // The development machines are shared; cap the worker pool (Vitest 2 uses
-    // poolOptions.forks, not maxWorkers).
-    poolOptions: { forks: { minForks: 1, maxForks: 2 } },
+    // The development machines are shared; two workers at most keep the
+    // suite's memory bounded beside other work.
+    maxWorkers: 2,
   },
 });
 
-// Version: v1.5.0
+// Version: v1.8.0

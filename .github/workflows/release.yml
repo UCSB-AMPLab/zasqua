@@ -1,8 +1,13 @@
 # Publish @ucsb-ampl/zasqua to npm on version tag.
 #
-# Triggered by a push of a semver tag (v1.0.0, v1.2.3, etc.). Runs the
-# engine's full test suite before publishing to ensure a red build is
-# never tagged to the registry.
+# Triggered by a push of a semver tag (v1.0.0, v1.2.3, etc.), or of a release
+# candidate's (v1.8.0-rc.1). A candidate is published under the npm label
+# `next`, so `npm install @ucsb-ampl/zasqua` and ranges such as ^1.7.0 still
+# give the last final version; a site tries it by naming its exact version.
+#
+# The run stops if the tag is not the version in package.json, and runs the
+# engine's full test suite before publishing, so that a red build never
+# reaches the registry.
 #
 # Authentication — trusted publishing (OIDC):
 #   The package is published through npm trusted publishing. npmjs.com holds a
@@ -24,7 +29,7 @@
 #   so a compromised upstream tag cannot silently inject code into the run that
 #   holds this workflow's npm publish credential.
 #
-# Version: v1.7.0
+# Version: v1.8.0
 
 name: Publish to npm
 
@@ -32,6 +37,7 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
 
 jobs:
   publish:
@@ -42,11 +48,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           registry-url: 'https://registry.npmjs.org'
           cache: npm
+
+      - name: Check the tag against package.json
+        # npm publishes the version in package.json, whatever the tag says.
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $V"
+            exit 1
+          fi
 
       - name: Upgrade npm for OIDC trusted publishing (needs 11.5.1+)
         run: npm install -g npm@latest
@@ -64,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           V=$(node -p "require('./package-lock.json').packages['node_modules/hugo-extended'].version")
-          T="hugo_extended_${V}_linux-amd64.tar.gz"
+          T="hugo_${V}_linux-amd64.tar.gz"
           D="$RUNNER_TEMP/hugo-bin"
           mkdir -p "$D"
           cd "$D"
@@ -87,6 +102,12 @@ jobs:
         run: npm test
 
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        # A final version is published without --tag: npm then labels it
+        # `latest`, and refuses one older than the current `latest`.
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-rc.*) npm publish --provenance --access public --tag next ;;
+            *)      npm publish --provenance --access public ;;
+          esac
 
-# Version: v1.7.0
+# Version: v1.8.0

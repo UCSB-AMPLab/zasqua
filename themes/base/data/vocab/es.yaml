@@ -70,6 +70,8 @@ roles:
 
 # Role-group taxonomy labels — entity explorer accordion filter
 roleGroups:
+  kinship:       "Parentesco"
+  legal_representation: "Representación legal"
   production:    "Producción y menciones"
   correspondence: "Correspondencia"
   notarial:      "Atestación notarial"
@@ -115,4 +117,4 @@ placeTypes:
   river:                   "Cuerpo de agua"
   other:                   "Accidente geográfico"
 
-# Version: v1.6.0
+# Version: v1.8.0

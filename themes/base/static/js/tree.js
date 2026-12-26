@@ -55,6 +55,12 @@
  * @param {string|null|undefined} refCode
  * @returns {string|null}
  */
+// Marks a description's date as approximate or uncertain
+// (date-certainty.js); the date is returned unchanged without it.
+function markDate(text, certainty) {
+  return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+}
+
 function deprecatedNumberFromReferenceCode(refCode) {
   if (!refCode) return null;
 
@@ -431,7 +437,7 @@ class MillerColumnsTree {
     if (item.date_expression) {
       const date = document.createElement('p');
       date.className = 'metadata-date';
-      date.textContent = item.date_expression;
+      date.textContent = markDate(item.date_expression, item.date_certainty);
       metadata.appendChild(date);
     }
 
@@ -547,4 +553,4 @@ if (typeof module !== 'undefined' && module.exports) {
   };
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

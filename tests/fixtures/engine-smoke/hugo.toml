@@ -4,10 +4,10 @@
 # inside the engine repo. Not a deployer starter — the canonical
 # onboarding workspace is UCSB-AMPLab/zasqua-template.
 #
-# Version: v1.0.0
+# Version: v1.8.0
 
 baseURL = "https://example.com/"
-languageCode = "en-US"
+locale = "en-US"
 defaultContentLanguage = "en"
 title = "Smoke Test Archive"
 theme = ["base"]
@@ -42,4 +42,4 @@ enableRobotsTXT = true
   [markup.goldmark.renderer]
     unsafe = true
 
-# Version: v1.0.0
+# Version: v1.8.0

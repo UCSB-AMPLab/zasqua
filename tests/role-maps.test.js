@@ -56,6 +56,22 @@ describe.each(['entity.js', 'entity-explorer.js'])('mixed-case role codes in %s'
     expect(Object.keys(counts)).toEqual(['archivist']);
     expect(counts.archivist).toBe(3);
   });
+
+  it('counts a relation link apart from the document role with its code', () => {
+    const roleKey = extract(file, 'role-counts', 'roleKey');
+    expect(roleKey({ role: 'Spouse', related_to: 'ne-1' })).toBe('rel:spouse');
+    expect(roleKey({ role: 'spouse' })).toBe('spouse');
+    expect(roleKey({ related_to: 'ne-1' })).toBe('');
+    const counts = countRoles([{ role: 'spouse' }, { role: 'spouse', related_to: 'ne-1' }, { role: 'spouse', related_to: 'ne-2' }]);
+    expect({ ...counts }).toEqual({ spouse: 1, 'rel:spouse': 2 });
+  });
+
+  it('labels an undeclared relation key with its bare code', () => {
+    const roleKeyLabel = extract(file, 'role-counts', 'roleKeyLabel');
+    expect(roleKeyLabel({ 'rel:spouse': 'cónyuge' }, 'rel:spouse')).toBe('cónyuge');
+    expect(roleKeyLabel({}, 'rel:kin')).toBe('kin');
+    expect(roleKeyLabel({ creator: 'Productor' }, 'creator')).toBe('Productor');
+  });
 });
 
 describe('groupRolesByLabel in place.js', () => {
@@ -78,4 +94,4 @@ describe('groupRolesByLabel in place.js', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.0

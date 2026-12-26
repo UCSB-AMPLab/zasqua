@@ -12,7 +12,7 @@
   The guide is linear. Follow the numbered legs in order; each step
   produces verified output that the next step consumes.
 
-  Version: v1.7.0
+  Version: v1.8.0
 -->
 
 # Run Your Own Instance
@@ -25,7 +25,7 @@ instance for the first time.
 
 ## 1. Prerequisites
 
-You need Node.js 22 or later. Check your version:
+You need Node.js 22.12 or later. Check your version:
 
 ```
 node --version
@@ -99,9 +99,11 @@ i18n bundle and writes it to `<html lang>`. The build also writes dates
 ("March 15, 1723", "15 de marzo de 1723") and counts ("1,000", "1.000")
 in that language, and builds the search indexes with its base subtag
 (`en`, `es`), so search stems words by that language's rules. Browser
-scripts read the language from `<html lang>`. Leave the `languageCode`
+scripts read the language from `<html lang>`. Leave the `locale`
 and `defaultContentLanguage` in `hugo.toml` alone; the build overrides
-them from the manifest. Without a `language`, the site is in `en-US`.
+them from the manifest. Hugo 0.158 renamed `languageCode` to `locale`;
+an older `hugo.toml` that still sets `languageCode` builds, with a
+deprecation warning from Hugo. Without a `language`, the site is in `en-US`.
 
 The place page names a place's country from its ISO 3166-1 alpha-3
 code, using `themes/base/data/countries.yaml` (every assigned code, in
@@ -131,7 +133,9 @@ well-formed and that your data files match the modules you have enabled.
 Zasqua consumes a six-file JSON contract: `descriptions.json`,
 `repositories.json`, `entities.json`, `entity_links.json`, `places.json`,
 `place_links.json`. All six files must exist in the `exports/` directory
-of your instance, even if some are empty arrays.
+of your instance, even if some are empty arrays. Three more files are
+optional: `description_links.json` (links between related descriptions),
+`publisher.json` and `vocabulary.json`.
 
 You have two paths depending on where your data comes from.
 
@@ -203,7 +207,9 @@ are present in every record and that the i18n bundle for your declared
 language is complete. It does NOT resolve cross-file references — cross-file
 referential integrity (for example, that every `repository_code` in
 `descriptions.json` exists in `repositories.json`) is the curator's
-responsibility upstream, handled before data reaches Zasqua.
+responsibility upstream, handled before data reaches Zasqua. The one
+exception is `description_links.json`: a warning names each code in it that
+`descriptions.json` does not have.
 
 For full JSON Schema conformance against the versioned contract schemas,
 add `--strict`:
@@ -232,7 +238,7 @@ Build the static site with:
 zasqua build
 ```
 
-`zasqua build` reads the six contract files from your local `exports/`
+`zasqua build` reads the contract files from your local `exports/`
 directory and renders the static site into `public/`. The engine does not
 fetch data on its own and is tied to no storage backend — getting your
 exports onto disk (a `zasqua import` run, a copy from your cataloging
@@ -297,15 +303,18 @@ generates IIIF.
 ### EAC-CPF records (`zasqua eac`)
 
 EAC-CPF generation is also a separate command, not a build stage. It reads
-`exports/entities.json` and `hugo.toml` directly, so it can run on its own and
-target its own host:
+`exports/entities.json` and `hugo.toml` directly, and `exports/entity_links.json`
+when some entity is marked `known_only_from_relation` and
+`thin_record_min_descriptions` is above 0, so it can run on its own and target
+its own host:
 
 ```
 zasqua eac
 ```
 
-This writes one EAC-CPF 2010 XML record per entity (person, corporate body or
-family) to `EAC_DIR`, which defaults to `public/eac/`, so a single-bucket
+This writes one EAC-CPF 2010 XML record per entity with a page (person, corporate
+body or family; see [People known only from a relation](#people-known-only-from-a-relation)
+for those without one) to `EAC_DIR`, which defaults to `public/eac/`, so a single-bucket
 deployment runs `zasqua build` then `zasqua eac` and serves the records with the
 site at `/eac/{entity_code}.xml`. A deployment that hosts the records on a
 separate domain sets `EAC_DIR` to a staging directory outside `public/` and
@@ -536,6 +545,25 @@ place_examples = [
 ]
 ```
 
+### People known only from a relation
+
+An archive can name a person only through someone else: the wife of a
+litigant, the ward of a guardian. The export marks such a record
+`known_only_from_relation`, and the site builds a page for it only when it is
+linked to at least two distinct descriptions. Change the number in `[params]`:
+
+```toml
+[params]
+  thin_record_min_descriptions = 3
+```
+
+`0` gives every record a page. The page opens with a line saying how the
+archive knows the person, and their card in the explorer reads "Brief record".
+A person below the number is still named on the
+descriptions they are linked to and in other people's relations, in plain text.
+They are not in the entities explorer, its graph or its search, and `zasqua eac`
+writes no record for them. Records without the mark always have a page.
+
 ### Initial map view of the places explorer
 
 By default the places explorer opens on a view that fits all of the
@@ -667,8 +695,7 @@ properties, not `@theme` tokens, so set them in a `:root` rule in
 
 Use hex, `rgb()` or `hsl()` values here: the map library does not read
 every CSS colour syntax. Unless you set them, `--graph-person` and
-`--map-marker` follow `primary` and `--graph-node-fill` follows `bg`; the
-others default to the colours the graphs have always used (a blue-violet
+`--map-marker` follow `primary` and `--graph-node-fill` follows `bg`; the others default to the colors the graphs have always used (a blue-violet
 for corporate bodies and families, warm greys for documents and edges).
 In 2.0.0 those defaults become neutral greys, so set them if you want to
 keep them.

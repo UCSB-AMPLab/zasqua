@@ -159,6 +159,28 @@ describe('csv adapter — csv-import golden fixture', () => {
 // injection fixture round-trip
 // ---------------------------------------------------------------------------
 
+describe('csv adapter — typed columns', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads known_only_from_relation as a boolean and sequence as a whole number', async () => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const input = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-types-'));
+    const staging = makeStagingDir();
+    fs.writeFileSync(path.join(input, 'descriptions.csv'), 'reference_code,title,description_level,parent_reference_code,repository_code\nd1,Test,fonds,,co-1\n');
+    fs.writeFileSync(path.join(input, 'entities.csv'), 'entity_code,display_name,entity_type,known_only_from_relation\n'
+      + ['TRUE', 'false', '', 'perhaps'].map((v, i) => `ne-${i},N,person,${v}\n`).join(''));
+    fs.writeFileSync(path.join(input, 'entity_links.csv'), 'reference_code,entity_code,role,sequence\n'
+      + ['2', '0', '', '1.5', '-1'].map(v => `d1,ne-0,creator,${v}\n`).join(''));
+    await runCsvImport({ src: input, stagingDir: staging, standard: 'isadg' });
+    const read = name => JSON.parse(fs.readFileSync(path.join(staging, name), 'utf8'));
+    expect(read('entities.json').map(e => e.known_only_from_relation)).toEqual([true, false, null, null]);
+    expect(read('entity_links.json').map(l => l.sequence)).toEqual([2, 0, null, null, null]);
+    expect(stderrSpy.mock.calls.map(args => String(args[0])).filter(m => /known_only|sequence/.test(m))).toEqual([]);
+  });
+});
+
 describe('csv adapter — injection fixture round-trip', () => {
   it('produces output deep-equal to injection/expected/descriptions.json', async () => {
     const stagingDir = makeStagingDir();
@@ -245,6 +267,34 @@ describe('csv adapter — unrecognised column header warning', () => {
       args => typeof args[0] === 'string' && args[0].toLowerCase().includes('titulo')
     );
     expect(warned).toBe(true);
+  });
+});
+
+describe('csv adapter — place location', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads uncertainty_m as a number above zero and location_text as text, without a warning', async () => {
+    const stagingDir = makeStagingDir();
+    const tmpCsvDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-csv-location-'));
+    fs.writeFileSync(path.join(tmpCsvDir, 'descriptions.csv'),
+      'reference_code,title,description_level,parent_reference_code,repository_code\n' +
+      'co-loc-001,Test,fonds,,co-loc\n'
+    );
+    fs.writeFileSync(path.join(tmpCsvDir, 'places.csv'),
+      'place_code,display_name,latitude,longitude,uncertainty_m,location_text\n' +
+      'nl-loc1,A,4.6,-74.1,1500,\n' +
+      'nl-loc2,B,,,,North of A\n' +
+      'nl-loc3,C,4.6,-74.1,0,\n' +
+      'nl-loc4,D,4.6,-74.1,about 2 km,\n'
+    );
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    await runCsvImport({ src: tmpCsvDir, stagingDir, standard: 'isadg' });
+    const places = JSON.parse(fs.readFileSync(path.join(stagingDir, 'places.json'), 'utf8'));
+    expect(places.map(p => p.uncertainty_m)).toEqual([1500, null, null, null]);
+    expect(places[1].location_text).toBe('North of A');
+    expect(stderrSpy.mock.calls.map(args => String(args[0])).filter(m => /uncertainty_m|location_text/.test(m))).toEqual([]);
   });
 });
 
@@ -365,4 +415,4 @@ describe('csv adapter — identifier columns', () => {
   });
 });
 
-// Version: v1.7.0
+// Version: v1.8.0

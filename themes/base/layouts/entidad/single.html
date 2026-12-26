@@ -6,13 +6,14 @@
   content/entidad/_content.gotmpl.
 
   Structure:
-  - Breadcrumb: Inicio > Entidades > display_name
-  - detail-header with display_name + type badge + dates_of_existence
+  - Breadcrumb: Inicio > Entidades > name
+  - detail-header with the name (qualified_name when the record has one) + type badge + dates_of_existence
   - Two-column: Identification / Functions / History / External
     identifiers / Control / Reuse on the left; timeline + graph toggle on
     the right
   - head block: force-graph CDN script
-  - scripts block: /js/copy-url.js, /js/entity.js
+  - scripts block: /js/copy-url.js, relations.js, document-relations.js,
+    relation-paths.js, relation-panel.js, entity.js
 
   The external identifiers come from the page's external_ids param and
   the site's list of external resources (_partials/external-links.html):
@@ -32,24 +33,30 @@
   #entity-intro also carries the render-time vocabulary the entity.js
   graph view consumes so it never hardcodes a label:
   data-entity-type-labels (vocab.entityTypes, keyed by entity_type code),
-  data-role-labels (vocab.roles, the role display table),
+  data-role-labels (vocab.filterRoleLabels: the role display table, plus
+  "rel:<code>" for relation roles),
   data-role-group-labels (vocab.roleGroups, accordion headers keyed by the
   English group IDs entity.js uses), and data-role-groups
-  (vocab.roleGroupOrder, the ordered groups and their member roles).
+  (vocab.roleGroupFilter, the ordered groups with their document roles and
+  their relation roles as "rel:<code>"). The timeline card also reads
+  data-relation-forms (vocab.relationForms, for the relation phrase) and
+  data-relation-labels (vocab.relationRoles, for a role without forms),
+  data-link-attributes (vocab.linkAttributes, the attribute labels in
+  order) and data-gender (the entity's gender code, when recorded).
   Vocab source: _partials/vocab.html, which applies the export's
   vocabulary.json to themes/base/data/vocab/{lang}.yaml. The JSON
   attributes are single-quoted and their labels can come from the export,
   so each escapes the apostrophe as \u0027 after jsonify.
   The data-i18n blob supplies every graph/timeline/tooltip string entity.js
-  reads (graphEmpty, timelineFilteredEmpty, noDateLabel, shardError,
-  openInExplorer, dateConnector, plus the focalIntro / connectedOtherDocs /
+  reads (graphEmpty, timelineFilteredEmpty, timelineMore, asRecorded,
+  noDateLabel, shardError, openInExplorer, dateConnector, plus the focalIntro / connectedOtherDocs /
   sharedDocsSentence / connectedToSite {one,other} plural sub-tables) —
   blob-only, no Spanish fallback. Spanish lives only in es.toml;
   en.toml mirrors.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
-{{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
+{{ define "title" }}{{ .Params.qualified_name | default .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
 
 {{/* Labels and role groups: bundled vocab with the export's vocabulary.json applied */}}
@@ -58,6 +65,10 @@
 {{ $typeLabel := index $vocab.entityTypes .Params.entity_type }}
 {{ if not $typeLabel }}{{ $typeLabel = .Params.entity_type }}{{ end }}
 
+{{/* The name where the person stands alone: the qualified name, «Juana,
+     hija de Ana de Lugo», when the record has one */}}
+{{ $standalone := .Params.qualified_name | default .Params.display_name }}
+
 {{/* Breadcrumb */}}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <div class="container">
@@ -65,14 +76,14 @@
     <span class="breadcrumb-separator">&rsaquo;</span>
     <span>{{ i18n "entity.breadcrumbParent" }}</span>
     <span class="breadcrumb-separator">&rsaquo;</span>
-    <span>{{ .Params.display_name }}</span>
+    <span>{{ $standalone }}</span>
   </div>
 </nav>
 
 {{/* Header */}}
 <div class="detail-header">
   <div class="container">
-    <h1 class="detail-title font-sans font-semibold text-stone-900">{{ .Params.display_name }}</h1>
+    <h1 class="detail-title font-sans font-semibold text-stone-900">{{ $standalone }}</h1>
     <div class="detail-meta text-sm text-stone-500">
       <span class="level-badge">{{ $typeLabel }}</span>
       {{ with .Params.dates_of_existence }} &middot; {{ . }}{{ end }}
@@ -91,6 +102,8 @@
         {{/* Section: Identificacion */}}
         <div class="detail-section">
           <h3 class="font-semibold text-stone-400">{{ i18n "entity.sections.identification" }}</h3>
+
+          {{ partial "entity-thin-notice.html" . }}
 
           <div class="detail-field">
             <span class="detail-label">{{ i18n "entity.fields.name" }}</span>
@@ -145,6 +158,10 @@
             </ul>
           </section>
         {{ end }}
+
+        {{/* Section: Relaciones — one line per relation and other party,
+             with the descriptions that record it (entity-relations.html) */}}
+        {{ partial "entity-relations.html" . }}
 
         {{/* Section: Historia */}}
         {{ with .Params.history }}
@@ -246,9 +263,14 @@
              data-entity-code="{{ .Params.entity_code }}"
              data-count="{{ .Params._linked_count }}"
              {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
-             {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
-             {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupOrder) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-link-attributes='%s'` (replace (jsonify ($vocab.linkAttributes | default slice)) "'" `\u0027`) | safeHTMLAttr }}
+             data-name="{{ .Params.display_name }}"
+             {{ with .Params.gender }}data-gender="{{ . }}"{{ end }}
              {{ printf `data-i18n='%s'` (jsonify (dict
                "focalIntro"       (dict "one" (i18n "entity.focal.intro" 1) "other" (i18n "entity.focal.intro" 2))
                "viewTimeline"     (i18n "entity.focal.viewTimeline")
@@ -264,6 +286,12 @@
                "loading"          (i18n "graph.loading")
                "graphEmpty"       (i18n "entity.graphEmpty")
                "timelineFilteredEmpty" (i18n "entity.timelineFilteredEmpty")
+               "timelineMore"     (i18n "entity.timelineMore")
+               "certainty"        (partial "certainty-i18n.html" .)
+               "attribution"      (dict "probable" (i18n "attribution.probable") "possible" (i18n "attribution.possible"))
+               "asRecorded"       (i18n "description.asRecorded")
+               "cardRelations"    (i18n "entity.cardRelations")
+               "deselect"         (i18n "entity.deselect")
                "noDateLabel"      (i18n "entity.noDateLabel")
                "shardError"       (i18n "entity.shardError")
                "openInExplorer"   (i18n "entity.openInExplorer")
@@ -300,6 +328,8 @@
               <span class="graph-legend-item"><span class="graph-legend-dot graph-legend-doc-filled"></span> {{ i18n "entity.legend.docFilled" }}</span>
               <span class="graph-legend-item"><span class="graph-legend-dot graph-legend-doc"></span> {{ i18n "entity.legend.doc" }}</span>
             </div>
+            {{- /* What is selected in the graph, filled by entity.js */}}
+            <div class="entity-graph-panel" id="entity-graph-panel" hidden></div>
           </div>
 
         </div>
@@ -316,7 +346,11 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/copy-url.js"></script>
-  <script src="/js/entity.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relations.js" "/js/relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/document-relations.js" "/js/document-relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-paths.js" "/js/relation-paths.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-panel.js" "/js/relation-panel.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/entity.js" "/js/entity.js" }}"></script>
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

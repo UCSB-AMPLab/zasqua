@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.2/repositories.schema.json",
-  "x-contract-version": "1.2",
-  "title": "Zasqua repositories.json — Data Contract v1.2",
+  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.3/repositories.schema.json",
+  "x-contract-version": "1.3",
+  "title": "Zasqua repositories.json — Data Contract v1.3",
   "description": "JSON Schema draft-07 for the repositories export file. Only id, code and name are required; every other field is optional, and text fields may be null. Field meanings are in docs/data-contract.md.",
   "definitions": {
     "bilingual": {

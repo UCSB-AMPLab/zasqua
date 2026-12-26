@@ -13,9 +13,49 @@
     roleGroupOrder
         — an ordered list of {id, members}: the role groups as the entity
           filters show them, each with the role codes it holds
+    roleGroupFilter
+        — roleGroupOrder with each group's relation roles (vocabulary.json
+          `relation_roles[].group`) after its document roles, as
+          "rel:<code>": the role filters key a link that carries
+          `related_to` that way, apart from a document role with the same
+          code. The entity page and the explorer receive it as
+          data-role-groups.
+    filterRoleLabels
+        — roles, plus "rel:<code>" → the relation role's standalone label
+          (relationRoles) followed by its connector and an ellipsis,
+          «Apoderado de…», when the connector is in the label's language,
+          so that a relation reads apart from a document role with the
+          same code; the first letter is capitalised, as each label begins
+          a line. A relation role without a label reads as its code. For the
+          data-role-labels of the role filters, the timeline and the
+          graphs
+    relationRoles
+        — a map of relation role code (lowercase) to {text, lang}: the
+          standalone form of the relation label from vocabulary.json
+          `relation_roles` (the `alone` form, else `unrecorded`), resolved
+          per language as lang-field.html does. Codes without either form
+          are left out.
+    relationForms
+        — a map of relation role code (lowercase) to {byGender,
+          unrecorded, connector, lang}: the forms a relation phrase is
+          built from ("{form} {connector} {name}"). `byGender` maps each
+          gender code vocabulary.json `genders` declares (female and male
+          when it declares none) to its form, the `unrecorded` one when
+          blank. All come from one language, the one lang-field.html picks
+          for `unrecorded`; `lang` is that language when it is not the
+          site's, else "". Codes without an `unrecorded` form in any
+          language are left out.
+    linkAttributes
+        — an ordered list of {key, label, lang}: the link attributes the export
+          declares in vocabulary.json `link_attributes`, which the
+          description page shows on a person's row. They are sorted by
+          `order` (a number), then in the order the export lists them; an
+          entry without a key or a label in any language is left out.
+          `lang` is the language of a label taken from another language
+          (lang-field.html), else "". The engine bundles none.
 
   Labels. The bundled map is data/vocab/{lang}.yaml, where {lang} is the
-  first subtag of site.Language.LanguageCode ("es-CO" → "es"), and
+  first subtag of site.Language.Locale ("es-CO" → "es"), and
   data/vocab/es.yaml when no file exists for that language. When the
   export carries vocabulary.json (assets/hugo-data/vocabulary.json, copied
   by generate-content.js), its arrays are applied to the bundled map entry
@@ -53,8 +93,8 @@
       still sets roleGroups.otros, the heading of that list;
     - an entry without a `group` member leaves the role where the bundle
       puts it;
-    - a group named by role_groups or by a role's `group` that the bundle
-      lacks is added. Roles moved into a group follow its bundled members,
+    - a group named by role_groups, by a role's `group` or by a relation
+      role's `group` that the bundle lacks is added. Roles moved into a group follow its bundled members,
       in the order the export lists them.
   Order rule: groups whose role_groups entry has a whole-number `order`
   come first, sorted by `order` ascending; groups with the same `order`
@@ -67,9 +107,9 @@
   groups the bundle lacks come after the bundled ones, in the order the
   export first names them.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
-{{ $langKey := index (split (lower site.Language.LanguageCode) "-") 0 }}
+{{ $langKey := index (split (lower site.Language.Locale) "-") 0 }}
 {{ $bundled := index hugo.Data.vocab $langKey }}
 {{ if not $bundled }}{{ $bundled = hugo.Data.vocab.es }}{{ end }}
 
@@ -139,6 +179,20 @@
   {{ $target := index $moves . }}
   {{ if and $target (not (in $ids $target)) }}{{ $ids = $ids | append $target }}{{ end }}
 {{ end }}
+{{/* Relation roles by group: relation_roles[].group, lowercased. A
+     group only relation roles name is added after the others. */}}
+{{ $relationsByGroup := dict }}
+{{ range index $export "relation_roles" }}
+  {{ $code := "" }}
+  {{ with .code }}{{ $code = lower (printf "%v" .) }}{{ end }}
+  {{ $group := "" }}
+  {{ with .group }}{{ $group = lower (printf "%v" .) }}{{ end }}
+  {{ if eq $group "otros" }}{{ $group = "" }}{{ end }}
+  {{ if and $code $group }}
+    {{ $relationsByGroup = merge $relationsByGroup (dict $group ((index $relationsByGroup $group | default slice) | append $code)) }}
+    {{ if not (in $ids $group) }}{{ $ids = $ids | append $group }}{{ end }}
+  {{ end }}
+{{ end }}
 
 {{/* The export's order, for groups that set one */}}
 {{ range index $export "role_groups" }}
@@ -186,6 +240,105 @@
 {{ end }}
 {{ range $unsorted }}{{ $roleGroupOrder = $roleGroupOrder | append . }}{{ end }}
 
+{{/* Relation roles: the standalone form of each label */}}
+{{ $relationRoles := dict }}
+{{ range index $export "relation_roles" }}
+  {{ $code := "" }}
+  {{ with .code }}{{ $code = lower (printf "%v" .) }}{{ end }}
+  {{ $forms := dict }}
+  {{ range $lang, $byLang := .label }}
+    {{ if reflect.IsMap $byLang }}
+      {{ $form := strings.TrimSpace (printf "%v" (index $byLang "alone" | default "")) }}
+      {{ if not $form }}{{ $form = strings.TrimSpace (printf "%v" (index $byLang "unrecorded" | default "")) }}{{ end }}
+      {{ with $form }}{{ $forms = merge $forms (dict $lang .) }}{{ end }}
+    {{ end }}
+  {{ end }}
+  {{ $resolved := partial "lang-field.html" $forms }}
+  {{ if and $code $resolved.text }}{{ $relationRoles = merge $relationRoles (dict $code $resolved) }}{{ end }}
+{{ end }}
+
+{{/* Relation roles: every label form and the connector, in one language.
+     The language is the one lang-field.html picks for the `unrecorded`
+     form; the gendered forms and the connector are taken from the same
+     language, so a phrase never mixes two. The gendered forms are those of
+     the gender codes vocabulary.json `genders` declares (female and male
+     when it declares none); a blank one falls back to `unrecorded`. A
+     connector given as a plain string, not per language, is used only when
+     the forms are in the site language. */}}
+{{ $genderCodes := slice }}
+{{ range index $export "genders" }}{{ with .code }}{{ $genderCodes = $genderCodes | append (printf "%v" .) }}{{ end }}{{ end }}
+{{ if not $genderCodes }}{{ $genderCodes = slice "female" "male" }}{{ end }}
+{{ $relationForms := dict }}
+{{ range index $export "relation_roles" }}
+  {{ $code := "" }}
+  {{ with .code }}{{ $code = lower (printf "%v" .) }}{{ end }}
+  {{ $unrecorded := dict }}
+  {{ range $lang, $byLang := .label }}
+    {{ if reflect.IsMap $byLang }}
+      {{ with strings.TrimSpace (printf "%v" (index $byLang "unrecorded" | default "")) }}{{ $unrecorded = merge $unrecorded (dict $lang .) }}{{ end }}
+    {{ end }}
+  {{ end }}
+  {{ $picked := partial "lang-field.html" $unrecorded }}
+  {{ if and $code $picked.text }}
+    {{ $lang := $picked.lang | default site.Language.Lang }}
+    {{ $byLang := index .label $lang }}
+    {{ $byGender := dict }}
+    {{ range $genderCodes }}
+      {{ $f := strings.TrimSpace (printf "%v" (index $byLang . | default "")) }}
+      {{ $byGender = merge $byGender (dict . ($f | default $picked.text)) }}
+    {{ end }}
+    {{ $connector := "" }}
+    {{ with .connector }}
+      {{ if reflect.IsMap . }}{{ $connector = strings.TrimSpace (printf "%v" (index . $lang | default "")) }}
+      {{ else if not $picked.lang }}{{ $connector = strings.TrimSpace (printf "%v" .) }}{{ end }}
+    {{ end }}
+    {{ $relationForms = merge $relationForms (dict $code (dict "byGender" $byGender "unrecorded" $picked.text "connector" $connector "lang" $picked.lang)) }}
+  {{ end }}
+{{ end }}
+
+{{/* The role filters' groups and labels. A relation link is filtered
+     apart from a document role with the same code, under the key
+     "rel:<code>": each group lists its document roles, then its relation
+     roles as "rel:<code>", and the label of "rel:<code>" is the relation
+     role's standalone label, or the code when it has none. */}}
+{{ $roleGroupFilter := slice }}
+{{ range $roleGroupOrder }}
+  {{ $members := .members }}
+  {{ range index $relationsByGroup .id }}{{ $members = $members | append (printf "rel:%s" .) }}{{ end }}
+  {{ $roleGroupFilter = $roleGroupFilter | append (dict "id" .id "members" $members) }}
+{{ end }}
+{{ $filterRoleLabels := $s.Get "roles" | default dict }}
+{{ range index $export "relation_roles" }}
+  {{ with .code }}
+    {{ $code := lower (printf "%v" .) }}
+    {{ $label := $code }}
+    {{ with index $relationRoles $code }}
+      {{ $label = .text }}
+      {{ $forms := index $relationForms $code }}
+      {{ if and $forms $forms.connector (eq ($forms.lang | default "") (.lang | default "")) }}
+        {{ $label = printf "%s %s…" .text $forms.connector }}
+      {{ end }}
+      {{ $label = strings.FirstUpper $label }}
+    {{ end }}
+    {{ $filterRoleLabels = merge $filterRoleLabels (dict (printf "rel:%s" $code) $label) }}
+  {{ end }}
+{{ end }}
+
+{{/* Link attributes, in the export's order */}}
+{{ $attrs := slice }}
+{{ range $i, $a := index $export "link_attributes" }}
+  {{ $key := "" }}
+  {{ with $a.key }}{{ $key = printf "%v" . }}{{ end }}
+  {{ $resolved := partial "lang-field.html" $a.label }}
+  {{ if and $key $resolved.text }}
+    {{ $rank := add 1000000000 $i }}
+    {{ if in (slice "float64" "int" "int64") (printf "%T" $a.order) }}{{ $rank = $a.order }}{{ end }}
+    {{ $attrs = $attrs | append (dict "key" $key "label" $resolved.text "lang" $resolved.lang "rank" (float $rank)) }}
+  {{ end }}
+{{ end }}
+{{ $linkAttributes := slice }}
+{{ range sort $attrs "rank" }}{{ $linkAttributes = $linkAttributes | append (dict "key" .key "label" .label "lang" .lang) }}{{ end }}
+
 {{ return (dict
   "entityTypes"    ($s.Get "entityTypes")
   "placeTypes"     ($s.Get "placeTypes")
@@ -193,6 +346,11 @@
   "roleGroups"     ($s.Get "roleGroups")
   "placeRoles"     ($s.Get "placeRoles")
   "roleGroupOrder" $roleGroupOrder
+  "roleGroupFilter" $roleGroupFilter
+  "filterRoleLabels" $filterRoleLabels
+  "relationRoles"  $relationRoles
+  "relationForms"  $relationForms
+  "linkAttributes" $linkAttributes
 ) }}
 
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

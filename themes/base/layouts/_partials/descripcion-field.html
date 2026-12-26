@@ -12,6 +12,9 @@
     field — one entry from $profile.fields (key, label, render, ...)
     value — the resolved .Params value for field.key
     repo  — .Params.repository (only used by the repository special render)
+    related — related descriptions, { reference_code, title } (only passed
+            for related_materials): listed as links, by title and reference
+            code, before the text
 
   render discriminators (the field's `render` value selects the markup):
     special  — repository link (reproduction_conditions is in the access
@@ -20,7 +23,12 @@
     pipelist — pipe-split list (scope_content, extent, notes)
     plain    — label + value span
 
-  Version: v1.6.0
+  Plain and pipelist values keep their line breaks and paragraphs
+  (text-value.html, text-lines.html). Mono values are identifiers, and
+  the bibliographic titles (publication, uniform and section titles, the
+  series statement) are titles: both stay on one line.
+
+  Version: v1.8.0
 */}}
 {{ $f := .field }}
 {{ $value := .value }}
@@ -45,16 +53,26 @@
     {{ $parts := split $value "|" }}
     {{ if gt (len $parts) 1 }}
       <ul class="detail-value detail-list">
-        {{ range $parts }}<li>{{ . }}</li>{{ end }}
+        {{ range $parts }}<li>{{ (partial "text-lines.html" .).html }}</li>{{ end }}
       </ul>
     {{ else }}
-      <span class="detail-value">{{ $value }}</span>
+      {{ partial "text-value.html" $value }}
     {{ end }}
   </div>
 {{ else }}{{/* plain */}}
   <div class="detail-field">
     <span class="detail-label">{{ $f.label }}</span>
-    <span class="detail-value">{{ $value }}</span>
+    {{ if or (strings.HasSuffix $f.key "_title") (eq $f.key "series_statement") }}
+      {{/* A title is shown on one line: the browser joins its lines. */}}
+      <span class="detail-value">{{ $value }}</span>
+    {{ else }}
+      {{ with .related }}
+        <ul class="detail-value detail-list related-descriptions">
+          {{ range . }}<li><a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title }}</a> <span class="detail-value-mono">{{ .reference_code }}</span></li>{{ end }}
+        </ul>
+      {{ end }}
+      {{ with $value }}{{ partial "text-value.html" . }}{{ end }}
+    {{ end }}
   </div>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

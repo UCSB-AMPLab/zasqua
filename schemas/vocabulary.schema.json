@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.2/vocabulary.schema.json",
-  "x-contract-version": "1.2",
-  "title": "Zasqua vocabulary.json — Data Contract v1.2",
+  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.3/vocabulary.schema.json",
+  "x-contract-version": "1.3",
+  "title": "Zasqua vocabulary.json — Data Contract v1.3",
   "description": "JSON Schema draft-07 for the optional vocabulary file: the labels of entity types, place types, roles and authority sources. An entry that is no longer recommended carries \"deprecated\": true; approved entries omit the member. Field meanings are in docs/data-contract.md.",
   "definitions": {
     "bilingual": {
@@ -187,6 +187,94 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      }
+    },
+    "relation_roles": {
+      "type": "array",
+      "description": "One person's part in a relation to another: the role of an entity link that carries related_to.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "object",
+            "description": "The forms of the label in each language, keyed by language code: one per code in genders, unrecorded, and optionally alone.",
+            "additionalProperties": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": ["string", "null"]
+              }
+            }
+          },
+          "connector": {
+            "$ref": "#/definitions/bilingual"
+          },
+          "inverse": {
+            "type": ["string", "null"]
+          },
+          "group": {
+            "type": ["string", "null"]
+          },
+          "deprecated": {
+            "const": true
+          }
+        }
+      }
+    },
+    "genders": {
+      "type": "array",
+      "description": "The codes that gender on entities may hold. Without the array the engine reads female and male.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/definitions/bilingual"
+          },
+          "deprecated": {
+            "const": true
+          }
+        }
+      }
+    },
+    "link_attributes": {
+      "type": "array",
+      "description": "The attributes a person can carry in a description (entity_links attributes), with their labels and display order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/definitions/bilingual"
+          },
+          "order": {
+            "type": ["number", "null"]
+          },
+          "hide_when_group": {
+            "type": ["string", "null"]
+          },
+          "deprecated": {
+            "const": true
           }
         }
       }

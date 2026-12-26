@@ -1,0 +1,33 @@
+{{/*
+  The parts of a relation phrase — _partials/relation-phrase.html
+  Returns {form, connector, name, lang} for "{form} {connector} {name}",
+  or nil when the relation role has no forms (vocab.relationForms) or
+  there is no name, in which case the caller shows the standalone label.
+  The form is the one for the row person's gender among the declared
+  gender codes, the `unrecorded` form otherwise. Form and connector come
+  from one language; `lang` is that language when it is not the site's,
+  else "". In Spanish "de El" is contracted to "del", and "El " is dropped
+  from the name. The description page and the entity page both build
+  their phrases here.
+  Input: a dict with
+    vocab  — the vocab.html dict
+    role   — the relation role code (lowercase)
+    gender — the row person's gender code (may be nil)
+    name   — the other party's display name
+  Version: v1.8.0
+*/}}
+{{ $out := "" }}
+{{ $forms := index .vocab.relationForms .role }}
+{{ if and $forms .name }}
+  {{ $form := $forms.unrecorded }}
+  {{ with .gender }}{{ with index $forms.byGender . }}{{ $form = . }}{{ end }}{{ end }}
+  {{ $phraseLang := $forms.lang | default site.Language.Lang }}
+  {{ $connector := $forms.connector }}
+  {{ $name := .name }}
+  {{ if and (eq (index (split (lower $phraseLang) "-") 0) "es") (eq $connector "de") (hasPrefix $name "El ") }}
+    {{ $connector = "del" }}{{ $name = strings.TrimPrefix "El " $name }}
+  {{ end }}
+  {{ $out = dict "form" $form "connector" $connector "name" $name "lang" $forms.lang }}
+{{ end }}
+{{ return $out }}
+{{/* Version: v1.8.0 */}}

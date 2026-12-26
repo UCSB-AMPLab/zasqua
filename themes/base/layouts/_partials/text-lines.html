@@ -1,0 +1,36 @@
+{{/*
+  Line breaks in a free-text field value
+
+  Catalogue fields such as scope and content, extent or the archivist's
+  note are written as plain text and can hold several lines and
+  paragraphs. HTML collapses line breaks in text, and the minifier
+  collapses them in the built page, so this partial turns them into
+  markup: a blank line separates paragraphs (`<p>`), a single line break
+  becomes `<br>`. Each line is escaped. Titles are not passed through it:
+  a title is shown on one line wherever it appears.
+
+  Input: the value (any type; printed with %v). Carriage returns count as
+  line breaks; leading and trailing whitespace is dropped.
+
+  Returns a dict:
+    html  — the escaped markup, safe to print
+    block — true when the value has more than one paragraph, so the
+            caller wraps it in a block element rather than a span
+
+  Version: v1.8.0
+*/}}
+{{ $s := printf "%v" . }}
+{{ $s = replace $s "\r\n" "\n" }}
+{{ $s = replace $s "\r" "\n" }}
+{{ $s = strings.TrimSpace $s }}
+{{ $paras := slice }}
+{{ range split (replaceRE `\n[ \t]*\n\s*` "\x00" $s) "\x00" }}
+  {{ $lines := slice }}
+  {{ range split . "\n" }}{{ $lines = $lines | append (htmlEscape (strings.TrimRight " \t" .)) }}{{ end }}
+  {{ $paras = $paras | append (delimit $lines "<br>") }}
+{{ end }}
+{{ $block := gt (len $paras) 1 }}
+{{ $html := index $paras 0 }}
+{{ if $block }}{{ $html = printf "<p>%s</p>" (delimit $paras "</p><p>") }}{{ end }}
+{{ return dict "html" ($html | safeHTML) "block" $block }}
+{{/* Version: v1.8.0 */}}

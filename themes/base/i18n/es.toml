@@ -15,7 +15,7 @@
 # entity types, place types) are not in this bundle — they live in the data
 # files under data/.
 #
-# Version: v1.7.0
+# Version: v1.8.0
 
 [nav]
 home = "Inicio"
@@ -107,14 +107,21 @@ country = "País"
 [recordMeta]
 descriptionDateLabel = "Fecha de la descripción"
 descriptionDateValue = "Esta descripción se actualizó por última vez el {date}."
-archivistNoteLabel = "Nota del archivero"
+archivistNoteLabel = "Nota del archivista"
 rulesConventionsLabel = "Reglas o normas"
+
+# A date in the description that the source gives as approximate ("ca.") or
+# uncertain ("?"): {date} is the formatted date.
+[dateCertainty]
+approximate = "ca. {date}"
+uncertain = "{date} [?]"
 
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
 # entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Personas y entidades relacionadas"
+asRecorded = "Como figura en el documento:"
 placesHeader = "Lugares"
 externalIdsHeader = "Identificadores externos"
 metsLabel = "Metadatos METS"
@@ -144,6 +151,10 @@ tifyFullscreen = "Pantalla completa"
 tifyExitFullscreen = "Cerrar pantalla completa"
 tifyThumbnails = "Miniaturas"
 
+[description.entitiesMore]
+one = "{count} persona o entidad más"
+other = "{count} personas y entidades más"
+
 [entity]
 noFunctionsRecorded = "Sin cargos registrados"
 breadcrumbParent = "Entidades"
@@ -166,11 +177,14 @@ exploreAll = "Explorar todas"
 filterByRole = "Filtrar por rol"
 graphEmpty = "Sin descripciones para mostrar"
 timelineFilteredEmpty = "No se encontraron descripciones vinculadas con estos filtros."
+timelineMore = "Más datos"
 openInExplorer = "Abrir en el explorador de relaciones"
 focalRoleTitle = "Filtrar conexiones a documentos por rol"
 variantsLabel = "También conocido como: "
 cardEyebrow = "Entidad seleccionada"
 cardLink = "Ver ficha completa →"
+cardRelations = "Relaciones"
+thinLabel = "Ficha breve"
 deselect = "Deseleccionar entidad"
 searchPlaceholder = "Buscar entidades..."
 searchAria = "Buscar entidades"
@@ -219,6 +233,18 @@ examplesIntro = "También puedes empezar por uno de estos ejemplos:"
 examplesConj = "o"
 examplesConjBeforeO = "u"
 
+# Signs for how certain a relation between two people is
+[certainty]
+doubtful = "Lectura dudosa"
+inferred = "Inferido al catalogar"
+derived = "Rol recíproco"
+derivedTitle = "Rol recíproco. En el documento: {phrase}"
+key = "[?] lectura dudosa · [ ] inferido al catalogar · ⇄ rol recíproco: el documento solo indica el de la otra parte"
+
+[attribution]
+probable = "atribución probable"
+possible = "atribución posible"
+
 [entity.legend]
 person = "Persona"
 corporate = "Institución"
@@ -249,6 +275,7 @@ shardError = "No se pudieron cargar las descripciones vinculadas. Intenta recarg
 noDateLabel = "Sin fecha"
 noCoordinatesTitle = "Ubicación no disponible"
 noCoordinatesText = "Este lugar no cuenta con coordenadas geográficas en el registro de autoridad."
+locationTextTitle = "Descripción de la ubicación"
 explorerTitle = "Explorar lugares"
 explorerIntro = "Explora los {count} lugares vinculados a las descripciones de {{ .Site }}. Busca por nombre, filtra por tipo o selecciona un lugar en el mapa."
 explorerExamplesPrefix = "Prueba con"
@@ -299,6 +326,7 @@ type = "Tipo"
 placeCode = "Identificador"
 nameVariants = "Variantes del nombre"
 coordinates = "Coordenadas"
+locationText = "Descripción de la ubicación"
 countryCode = "País"
 
 [place.document]
@@ -432,9 +460,18 @@ loading = "Cargando…"
 more = "más"
 docsMore = "{count} documentos más"
 loadNextBatch = "Haz clic para cargar el siguiente lote"
+# Deprecated, removed in 2.0.0: a click on a person now selects them.
 refocus = "Seleccionar y desplegar vínculos"
-linkedDocs = "{count} documentos vinculados"
 overflowDocs = "+{count} documentos"
+moreRelations = "y {count} más"
+
+[graph.linkedDocs]
+one = "{count} documento vinculado"
+other = "{count} documentos vinculados"
+
+[graph.relationCount]
+one = "{count} relación registrada"
+other = "{count} relaciones registradas"
 
 [graph.connectedTo]
 one = "Conectado a {count} entidad más."
@@ -457,6 +494,18 @@ other = "Conectado a {count} entidades más en Zasqua."
 one = "documento vinculado"
 other = "documentos vinculados"
 
+[entity.relationDocs]
+one = "{count} descripción"
+other = "{count} descripciones"
+
+[entity.thinNotice]
+one = "En el archivo, a esta persona solo se le conoce como {relation}."
+other = "En el archivo, a esta persona solo se le conoce por las relaciones registradas en esta ficha."
+
+[entity.relationDocsAll]
+one = "Ver las {count} descripciones"
+other = "Ver las {count} descripciones"
+
 [entity.sharedDocsSentence]
 one = "Conectado con {name} por {count} documento."
 other = "Conectado con {name} por {count} documentos."
@@ -473,4 +522,4 @@ other = "Asociado a {count} documentos"
 one = "{count} entidad"
 other = "{count} entidades"
 
-# Version: v1.7.0
+# Version: v1.8.0

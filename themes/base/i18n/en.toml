@@ -15,7 +15,7 @@
 # Copy discipline: idiomatic US English, no contractions. Agentless passive
 # is acceptable for institutional statements where the actor is irrelevant.
 #
-# Version: v1.7.0
+# Version: v1.8.0
 
 [nav]
 home = "Home"
@@ -110,11 +110,18 @@ descriptionDateValue = "This description was last updated on {date}."
 archivistNoteLabel = "Archivist's note"
 rulesConventionsLabel = "Rules or conventions"
 
+# A date in the description that the source gives as approximate ("ca.") or
+# uncertain ("?"): {date} is the formatted date.
+[dateCertainty]
+approximate = "ca. {date}"
+uncertain = "{date} [?]"
+
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
 # entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Related persons and entities"
+asRecorded = "As written in the document:"
 placesHeader = "Places"
 externalIdsHeader = "External identifiers"
 metsLabel = "METS metadata"
@@ -144,6 +151,10 @@ tifyFullscreen = "Full screen"
 tifyExitFullscreen = "Exit full screen"
 tifyThumbnails = "Thumbnails"
 
+[description.entitiesMore]
+one = "{count} more person or entity"
+other = "{count} more people and entities"
+
 [entity]
 noFunctionsRecorded = "No functions recorded"
 breadcrumbParent = "Entities"
@@ -166,11 +177,14 @@ exploreAll = "Browse all"
 filterByRole = "Filter by role"
 graphEmpty = "No descriptions to show"
 timelineFilteredEmpty = "No linked descriptions found for these filters."
+timelineMore = "More details"
 openInExplorer = "Open in the relationship explorer"
 focalRoleTitle = "Filter connections to documents by role"
 variantsLabel = "Also known as: "
 cardEyebrow = "Selected entity"
 cardLink = "View full record →"
+cardRelations = "Relations"
+thinLabel = "Brief record"
 deselect = "Deselect entity"
 searchPlaceholder = "Search entities..."
 searchAria = "Search entities"
@@ -219,6 +233,18 @@ examplesIntro = "Or start with one of these examples:"
 examplesConj = "or"
 examplesConjBeforeO = "or"
 
+# Signs for how certain a relation between two people is
+[certainty]
+doubtful = "Doubtful reading"
+inferred = "Inferred by the cataloguer"
+derived = "Reciprocal role"
+derivedTitle = "Reciprocal role. In the document: {phrase}"
+key = "[?] doubtful reading · [ ] inferred by the cataloguer · ⇄ reciprocal role: the document gives only the other party's"
+
+[attribution]
+probable = "probable attribution"
+possible = "possible attribution"
+
 [entity.legend]
 person = "Person"
 corporate = "Institution"
@@ -249,6 +275,7 @@ shardError = "Could not load linked descriptions. Try reloading the page."
 noDateLabel = "Undated"
 noCoordinatesTitle = "Location unavailable"
 noCoordinatesText = "This place does not have geographic coordinates in the authority record."
+locationTextTitle = "Location description"
 explorerTitle = "Browse places"
 explorerIntro = "Explore the {count} places linked to {{ .Site }}'s archival descriptions. Search by name, filter by type, or select a place on the map."
 explorerExamplesPrefix = "Try"
@@ -299,6 +326,7 @@ type = "Type"
 placeCode = "Identifier"
 nameVariants = "Name variants"
 coordinates = "Coordinates"
+locationText = "Location description"
 countryCode = "Country"
 
 [place.document]
@@ -430,9 +458,18 @@ loading = "Loading…"
 more = "more"
 docsMore = "{count} more documents"
 loadNextBatch = "Click to load the next batch"
+# Deprecated, removed in 2.0.0: a click on a person now selects them.
 refocus = "Select and expand links"
-linkedDocs = "{count} linked documents"
 overflowDocs = "+{count} documents"
+moreRelations = "and {count} more"
+
+[graph.linkedDocs]
+one = "{count} linked document"
+other = "{count} linked documents"
+
+[graph.relationCount]
+one = "{count} recorded relation"
+other = "{count} recorded relations"
 
 [graph.connectedTo]
 one = "Connected to {count} more entity."
@@ -454,6 +491,18 @@ other = "Connected to {count} more entities in Zasqua."
 one = "linked document"
 other = "linked documents"
 
+[entity.relationDocs]
+one = "{count} description"
+other = "{count} descriptions"
+
+[entity.thinNotice]
+one = "In the archive, this person is known only as {relation}."
+other = "In the archive, this person is known only through the relations listed on this page."
+
+[entity.relationDocsAll]
+one = "See all {count} descriptions"
+other = "See all {count} descriptions"
+
 [entity.sharedDocsSentence]
 one = "Connected to {name} through {count} document."
 other = "Connected to {name} through {count} documents."
@@ -470,4 +519,4 @@ other = "Associated with {count} documents"
 one = "{count} entity"
 other = "{count} entities"
 
-# Version: v1.7.0
+# Version: v1.8.0

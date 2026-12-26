@@ -101,10 +101,22 @@ export function buildSmokeInstance(paramsToml, { prefix = 'zasqua-smoke-build-',
 }
 
 /**
+ * Give an instance its own role groups, in data/vocab/role-groups.yaml,
+ * as a deployment can. The smoke instance declares its own mounts, which
+ * replace Hugo's default data mount, so the instance's data/ is mounted
+ * here. Call it from a `prepare` callback.
+ */
+export function withRoleGroups(dir, groups) {
+  fs.appendFileSync(path.join(dir, 'hugo.toml'), '\n[[module.mounts]]\n  source = "data"\n  target = "data"\n', 'utf8');
+  fs.mkdirSync(path.join(dir, 'data', 'vocab'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'data', 'vocab', 'role-groups.yaml'), JSON.stringify({ groups }), 'utf8');
+}
+
+/**
  * Read a rendered page from an instance's public/ directory.
  */
 export function readPage(dir, slug) {
   return fs.readFileSync(path.join(dir, 'public', slug, 'index.html'), 'utf8');
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

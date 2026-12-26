@@ -3,7 +3,7 @@
  *
  * Drives the `/entidades/` entity-explorer graph surface. Renders a
  * focal entity node surrounded by its linked documents, with lazy
- * expansion on hover and click: clicking a document node fetches
+ * expansion on hover and click: expanding a document fetches
  * that document's other linked entities and grafts them onto the
  * graph, and the user can keep pulling on threads until the canvas
  * is dense with connected nodes. Companion to
@@ -21,10 +21,29 @@
  *     20–45 s on Bolívar-class focals on prod because each check
  *     cost one CDN round-trip and ran serially per doc.
  *   - `/data/entity-index.json` — one record per entity carrying
- *     display_name, entity_type, and linked_description_count.
- *     `fetchEntityMeta` reads a node's label, type, and linked count
- *     from this structured index (fetched once, memoized), keyed by
- *     entity_code.
+ *     display_name, entity_type, and linked_description_count, and
+ *     gender and relation_count when the entity has them.
+ *     `fetchEntityMeta` reads a node's label, type, linked count,
+ *     gender and relation count from this structured index (fetched
+ *     once, memoized), keyed by entity_code.
+ *
+ * Relations: the entity hover tooltip gives the entity's number of
+ * relations (graph.relationCount); the document hover tooltip gives a
+ * line per relation of the focal entity recorded in that description,
+ * at most three, then graph.moreRelations. The phrases are built by
+ * relations.js, which the page loads before this file, from the label
+ * forms in data-relation-forms and the focal entity's gender.
+ *
+ * Selection: clicking a person makes them the focal entity and selects
+ * them; clicking a document selects it. A selection lights the paths
+ * person–document–person of the relations the site has recorded for it
+ * (document-relations.js, relation-paths.js), with the names of the people
+ * and the date of each document, and the rest of the graph fades. No line
+ * joins two people directly: every relation goes through the document that
+ * records it. The related people who are not on the canvas are added to
+ * it, each linked to that document. The side panel (entity-explorer.js,
+ * connected by entidades-wiring.js) shows what is selected and can narrow
+ * the lit paths to one. A selection without relations fades nothing.
  *
  * Graph behaviour highlights: lazy node loading, hop-distance
  * pruning at MAX_HOPS, BFS distance recomputation on focal change,
@@ -36,12 +55,11 @@
  * data-entity-type-labels on the #graph-container host (ui.yaml, keyed
  * by code). Every tooltip, legend, and count string is read from
  * the #graph-container data-i18n blob with no Spanish fallback:
- * linkedDocs / refocus, the legend.* items, expand / loading, and the
- * connectedTo {one,other} plural (Intl.PluralRules). Numbers, plurals,
- * sorting and dates follow the page's <html lang> through Intl ("March
+ * linkedDocs and relationCount {one,other} (Intl.PluralRules) and the
+ * legend.* items. Numbers, plurals, sorting and dates follow the page's <html lang> through Intl ("March
  * 15, 1723" under en-US, "15 de marzo de 1723" under es-CO).
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 (function () {
   'use strict';
@@ -88,12 +106,32 @@
   var DOC_COLOR = themeColor('graph-document');
   var NODE_FILL_COLOR = themeColor('graph-node-fill');
   var LINK_COLOR = themeColor('graph-link-faint');
+  var PATH_COLORS = { path: PERSON_COLOR, halo: NODE_FILL_COLOR, document: themeColor('graph-document-hover') };
+  var FADED_LINK_COLOR = themeColor('graph-document-dimmed');
   // Soft pruning limit — distant branches get cleaned up only after very
   // deep exploration. The corpus's worst-case doc has 210 connected
   // entities and only one doc breaks 200, so a normal trail will never
   // hit this and the prune is mostly a long-session safety valve.
   var MAX_HOPS = 50;
+  // Distance in pixels from a node's center to its tooltip; below, the
+  // tooltip also has to clear the pointer.
+  var TOOLTIP_GAP_ABOVE = 8;
+  var TOOLTIP_GAP_BELOW = 20;
   var DEFAULT_ENTITY = 'ne-69501';
+  // Relation lines a document tooltip lists before «y {count} más»
+  var MAX_DOC_RELATIONS = 3;
+
+  // The number of descriptions in an entity's links shard, each once however
+  // many of the entity's links it has, as entity-index.json counts them.
+  function distinctDescriptions(shard) {
+    var seen = Object.create(null);
+    var n = 0;
+    for (var i = 0; i < shard.length; i++) {
+      var ref = shard[i] && shard[i].reference_code;
+      if (ref && !seen[ref]) { seen[ref] = true; n++; }
+    }
+    return n;
+  }
 
   // -----------------------------------------------------------------------
   // InfiniteBipartiteExplorer
@@ -121,6 +159,12 @@
     // Render-time vocab from data-* attributes (ui.yaml single-source).
     this._roleLabels = parseLabelMap(container && container.dataset.roleLabels);
     this._typeLabels = parseLabelMap(container && container.dataset.entityTypeLabels);
+    // Label forms and connector of each relation role (vocab relationForms),
+    // for the relation lines in the document tooltip (relations.js)
+    this._relationForms = parseObjectMap(container && container.dataset.relationForms);
+    // Standalone labels of the relation roles (vocab relationRoles), for a
+    // role without forms
+    this._relationLabels = parseObjectMap(container && container.dataset.relationLabels);
 
     // Graph state
     this.graphInstance = null;
@@ -128,12 +172,17 @@
     this.graphEdges = [];          // [{source, target, role}]
     this.nodeNeighbours = new Map(); // id -> Set of neighbour ids
     this.nodeLinks = new Map();    // id -> Set of link objects
+    this.relations = null;         // the site's relations by document, once loaded
+    // relationSelection() of the selected person or document, or null
+    this.selection = null;
+    this.selectionSeq = 0;         // raised by each selection, so a late step can tell it was overtaken
+    this.labelPlaces = null;       // where the last frame put the lit names
 
     // Caches
     this.shardCache = new Map();   // entityCode -> links array
     this.docEntitiesShards = new Set(); // focal codes whose sidecar has been merged
     this.docEntitiesMap = new Map();    // refCode -> [entityCodes] (merged across focals)
-    this.entityMeta = new Map();   // entityCode -> {label, entity_type, linked_count}
+    this.entityMeta = new Map();   // entityCode -> {label, name, entity_type, linked_count, gender, thin, relation_count}
     this.entityIndexPromise = null; // memoized fetch of /data/entity-index.json
     this.entityIndexMap = null;     // entity_code -> index record (built once)
     // Focal doc → aggregated role set. The entity-links shard format is
@@ -146,7 +195,6 @@
     this.focalEntityCode = null;
     this.hopDistance = new Map();
     this.hoveredNode = null;
-    this.selectedNode = null;
 
     // Focal-card role filter — set of role strings restricting which focal
     // docs are visible. Empty set = no filter. Composes with applyFilters'
@@ -158,24 +206,85 @@
 
     // Callbacks (wired by the entities listing template)
     this.onEntityFocused = null;
+    this.onDocumentSelected = null;
     this.onFiltersNeeded = null;
   }
 
   // graph.linkedDocs = "{count} documentos vinculados" (flat). Substitutes
   // the formatted count, or '?' when the count is unknown. Blob-only.
+  // graph.linkedDocs {one,other} — selects the CLDR form for the count
+  // and substitutes the {count} token; an unknown count prints "?" with
+  // the plural form. A plain string (an older bundle) is used as is.
   InfiniteBipartiteExplorer.prototype._linkedDocsLabel = function (count) {
-    var n = (count || count === 0) ? count : null;
-    var tpl = this._i18n.linkedDocs || '';
-    return tpl.replace('{count}', n === null ? '?' : count);
+    // The count can come from Pagefind meta as a string ("5").
+    if (typeof count === 'string' && count.trim() !== '') count = Number(count);
+    var known = typeof count === 'number' && isFinite(count);
+    var tpl = this._i18n.linkedDocs;
+    if (tpl && typeof tpl === 'object') {
+      tpl = (known ? tpl[this._pr.select(count)] : null) || tpl.other || '';
+    }
+    return String(tpl || '').replace('{count}', known ? count : '?');
   };
 
-  // graph.connectedTo {one,other} — selects the CLDR form for n and
-  // substitutes the {count} token. Returns '' if the dict is missing.
-  InfiniteBipartiteExplorer.prototype._connectedToLabel = function (n) {
-    var dict = this._i18n.connectedTo;
-    if (!dict || typeof dict !== 'object') return '';
+  // The metadata the focus callback passes the card: the index record when
+  // it loaded, else a fallback with the code as label, and always the
+  // count of descriptions in the shard, which the index's equals.
+  // An entity whose metadata fell back on a failed index load takes its
+  // record once a later call has loaded the index.
+  InfiniteBipartiteExplorer.prototype._focusMeta = function (entityCode) {
+    if (!this.entityMeta.has(entityCode) && this.entityIndexMap) {
+      var recovered = metaFromRecord(entityCode, this.entityIndexMap.get(entityCode));
+      this.entityMeta.set(entityCode, recovered);
+      // The node drawn with the fallback takes the label and type too
+      var node = this.graphNodes.get(entityCode);
+      if (node) {
+        node.label = recovered.label;
+        node.entity_type = recovered.entity_type;
+        // Its type decides whether the sidebar's type filter shows it
+        this._recomputeVisibility();
+      }
+    }
+    var meta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person' };
+    return Object.assign({}, meta, { linked_count: distinctDescriptions(this.shardCache.get(entityCode) || []) });
+  };
+
+  // graph.relationCount {one,other} for n, or '' when there is none.
+  InfiniteBipartiteExplorer.prototype._relationCountLabel = function (n) {
+    var dict = this._i18n.relationCount;
+    if (!n || !dict || typeof dict !== 'object') return '';
     var form = dict[this._pr.select(n)] || dict.other || '';
-    return form.replace('{count}', n);
+    return form.replace('{count}', new Intl.NumberFormat(this._locale).format(n));
+  };
+
+  // The lines of the focal entity's relations recorded in a description,
+  // «{focal}, {form} {connector} {other}», at most MAX_DOC_RELATIONS, then
+  // «y {count} más». Empty when the focal entity has none there.
+  InfiniteBipartiteExplorer.prototype._docRelationLinesHtml = function (referenceCode) {
+    var focal = this.focalEntityCode;
+    var shard = focal ? this.shardCache.get(focal) : null;
+    if (!shard) return '';
+    var lines = documentRelationLines(shard, referenceCode);
+    if (!lines.length) return '';
+    var meta = this.entityMeta.get(focal) || {};
+    // The bare name: a qualified one would hold a relation phrase itself
+    var focalName = meta.name || meta.label || focal;
+    var html = '';
+    var self = this;
+    lines.slice(0, MAX_DOC_RELATIONS).forEach(function (line) {
+      var p = relationLineParts(self._relationForms, line, meta.gender, self._locale, self._relationLabels);
+      var phrase = escapeHtml(p.form + (p.connector ? ' ' + p.connector : ''));
+      if (p.lang) phrase = '<span lang="' + escapeHtml(p.lang) + '">' + phrase + '</span>';
+      var marks = certaintyMarks(line, {
+        forms: self._relationForms, siteLang: self._locale, strings: self._i18n.certainty,
+        name: focalName, relatedName: line.related_name
+      });
+      html += '<div class="graph-tooltip-relation">' + marks.open + escapeHtml(focalName) + ', ' + phrase + ' ' + escapeHtml(p.name) + marks.close + '</div>';
+    });
+    if (lines.length > MAX_DOC_RELATIONS) {
+      var more = String(this._i18n.moreRelations || '').replace('{count}', lines.length - MAX_DOC_RELATIONS);
+      if (more) html += '<div class="graph-tooltip-relation graph-tooltip-relation--more">' + escapeHtml(more) + '</div>';
+    }
+    return html;
   };
 
   // -----------------------------------------------------------------------
@@ -195,7 +304,6 @@
 
     this.initGraph();
     this.renderLegend();
-
     // Force dimension update after layout settles. Force-graph reads container
     // dimensions at construction; if flexbox hadn't computed yet, the canvas
     // gets stuck at small internal pixel size and CSS-upscales. Update on
@@ -220,11 +328,7 @@
     });
 
     // Back button navigation
-    window.addEventListener('popstate', function (e) {
-      if (e.state && e.state.entidad) {
-        self.refocusOn(e.state.entidad);
-      }
-    });
+    window.addEventListener('popstate', function (e) { self._onPopState(e); });
 
     // Skip auto-load when the host wants the empty-state overlay to show
     // first (no ?entidad= URL param). User interaction will trigger
@@ -250,17 +354,12 @@
       }
     }
 
-    await this.loadEntity(startingEntity);
+    var loaded = await this.loadEntity(startingEntity);
 
     // Fire focal callback so the sidebar/overlay shows the initial entity
-    // immediately, not just after the user clicks something.
-    if (this.onEntityFocused) {
-      this.onEntityFocused(
-        startingEntity,
-        this.entityMeta.get(startingEntity) || null,
-        this.shardCache.get(startingEntity) || []
-      );
-    }
+    // immediately, not just after the user clicks something; not when a
+    // refocus has overtaken the initial load.
+    if (loaded) this._focusCard(startingEntity);
   };
 
   // -----------------------------------------------------------------------
@@ -295,9 +394,17 @@
       // Pin a node where the user drops it so a hand-arranged layout stays put
       .onNodeDragEnd(function (node) { node.fx = node.x; node.fy = node.y; })
       .onZoom(this.updateTooltipPosition.bind(this))
-      .onBackgroundClick(this.dismissTooltip.bind(this))
-      .linkColor(function () { return LINK_COLOR; })
-      .linkWidth(1)
+      // The lit names are written over the nodes, and an open tooltip
+      // follows its node while the layout moves it
+      .onRenderFramePost(function (ctx, globalScale) {
+        self.drawLabels(ctx, globalScale);
+        self.updateTooltipPosition();
+      })
+      .linkColor(function (link) {
+        var state = relationLinkState(self.selection, link);
+        return state === 'lit' ? PERSON_COLOR : state === 'faded' ? FADED_LINK_COLOR : LINK_COLOR;
+      })
+      .linkWidth(function (link) { return relationLinkState(self.selection, link) === 'lit' ? RELATION_LINK_WIDTH : 1; })
       // Hide a link if either of its endpoints is filtered out. Without
       // this, filtering an entity leaves its incident edges as orphaned
       // spokes radiating from invisible nodes.
@@ -312,12 +419,16 @@
     // clusters of ~10–20 entities around a doc actually spread out) while
     // keeping doc nodes weak so the focal entity's large doc ring stays
     // compact.
-    this.graphInstance.d3Force('charge').strength(function (node) {
-      if (node.type === 'entity') return -120;
-      return -20;
-    });
+    // The people and documents of a lit path get more room still, for
+    // their names.
+    this._charge = function (node) {
+      if (hasLitPaths(self.selection) && relationNodeLit(self.selection, node)) return -320;
+      return node.type === 'entity' ? -120 : -20;
+    };
+    this.graphInstance.d3Force('charge').strength(this._charge);
     var graphSelf = this;
-    this.graphInstance.d3Force('link').distance(function (link) {
+    this._linkDistance = function (link) {
+      if (relationLinkState(self.selection, link) === 'lit') return RELATION_LINK_DISTANCE;
       // Short links from the focal entity to its docs keep the big
       // focal ring compact. Longer links elsewhere so expanded entity
       // clusters around a doc get breathing room.
@@ -326,7 +437,8 @@
       var focal = graphSelf.focalEntityCode;
       if (focal && (sId === focal || tId === focal)) return 20;
       return 45;
-    }).strength(0.5);
+    };
+    this.graphInstance.d3Force('link').distance(this._linkDistance).strength(0.5);
 
     // Resize observer — use getBoundingClientRect for sub-pixel accuracy
     new ResizeObserver(function () {
@@ -348,14 +460,16 @@
     // Visibility: _visible flag (set by applyFilters)
     if (node._visible === false) return;
 
-    // Hover dimming
-    var opacity;
-    if (this.hoveredNode && node.id !== this.hoveredNode.id) {
-      var neighbours = this.nodeNeighbours.get(this.hoveredNode.id);
-      var isNeighbour = neighbours && neighbours.has(node.id);
-      opacity = isNeighbour ? 1.0 : 0.15;
-    } else {
-      opacity = 1.0;
+    // What a selection fades stays faded; without one, hovering a node
+    // dims all but its neighbours
+    var opacity = 1.0;
+    var neighboursOf = this.nodeNeighbours;
+    var lit = hasLitPaths(this.selection);
+    if (lit) {
+      opacity = relationNodeOpacity(this.selection, node, neighboursOf.get(node.id));
+    } else if (this.hoveredNode && node.id !== this.hoveredNode.id) {
+      var neighbours = neighboursOf.get(this.hoveredNode.id);
+      opacity = neighbours && neighbours.has(node.id) ? 1.0 : 0.15;
     }
 
     ctx.globalAlpha = opacity;
@@ -367,8 +481,9 @@
 
     if (node.type === 'entity') {
       var color = entityColors[node.entity_type] || PERSON_COLOR;
-      var rScreen = Math.max(4, Math.min(11, Math.sqrt(node.linked_count || 1) * 1.5));
+      var rScreen = this._radiusOf(node);
       var r = rScreen / s;
+      if (this.selection && this.selection.id === node.id) drawSelectedRing(node, rScreen, ctx, s, PATH_COLORS);
 
       ctx.beginPath();
       ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
@@ -377,8 +492,9 @@
 
       // Label — only when zoomed in. The hover tooltip handles the
       // name on hover, so we no longer draw a canvas label for the hovered
-      // node (it produced a duplicate label below the dark tooltip).
-      var showLabel = s > 1.2;
+      // node (it produced a duplicate label below the dark tooltip). The
+      // names of a lit selection are written by drawLabels.
+      var showLabel = s > 1.2 && !lit;
       if (showLabel && node.label) {
         var fontSize = 11 / s;
         ctx.font = fontSize + 'px ' + this.labelFont;
@@ -389,23 +505,30 @@
       }
 
     } else if (node.type === 'document') {
+      if (this.selection && relationNodeLit(this.selection, node)) {
+        drawLitDocument(node, ctx, s, PATH_COLORS);
+        ctx.globalAlpha = 1.0;
+        return;
+      }
+
       // Three visual states — all in screen px
+      var docColor = DOC_COLOR;
       if (node.expanded === true) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, 4 / s, 0, 2 * Math.PI);
-        ctx.fillStyle = DOC_COLOR;
+        ctx.fillStyle = docColor;
         ctx.fill();
       } else if (node.expandable === true) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, 3 / s, 0, 2 * Math.PI);
-        ctx.fillStyle = DOC_COLOR;
+        ctx.fillStyle = docColor;
         ctx.fill();
       } else {
         ctx.beginPath();
         ctx.arc(node.x, node.y, 2.5 / s, 0, 2 * Math.PI);
         ctx.fillStyle = NODE_FILL_COLOR;
         ctx.fill();
-        ctx.strokeStyle = DOC_COLOR;
+        ctx.strokeStyle = docColor;
         ctx.lineWidth = 1.2 / s;
         ctx.stroke();
       }
@@ -417,18 +540,53 @@
     ctx.globalAlpha = 1.0;
   };
 
+  // The radius of a node in screen pixels
+  InfiniteBipartiteExplorer.prototype._radiusOf = function (node) {
+    if (node.type === 'document') return RELATION_DOC_RADIUS + 4;
+    return Math.max(4, Math.min(11, Math.sqrt(node.linked_count || 1) * 1.5));
+  };
+
+  // The names, roles and dates of the lit nodes, over everything else
+  InfiniteBipartiteExplorer.prototype.drawLabels = function (ctx, globalScale) {
+    if (!hasLitPaths(this.selection)) return;
+    var self = this;
+    this.labelPlaces = drawRelationLabels(ctx, globalScale, {
+      selection: this.selection,
+      nodeOf: function (id) { return self.graphNodes.get(id); },
+      radiusOf: this._radiusOf.bind(this),
+      wordsOf: function (records) { return relationWords(self.relations, records, self.relationVocab()); },
+      dateOf: this.documentDate.bind(this),
+      font: this.labelFont || 'sans-serif',
+      colors: PATH_COLORS,
+      places: this.labelPlaces
+    });
+  };
+
+  // A document's date as the page writes it, or ''
+  InfiniteBipartiteExplorer.prototype.documentDate = function (doc) {
+    return doc && doc.date_expression ? markDate(formatDate(doc.date_expression), doc.date_certainty) : '';
+  };
+
+  // What the phrases are built from, for relationRecordParts
+  InfiniteBipartiteExplorer.prototype.relationVocab = function () {
+    return { forms: this._relationForms, labels: this._relationLabels, lang: this._locale };
+  };
+
   // -----------------------------------------------------------------------
   // Hit-area paint — must match screen-space sizes used in drawNode so
   // pointer events line up with the visible nodes.
   // -----------------------------------------------------------------------
 
   InfiniteBipartiteExplorer.prototype.drawNodeHitArea = function (node, color, ctx, globalScale) {
+    // A node the filters hide is not there for the pointer either
+    if (node._visible === false) return;
     var s = globalScale;
     var r;
     if (node.type === 'entity') {
-      r = Math.max(4, Math.min(11, Math.sqrt(node.linked_count || 1) * 1.5)) / s;
+      r = this._radiusOf(node) / s;
     } else {
-      r = 5 / s; // generous hit area for tiny doc nodes
+      // generous hit area for tiny doc nodes
+      r = (this.selection && relationNodeLit(this.selection, node) ? this._radiusOf(node) : 5) / s;
     }
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -453,13 +611,10 @@
     this.container.style.cursor = node ? 'pointer' : 'grab';
     // Do NOT call _redraw() here. Re-applying graphData on every hover
     // perturbs the d3 force simulation, which makes nodes wiggle and the
-    // tooltip drift out of position. The canvas redraws on every animation
-    // frame anyway because the simulation runs continuously, so drawNode
-    // will pick up the new this.hoveredNode value on the next frame.
+    // tooltip drift out of position. _repaint() draws one frame, which is
+    // needed once the layout has cooled and force-graph has stopped drawing.
+    this._repaint();
 
-    // Show a hover tooltip in addition to the dimming. The click tooltip
-    // (selectedNode) takes priority — never overwrite it from a hover.
-    if (this.selectedNode) return;
     if (!node) {
       this.dismissHoverTooltip();
       return;
@@ -474,10 +629,181 @@
   };
 
   // -----------------------------------------------------------------------
-  // Hover tooltip — uses the same #graph-tooltip element as the click
-  // tooltip, but is dismissed automatically on mouseout. The click tooltip
-  // sets selectedNode and takes priority; while a click tooltip is open the
-  // hover handler bails out early.
+  // Selection
+  // -----------------------------------------------------------------------
+
+  // Selects a person or a document ('entity' or 'document'), lights its
+  // paths and adds the related people who are not on the canvas. `picked`
+  // narrows the paths to one (relationPathKey).
+  InfiniteBipartiteExplorer.prototype.select = function (type, id, picked) {
+    this.selection = relationSelection(this.relations, type, id, picked, this._hasDocument.bind(this));
+    this.selectionSeq++;
+    this.labelPlaces = null;
+    this.dismissTooltip();
+    this._recomputeVisibility();
+    this._applyLayout();
+    return this._addRelatedPeople();
+  };
+
+  InfiniteBipartiteExplorer.prototype._hasDocument = function (id) {
+    var node = this.graphNodes.get(id);
+    return !!node && node.type === 'document';
+  };
+
+  // Draws the links that are missing between a document and an entity both
+  // on the canvas: one of them can have been added through another node.
+  InfiniteBipartiteExplorer.prototype._completeLinks = function () {
+    var self = this;
+    var edges = [];
+    this.graphNodes.forEach(function (node, id) {
+      if (node.type !== 'document') return;
+      var linked = self.nodeNeighbours.get(id);
+      (self.docEntitiesMap.get(id) || []).forEach(function (code) {
+        if (self.graphNodes.has(code) && !(linked && linked.has(code))) edges.push({ source: id, target: code, role: '' });
+      });
+    });
+    if (edges.length) this.addNodesToGraph([], edges, null);
+  };
+
+  // Leaves only one path of the selection lit, or all of them for null.
+  // The layout keeps its place, so that the path is where it was.
+  InfiniteBipartiteExplorer.prototype.pickRelation = function (pathKey) {
+    if (!this.selection) return;
+    // Whatever was still loading is overtaken
+    this.selectionSeq++;
+    this.selection = relationSelection(this.relations, this.selection.type, this.selection.id, pathKey, this._hasDocument.bind(this));
+    this.labelPlaces = null;
+    // A filter does not hide the people of a path picked by name
+    this._recomputeVisibility();
+    this._repaint();
+    return this._completePaths();
+  };
+
+  // Draws what the lit paths lack, and shows a document's card again, which
+  // gives the number of people left to expand.
+  InfiniteBipartiteExplorer.prototype._completePaths = async function () {
+    if (relationLinksDrawn(this.relations, this.selection, this.nodeNeighbours)) return;
+    var seq = this.selectionSeq;
+    await this._addRelatedPeople();
+    var node = this.selection && this.graphNodes.get(this.selection.id);
+    if (seq === this.selectionSeq && node && node.type === 'document' && this.onDocumentSelected) this.onDocumentSelected(node);
+  };
+
+  InfiniteBipartiteExplorer.prototype.clearSelection = function () {
+    this.selection = null;
+    this.selectionSeq++;
+    this.dismissTooltip();
+    this._recomputeVisibility();
+    this._applyLayout();
+  };
+
+  InfiniteBipartiteExplorer.prototype.selectDocument = async function (referenceCode) {
+    var node = this.graphNodes.get(referenceCode);
+    if (!node || node.type !== 'document') return;
+    // refocusOn leaves the panel to a document opened while it loads
+    this._documentOpened = referenceCode;
+    this.selectionSeq++;
+    var seq = this.selectionSeq;
+    // A failed load is tried again here
+    this.relations = await loadDocumentRelations();
+    if (seq !== this.selectionSeq || !this.graphNodes.has(referenceCode)) return;
+    var added = this.select('document', referenceCode);
+    if (this.onDocumentSelected) this.onDocumentSelected(node);
+    seq = this.selectionSeq;
+    await added;
+    // Fewer people are left to expand once the related ones are added
+    if (seq === this.selectionSeq && this.onDocumentSelected) this.onDocumentSelected(node);
+  };
+
+  // The number of a document's entities that are not on the canvas
+  InfiniteBipartiteExplorer.prototype.hiddenEntityCount = function (referenceCode) {
+    var self = this;
+    var index = this.entityIndexMap;
+    return (this.docEntitiesMap.get(referenceCode) || []).filter(function (c) {
+      return !self.graphNodes.has(c) && (!index || index.has(c));
+    }).length;
+  };
+
+  // Adds the people of the lit paths who are not on the canvas, and the
+  // links to their documents that are missing. Someone without a page is
+  // not a node of the graph.
+  InfiniteBipartiteExplorer.prototype._addRelatedPeople = async function () {
+    var selection = this.selection;
+    var seq = this.selectionSeq;
+    if (!hasLitPaths(selection)) return;
+    var self = this;
+    var codes = Array.from(selection.people).filter(function (c) {
+      return !self.graphNodes.has(c) && !relationPerson(self.relations, c).no_page;
+    });
+    var metas = await Promise.all(codes.map(function (c) { return self.fetchEntityMeta(c); }));
+    if (seq !== this.selectionSeq) return;
+    var nodes = [];
+    codes.forEach(function (code, i) {
+      if (self.entityIndexMap && !self.entityIndexMap.has(code)) return;
+      nodes.push({ id: code, type: 'entity', label: metas[i].label, entity_type: metas[i].entity_type, linked_count: metas[i].linked_count });
+    });
+    var here = new Set(nodes.map(function (n) { return n.id; }));
+    // One ring of new people around each document
+    selection.docs.forEach(function (ref) {
+      if (!self.graphNodes.has(ref)) return;
+      var linked = self.nodeNeighbours.get(ref) || new Set();
+      var edges = [];
+      var ring = [];
+      selection.people.forEach(function (code) {
+        if (!selection.links.has(relationLinkKey(ref, code)) || linked.has(code)) return;
+        if (here.has(code)) ring.push(nodes.find(function (n) { return n.id === code; }));
+        else if (!self.graphNodes.has(code)) return;
+        edges.push({ source: ref, target: code, role: '' });
+      });
+      if (edges.length) self.addNodesToGraph(ring, edges, ref);
+    });
+    this._completeLinks();
+    // Whether a document has anyone left to expand
+    this._resolveExpandability(Array.from(selection.docs).map(function (ref) { return self.graphNodes.get(ref); }).filter(Boolean));
+    this.computeHopDistances();
+    this._recomputeVisibility();
+    this._applyLayout();
+    this._frameSelection();
+  };
+
+  // Gives the lit paths their room in the layout. d3 reads a force's
+  // distances and strengths when they are set, not on each tick.
+  InfiniteBipartiteExplorer.prototype._applyLayout = function () {
+    var g = this.graphInstance;
+    if (!g) return;
+    if (this._charge) {
+      g.d3Force('charge').strength(this._charge);
+      g.d3Force('link').distance(this._linkDistance);
+    }
+    g.d3ReheatSimulation();
+    this._repaint();
+  };
+
+  // Moves the view to the lit nodes once the layout has spread them, and
+  // zooms out when they do not fit.
+  InfiniteBipartiteExplorer.prototype._frameSelection = function () {
+    var self = this;
+    var seq = this.selectionSeq;
+    var g = this.graphInstance;
+    if (!g) return;
+    var zoom = g.zoom();
+    frameRelationView(g, function () {
+      if (g !== self.graphInstance || seq !== self.selectionSeq) return null;
+      var rect = self.container.getBoundingClientRect();
+      return relationView(self.selection, function (id) { return self.graphNodes.get(id); }, rect.width, rect.height, zoom);
+    });
+  };
+
+  // Draws a frame without touching the simulation, which stops drawing
+  // once the layout has cooled: setting any accessor marks the canvas for
+  // redraw.
+  InfiniteBipartiteExplorer.prototype._repaint = function () {
+    if (this.graphInstance) this.graphInstance.linkCurvature(this.graphInstance.linkCurvature());
+  };
+
+  // -----------------------------------------------------------------------
+  // Hover tooltip — the one tooltip of the graph; what is selected is shown
+  // in the side panel.
   // -----------------------------------------------------------------------
 
   InfiniteBipartiteExplorer.prototype.showEntityHoverTooltip = function (node) {
@@ -493,11 +819,14 @@
     html += '</span></div>';
     html += '<div class="graph-tooltip-name">' + escapeHtml(node.label || node.id) + '</div>';
     html += '<div class="graph-tooltip-meta">' + escapeHtml(this._linkedDocsLabel(node.linked_count)) + '</div>';
+    var relMeta = this.entityMeta.get(node.id);
+    var relCount = this._relationCountLabel(relMeta && relMeta.relation_count);
+    if (relCount) html += '<div class="graph-tooltip-relation">' + escapeHtml(relCount) + '</div>';
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
-    this.positionTooltip(node);
     tooltip.style.display = 'block';
+    this.positionTooltip(node);
   };
 
   InfiniteBipartiteExplorer.prototype.showDocumentHoverTooltip = function (node) {
@@ -506,26 +835,27 @@
 
     var html = '';
     if (node.date_expression) {
-      html += '<div class="graph-tooltip-date">' + escapeHtml(formatDate(node.date_expression)) + '</div>';
+      html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date_expression), node.date_certainty)) + '</div>';
     }
     var rolesSet = this.focalDocRoles.get(node.reference_code);
     var self = this;
     if (rolesSet && rolesSet.size > 0) {
       var roleLabelList = [];
-      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || r); });
-      html += '<div class="graph-tooltip-role">' + escapeHtml(roleLabelList.join(', ')) + '</div>';
+      // An undeclared relation code reads as its bare code, not "rel:<code>"
+      rolesSet.forEach(function (r) { if (r) roleLabelList.push(self._roleLabels[r] || String(r).replace(/^rel:/, '')); });
+      if (roleLabelList.length) html += '<div class="graph-tooltip-role">' + escapeHtml(roleLabelList.join(', ')) + '</div>';
     }
     html += '<div class="graph-tooltip-name">' + escapeHtml(node.title || node.reference_code) + '</div>';
     html += '<div class="graph-tooltip-ref">' + escapeHtml(node.reference_code) + '</div>';
+    html += this._docRelationLinesHtml(node.reference_code);
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
-    this.positionTooltip(node);
     tooltip.style.display = 'block';
+    this.positionTooltip(node);
   };
 
   InfiniteBipartiteExplorer.prototype.dismissHoverTooltip = function () {
-    if (this.selectedNode) return; // click tooltip is open, leave it alone
     if (!this.tooltipEl) return;
     this.tooltipEl.classList.remove('is-hover');
     this.tooltipEl.style.display = 'none';
@@ -536,142 +866,28 @@
   // Click handling
   // -----------------------------------------------------------------------
 
-  InfiniteBipartiteExplorer.prototype.handleNodeClick = function (node) {
+  // A person clicked becomes the focal entity, whose documents are drawn;
+  // the focal entity itself is only selected again.
+  InfiniteBipartiteExplorer.prototype.handleNodeClick = async function (node) {
     if (!node) return;
-    if (node.type === 'entity') {
-      // Always show the tooltip — non-focal entities get an explicit
-      // "Centrar aquí" button instead of being refocused immediately on
-      // click. Mirrors the doc-click pattern (which surfaces a "Desplegar"
-      // confirmation button).
-      this.showEntityTooltip(node);
-    } else if (node.type === 'document') {
-      this.showDocumentTooltip(node);
+    if (node.type === 'document') return this.selectDocument(node.id);
+    if (node.type !== 'entity') return;
+    if (node.id === this.focalEntityCode && node.id === this._drawnFocal) {
+      var seq = ++this.selectionSeq;
+      this.relations = await loadDocumentRelations();
+      return seq === this.selectionSeq && node.id === this.focalEntityCode ? this._focusCard(node.id) : undefined;
     }
+    return this.refocusOn(node.id);
   };
 
-  // -----------------------------------------------------------------------
-  // Entity tooltip
-  // -----------------------------------------------------------------------
-
-  InfiniteBipartiteExplorer.prototype.showEntityTooltip = function (node) {
-    this.dismissTooltip();
-    var tooltip = this.tooltipEl;
-    if (!tooltip) return;
-
-    var self = this;
-    var typeLabel = entityColors[node.entity_type] || PERSON_COLOR;
-    var isFocal = node.id === this.focalEntityCode;
-
-    tooltip.innerHTML = '';
-
-    var header = document.createElement('div');
-    header.className = 'graph-tooltip-header';
-    var badge = document.createElement('span');
-    badge.className = 'entity-type-badge';
-    badge.style.background = typeLabel;
-    badge.style.color = '#fff';
-    badge.textContent = this._typeLabels[node.entity_type] || node.entity_type || '';
-    header.appendChild(badge);
-    tooltip.appendChild(header);
-
-    var name = document.createElement('div');
-    name.className = 'graph-tooltip-name';
-    name.textContent = node.label || node.id;
-    tooltip.appendChild(name);
-
-    var ref = document.createElement('div');
-    ref.className = 'graph-tooltip-ref';
-    ref.textContent = node.id;
-    tooltip.appendChild(ref);
-
-    var meta = document.createElement('div');
-    meta.className = 'graph-tooltip-meta';
-    meta.textContent = this._linkedDocsLabel(node.linked_count);
-    tooltip.appendChild(meta);
-
-    // For non-focal entities, surface a single explicit refocus action
-    // (mirrors the doc-click "Desplegar" pattern). The focal entity
-    // doesn't get this button — it's already the centre of the graph.
-    if (!isFocal) {
-      var actions = document.createElement('div');
-      actions.className = 'graph-tooltip-actions';
-      var refocusBtn = document.createElement('button');
-      refocusBtn.type = 'button';
-      refocusBtn.className = 'graph-tooltip-btn';
-      refocusBtn.textContent = this._i18n.refocus || '';
-      refocusBtn.addEventListener('click', function () {
-        self.refocusOn(node.id);
-      });
-      actions.appendChild(refocusBtn);
-      tooltip.appendChild(actions);
+  // Selects the focal entity and passes it to the side panel. The index
+  // record (gender and relation count included) goes with it.
+  InfiniteBipartiteExplorer.prototype._focusCard = function (entityCode) {
+    var added = this.select('entity', entityCode);
+    if (this.onEntityFocused) {
+      this.onEntityFocused(entityCode, this._focusMeta(entityCode), this.shardCache.get(entityCode) || []);
     }
-
-    this.positionTooltip(node);
-    tooltip.style.display = 'block';
-    this.selectedNode = node;
-  };
-
-  // -----------------------------------------------------------------------
-  // Document tooltip
-  // -----------------------------------------------------------------------
-
-  InfiniteBipartiteExplorer.prototype.showDocumentTooltip = function (node) {
-    this.dismissTooltip();
-    var self = this;
-    var tooltip = this.tooltipEl;
-    if (!tooltip) return;
-
-    // Match the entity-page tooltip pattern (entity.js):
-    // - title is a link
-    // - actions appended via the sidecar map lookup (O(1) sync; the `.then`
-    //   is retained for code shape but resolves synchronously)
-    var html = '';
-    if (node.date_expression) {
-      html += '<div class="graph-tooltip-date">' + escapeHtml(formatDate(node.date_expression)) + '</div>';
-    }
-    var rolesSet = this.focalDocRoles.get(node.reference_code);
-    if (rolesSet && rolesSet.size > 0) {
-      var roleLabelList = [];
-      rolesSet.forEach(function (r) { roleLabelList.push(self._roleLabels[r] || r); });
-      html += '<div class="graph-tooltip-role">' + escapeHtml(roleLabelList.join(', ')) + '</div>';
-    }
-    html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.reference_code) + '/" target="_blank">' + escapeHtml(node.title || node.reference_code) + '</a></div>';
-    html += '<div class="graph-tooltip-ref">' + escapeHtml(node.reference_code) + '</div>';
-
-    tooltip.innerHTML = html;
-    this.positionTooltip(node);
-    tooltip.style.display = 'block';
-    this.selectedNode = node;
-
-    if (node.expanded) return;
-
-    // Resolve expandability lazily, then append the action button if any
-    // new entities are reachable from this document.
-    this.lookupDocEntities(node.reference_code).then(function (codes) {
-      if (self.selectedNode !== node) return; // user moved on
-      var newCodes = codes.filter(function (c) { return !self.graphNodes.has(c); });
-      node.expandable = newCodes.length > 0;
-      if (newCodes.length === 0) return;
-
-      var actions = document.createElement('div');
-      actions.className = 'graph-tooltip-actions';
-      var span = document.createElement('span');
-      // connectedTo is injected as a {one, other} plural dict (data-i18n);
-      // select the CLDR form for this count. Blob-only, no fallback.
-      span.textContent = self._connectedToLabel(newCodes.length) + ' ';
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'graph-tooltip-btn';
-      btn.textContent = self._i18n.expand || '';
-      btn.addEventListener('click', function () {
-        btn.textContent = self._i18n.loading || '';
-        btn.disabled = true;
-        self.expandDocument(node);
-      });
-      actions.appendChild(span);
-      actions.appendChild(btn);
-      tooltip.appendChild(actions);
-    });
+    return added;
   };
 
   // -----------------------------------------------------------------------
@@ -684,10 +900,8 @@
   // shard is fetched in parallel with its doc-entities sidecar) or for
   // docs that genuinely link to no other entities.
   //
-  // Kept as an async function so the two call sites (the hover tooltip
-  // `showDocumentTooltip` and the click handler `expandDocument`) don't
-  // need rewriting when the Promise<> shape disappears; JavaScript
-  // auto-wraps the synchronous return in a resolved Promise.
+  // Kept as an async function so that `expandDocument` can await it as it
+  // does the other lookups.
   // -----------------------------------------------------------------------
 
   InfiniteBipartiteExplorer.prototype.lookupDocEntities = async function (refCode) {
@@ -702,7 +916,18 @@
   // focal is free.
   // -----------------------------------------------------------------------
 
-  InfiniteBipartiteExplorer.prototype.loadDocEntitiesShard = async function (entityCode) {
+  // A second call while the first is pending returns the same promise, so a
+  // refocus back to a focal waits for its sidecar instead of drawing its
+  // documents as not expandable.
+  InfiniteBipartiteExplorer.prototype.loadDocEntitiesShard = function (entityCode) {
+    this._docEntitiesPending = this._docEntitiesPending || new Map();
+    if (this._docEntitiesPending.has(entityCode)) return this._docEntitiesPending.get(entityCode);
+    var p = this._loadDocEntitiesShard(entityCode);
+    this._docEntitiesPending.set(entityCode, p);
+    return p;
+  };
+
+  InfiniteBipartiteExplorer.prototype._loadDocEntitiesShard = async function (entityCode) {
     if (this.docEntitiesShards.has(entityCode)) return;
     this.docEntitiesShards.add(entityCode);
     try {
@@ -727,19 +952,23 @@
   // Tooltip positioning and dismissal
   // -----------------------------------------------------------------------
 
+  // Above the node, or below it when the frame, which hides what falls
+  // outside it, has no room above; and within its sides. The tooltip must be
+  // displayed when this is called, since a hidden one has no size.
   InfiniteBipartiteExplorer.prototype.positionTooltip = function (node) {
     var tooltip = this.tooltipEl;
     if (!tooltip || !this.graphInstance || node.x === undefined) return;
     var coords = this.graphInstance.graph2ScreenCoords(node.x, node.y);
-    tooltip.style.left = (coords.x + 12) + 'px';
-    tooltip.style.top = (coords.y - 8) + 'px';
-    tooltip.style.transform = 'translate(-50%, -100%)';
+    var half = tooltip.offsetWidth / 2;
+    var x = Math.max(half, Math.min(coords.x + 12, this.container.clientWidth - half));
+    var above = coords.y - TOOLTIP_GAP_ABOVE >= tooltip.offsetHeight;
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : coords.y + TOOLTIP_GAP_BELOW) + 'px';
+    tooltip.style.transform = above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
   };
 
   InfiniteBipartiteExplorer.prototype.updateTooltipPosition = function () {
-    if (this.selectedNode && this.graphInstance) {
-      this.positionTooltip(this.selectedNode);
-    }
+    if (this.hoveredNode && this.graphInstance) this.positionTooltip(this.hoveredNode);
   };
 
   InfiniteBipartiteExplorer.prototype.dismissTooltip = function () {
@@ -748,7 +977,6 @@
       this.tooltipEl.classList.remove('is-hover');
       this.tooltipEl.innerHTML = '';
     }
-    this.selectedNode = null;
   };
 
   // -----------------------------------------------------------------------
@@ -782,6 +1010,8 @@
           type: 'document',
           title: entry.title,
           date_expression: entry.date_expression,
+          date_certainty: entry.date_certainty || '',
+          date_start: entry.date_start || null,
           reference_code: ref,
           repository_code: entry.repository_code,
           expandable: undefined,  // resolved synchronously from doc-entities sidecar
@@ -789,15 +1019,22 @@
         });
       }
       if (!this.focalDocRoles.has(ref)) this.focalDocRoles.set(ref, new Set());
-      // Role codes are kept in lowercase, the form the role filter uses
-      this.focalDocRoles.get(ref).add(entry.role ? String(entry.role).toLowerCase() : entry.role);
-      docEdges.push({ source: entityCode, target: ref, role: entry.role });
+      // Role keys as the role filter uses them: the code in lowercase, or
+      // "rel:<code>" for a link that carries related_to
+      this.focalDocRoles.get(ref).add(entry.role ? (entry.related_to ? 'rel:' : '') + String(entry.role).toLowerCase() : entry.role);
+      docEdges.push({ source: entityCode, target: ref, role: entry.role, related_to: entry.related_to || null });
     }
     return { docNodes: docNodes, docEdges: docEdges };
   };
 
+  // Resolves true when it drew the entity, false when a refocus overtook
+  // it, which then leaves the graph to the refocus.
   InfiniteBipartiteExplorer.prototype.loadEntity = async function (entityCode) {
     this.focalEntityCode = entityCode;
+    this._focalQuery = searchInAddress();
+    var gen = this._refocusGen = (this._refocusGen || 0) + 1;
+    var selfGen = this;
+    var current = function () { return selfGen._refocusGen === gen; };
     // Role aggregations are per-focal; clear on focal change so a doc
     // that re-appears under a different focal doesn't inherit stale roles.
     this.focalDocRoles.clear();
@@ -811,8 +1048,10 @@
       : fetch('/data/entity-links/' + entityCode + '.json')
           .then(function (res) { return res.ok ? res.json() : []; })
           .catch(function () { return []; })
-          .then(function (data) { self.shardCache.set(entityCode, data); });
-    await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode)]);
+          .then(function (data) { if (current()) self.shardCache.set(entityCode, data); });
+    var loaded = await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode), loadDocumentRelations()]);
+    if (!current()) return false;
+    this.relations = loaded[2];
 
     var shard = this.shardCache.get(entityCode) || [];
 
@@ -825,17 +1064,21 @@
 
     // Entity node metadata
     var meta = await this.fetchEntityMeta(entityCode);
+    if (!current()) return false;
+    if (this._leaveMissingEntity(entityCode)) return false;
     var entityNode = {
       id: entityCode,
       type: 'entity',
       label: meta.label,
       entity_type: meta.entity_type,
-      linked_count: shard.length
+      linked_count: distinctDescriptions(shard)
     };
 
     var projection = this.buildFocalBipartite(entityCode, capped);
     var newNodes = [entityNode].concat(projection.docNodes);
     this.addNodesToGraph(newNodes, projection.docEdges, entityCode);
+    this._drawnFocal = entityCode;
+    return true;
   };
 
   // -----------------------------------------------------------------------
@@ -880,21 +1123,65 @@
       return this.entityMeta.get(entityCode);
     }
 
-    var meta = { label: entityCode, entity_type: 'person', linked_count: 0 };
-
     var index = this.entityIndexMap || await this.loadEntityIndex();
-    var rec = index.get(entityCode);
+    // A failed load gives an empty map and leaves entityIndexMap null: the
+    // fallback is returned but not cached, so a later call reads the index
+    var indexLoaded = this.entityIndexMap !== null;
+    var meta = metaFromRecord(entityCode, index.get(entityCode));
+    if (indexLoaded) this.entityMeta.set(entityCode, meta);
+    return meta;
+  };
+
+  // An address or an example button can name an entity the site has no page
+  // for, which the index leaves out. Drawing it would give a node named by
+  // its code and a card linking to a missing page, so the graph is emptied,
+  // whatever it held, and the host shows its opening message.
+  // Returns whether the entity is missing; false when the index did not load.
+  InfiniteBipartiteExplorer.prototype._leaveMissingEntity = function (entityCode) {
+    if (!this.entityIndexMap || this.entityIndexMap.has(entityCode)) return false;
+    this.entityMeta.delete(entityCode);
+    this.empty();
+    return true;
+  };
+
+  // Takes everything off the graph, for the host to show its opening message.
+  // An entity still loading is overtaken and draws nothing.
+  InfiniteBipartiteExplorer.prototype.empty = function () {
+    this._refocusGen = (this._refocusGen || 0) + 1;
+    this.focalEntityCode = null;
+    this._drawnFocal = null;
+    this.focalRoleFilter = new Set();
+    this.selection = null;
+    this.selectionSeq++;
+    this.hoveredNode = null;
+    this.dismissTooltip();
+    this.graphNodes.clear();
+    this.graphEdges = [];
+    this.hopDistance = new Map();
+    if (this.graphInstance) this.graphInstance.graphData({ nodes: [], links: [] });
+    this.rebuildAdjacency();
+    if (this.onEmptied) this.onEmptied();
+  };
+
+  // A node's metadata from its entity-index.json record, or the fallback
+  // (the code as label, a person, no count) when there is none.
+  function metaFromRecord(entityCode, rec) {
+    var meta = { label: entityCode, entity_type: 'person', linked_count: 0 };
     if (rec) {
-      if (rec.display_name) meta.label = rec.display_name;
+      // `label` names the node, where the person stands alone; `name` is
+      // for phrases about them
+      if (rec.display_name) meta.label = meta.name = rec.display_name;
+      if (rec.qualified_name) meta.label = rec.qualified_name;
+      if (rec.thin) meta.thin = true;
       if (rec.entity_type) meta.entity_type = rec.entity_type;
       if (rec.linked_description_count != null) {
         meta.linked_count = rec.linked_description_count;
       }
+      if (rec.gender) meta.gender = rec.gender;
+      if (rec.relation_count) meta.relation_count = rec.relation_count;
     }
-
-    this.entityMeta.set(entityCode, meta);
     return meta;
-  };
+  }
 
   // -----------------------------------------------------------------------
   // Incremental node addition (adapted from entity.js lines 716-760)
@@ -913,7 +1200,10 @@
     var filteredNodes = newNodes.filter(function (n) { return !existingNodeIds.has(n.id); });
     var filteredEdges = newEdges.filter(function (e) {
       var key = e.source + '→' + e.target;
-      return !existingEdgeKeys.has(key);
+      // A link drawn from the other end is the same one
+      if (existingEdgeKeys.has(key) || existingEdgeKeys.has(e.target + '→' + e.source)) return false;
+      existingEdgeKeys.add(key);
+      return true;
     });
 
     // Position new nodes around the anchor on a ring whose radius scales
@@ -996,7 +1286,8 @@
           entity_code: id,
           label: node.label || meta.label || id,
           entity_type: node.entity_type || meta.entity_type || 'person',
-          linked_count: node.linked_count || meta.linked_count || 0
+          linked_count: node.linked_count || meta.linked_count || 0,
+          thin: !!meta.thin
         });
       }
     });
@@ -1116,6 +1407,12 @@
   // Hugo writes from the site's [ui] language setting.
   // -----------------------------------------------------------------------
 
+  // Marks a description's date as approximate or uncertain
+  // (date-certainty.js); the date is returned unchanged without it.
+  function markDate(text, certainty) {
+    return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+  }
+
   function formatDate(dateStr) {
     return narrativeDate(dateStr, (document.documentElement && document.documentElement.lang) || undefined);
   }
@@ -1187,7 +1484,9 @@
     if (newCodes.length === 0) {
       // Mark as expanded even if no new entities — all connections already loaded
       node.expanded = true;
+      this._completeLinks();
       this._redraw();
+      if (this.selection && this.selection.id === node.id && this.onDocumentSelected) this.onDocumentSelected(node);
       return;
     }
 
@@ -1199,8 +1498,18 @@
       return self.fetchEntityMeta(code);
     }));
 
-    var newEntityNodes = newCodes.map(function (code, i) {
-      var meta = metaResults[i];
+    // A refocus during the load may have taken the document off the graph
+    if (!this.graphNodes.has(node.id)) return;
+
+    // A linked code without a record in the index has no page, so it gets no
+    // node, as on the entity page's graph
+    var index = this.entityIndexMap;
+    var known = newCodes.map(function (code, i) { return { code: code, meta: metaResults[i] }; })
+      .filter(function (e) { return !index || index.has(e.code); });
+
+    var newEntityNodes = known.map(function (e) {
+      var code = e.code;
+      var meta = e.meta;
       return {
         id: code,
         type: 'entity',
@@ -1210,39 +1519,56 @@
       };
     });
 
-    var newEdges = newCodes.map(function (code) {
-      return { source: node.reference_code, target: code, role: '' };
+    var newEdges = known.map(function (e) {
+      return { source: node.reference_code, target: e.code, role: '' };
     });
 
     // Mark document as expanded
     node.expanded = true;
 
     this.addNodesToGraph(newEntityNodes, newEdges, node.id);
+    this._completeLinks();
     this.computeHopDistances();
+    this._recomputeVisibility();
 
-    if (this.onEntityFocused) {
-      this.onEntityFocused(
-        this.focalEntityCode,
-        this.entityMeta.get(this.focalEntityCode) || null,
-        this.shardCache.get(this.focalEntityCode) || []
-      );
-    }
+    // The panel, if it still shows the document, has no one left to offer
+    if (this.selection && this.selection.id === node.id && this.onDocumentSelected) this.onDocumentSelected(node);
   };
 
   // -----------------------------------------------------------------------
   // Refocus on a new entity
   // -----------------------------------------------------------------------
 
-  InfiniteBipartiteExplorer.prototype.refocusOn = async function (entityCode) {
+  // Back and Forward refocus on the entity the entry names, in its state
+  // or, for the entry the page was opened at, in its address, without
+  // adding an entry of their own. An entry that names none is the page as it
+  // is opened, with nothing drawn. They refocus even on the current entity,
+  // so that a click still loading is overtaken and pushes no entry over the
+  // forward history.
+  InfiniteBipartiteExplorer.prototype._onPopState = function (e) {
+    var code = (e && e.state && e.state.entidad) || new URLSearchParams(location.search).get('entidad');
+    if (code) this.refocusOn(code, { fromHistory: true });
+    else this.empty();
+  };
+
+  // opts.fromHistory: the refocus comes from Back or Forward, so the
+  // address already names the entity and no entry is pushed.
+  InfiniteBipartiteExplorer.prototype.refocusOn = async function (entityCode, opts) {
     this.dismissTooltip();
+    // A document selected while this loads stays selected
+    var seq = ++this.selectionSeq;
+    this._documentOpened = null;
     this.focalEntityCode = entityCode;
+    this._focalQuery = searchInAddress();
+    // Each refocus gets a number; one that a later refocus has overtaken,
+    // even to the same entity, stops at its next await and writes nothing
+    var gen = this._refocusGen = (this._refocusGen || 0) + 1;
+    var selfGen = this;
+    var current = function () { return selfGen._refocusGen === gen; };
     // Role aggregations are per-focal; clear on focal change. Mirrors
     // the loadEntity reset so the tooltip never shows stale roles from
     // a previous focal.
     this.focalDocRoles.clear();
-
-    // Prune distant nodes first
-    this.pruneDistantNodes(entityCode);
 
     // Fetch entity-links shard + doc-entities sidecar in parallel.
     var selfRefocus = this;
@@ -1251,8 +1577,11 @@
       : fetch('/data/entity-links/' + entityCode + '.json')
           .then(function (res) { return res.ok ? res.json() : []; })
           .catch(function () { return []; })
-          .then(function (data) { selfRefocus.shardCache.set(entityCode, data); });
-    await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode)]);
+          .then(function (data) { if (current()) selfRefocus.shardCache.set(entityCode, data); });
+    var loaded = await Promise.all([shardFetch, this.loadDocEntitiesShard(entityCode), loadDocumentRelations()]);
+    // A later refocus has taken over: leave the graph, card and URL to it
+    if (!current()) return;
+    this.relations = loaded[2];
 
     var shard = this.shardCache.get(entityCode) || [];
     // Focal entity: render all linked documents (matches entity detail page)
@@ -1262,31 +1591,52 @@
       return selfRefocus._coll.compare(db, da);
     });
 
+    // The index record: label, type, gender and relation count. On a failed
+    // index load it is a fallback, not cached, with no count of its own.
+    var meta = await this.fetchEntityMeta(entityCode);
+    if (!current()) return;
+    if (this._leaveMissingEntity(entityCode)) return;
+    var fromIndex = this.entityMeta.has(entityCode);
+
+    // Prune distant nodes, after the last await, once this refocus is known
+    // to be the latest
+    this.pruneDistantNodes(entityCode);
+
     // Ensure entity node exists (may not if it was pruned as too distant)
     if (!this.graphNodes.has(entityCode)) {
-      var meta = await this.fetchEntityMeta(entityCode);
       var entityNodeForRefocus = {
         id: entityCode,
         type: 'entity',
         label: meta.label,
         entity_type: meta.entity_type,
-        linked_count: shard.length
+        linked_count: distinctDescriptions(shard)
       };
       this.addNodesToGraph([entityNodeForRefocus], [], entityCode);
     } else {
-      // Update linked_count on existing node
+      // Update linked_count on existing node, and its label and type once
+      // the index has them
       var existingNode = this.graphNodes.get(entityCode);
-      existingNode.linked_count = shard.length;
+      existingNode.linked_count = distinctDescriptions(shard);
+      if (fromIndex) {
+        existingNode.label = meta.label;
+        existingNode.entity_type = meta.entity_type;
+      }
     }
 
     var self = this;
     var projection = this.buildFocalBipartite(entityCode, capped);
 
     this.addNodesToGraph(projection.docNodes, projection.docEdges, entityCode);
+    this._completeLinks();
     this.computeHopDistances();
 
     // Update URL
-    history.pushState({ entidad: entityCode }, '', '?entidad=' + entityCode);
+    if (!(opts && opts.fromHistory)) {
+      // The sidebar's filters stay in the address with it
+      var params = new URLSearchParams(location.search);
+      params.set('entidad', entityCode);
+      history.pushState({ entidad: entityCode }, '', '?' + params.toString());
+    }
 
     // Pan to entity node
     var node = this.graphNodes.get(entityCode);
@@ -1294,13 +1644,27 @@
       this.graphInstance.centerAt(node.x, node.y, 400);
     }
 
-    // Reset focal-card role filter on focal change
-    this.focalRoleFilter = new Set();
+    // Reset focal-card role filter on focal change; a refocus on the entity
+    // already drawn (Back to its own entry) keeps it, as the sidebar does
+    if (this._drawnFocal !== entityCode) this.focalRoleFilter = new Set();
+    this._drawnFocal = entityCode;
 
-    // Fire callback for sidebar sync
-    if (this.onEntityFocused) {
-      var entityMeta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person', linked_count: shard.length };
-      this.onEntityFocused(entityCode, entityMeta, shard);
+    // Apply the sidebar and role filters to the graph as it now stands: a
+    // filter change during the load was computed against the entity then
+    // drawn, and a recovered node may have changed type
+    this._recomputeVisibility();
+
+    // The panel goes to the new focal entity, whose roles the filter now
+    // lists, unless it was closed or a document still in the graph was
+    // selected while this loaded. That document's people may have been
+    // pruned. Awaited by nothing: the related people are added as they load
+    var selection = this.selection;
+    if (seq === this.selectionSeq || (selection && (selection.id !== this._documentOpened || !this._hasDocument(selection.id)))) this._focusCard(entityCode);
+    else if (selection) {
+      // The graph around the document has changed, and the number left to
+      // expand with it
+      if (this.onDocumentSelected) this.onDocumentSelected(this.graphNodes.get(selection.id));
+      this._completePaths();
     }
   };
 
@@ -1415,6 +1779,12 @@
     this._recomputeVisibility();
   };
 
+  // The search in the page's address, which is current when the sidebar has
+  // yet to restore it: on opening the page, and on Back and Forward
+  function searchInAddress() {
+    return (new URLSearchParams(location.search).get('q') || '').trim().toLowerCase();
+  }
+
   InfiniteBipartiteExplorer.prototype._recomputeVisibility = function () {
     var filters = this._lastSidebarFilters || {};
     var hasTypes = filters.entityTypes && filters.entityTypes.size > 0;
@@ -1422,7 +1792,10 @@
     var query = hasQuery ? filters.searchQuery.trim().toLowerCase() : '';
     var focalRoles = this.focalRoleFilter || new Set();
     var hasFocalRoles = focalRoles.size > 0;
-    var focalCode = this.focalEntityCode;
+
+    // The people and the document of a relation picked in the panel are
+    // visible whatever the filters
+    var picked = this.selection && this.selection.picked ? this.selection : null;
 
     var self = this;
 
@@ -1435,36 +1808,20 @@
           visible = false;
         }
 
-        if (visible && hasQuery) {
+        // The focal entity stays under the search it was chosen in, which can
+        // have found it by a name variant the graph's index does not have
+        if (visible && hasQuery && !(node.id === self.focalEntityCode && query === self._focalQuery)) {
+          // Pagefind has both names of a person with a qualified one
           var label = (node.label || '').toLowerCase();
-          if (label.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
+          var name = ((self.entityMeta.get(node.id) || {}).name || '').toLowerCase();
+          if (label.indexOf(query) === -1 && name.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
             visible = false;
           }
         }
 
-        node._visible = visible;
+        node._visible = visible || !!(picked && picked.people.has(node.id));
       }
     });
-
-    // Build a quick lookup for focal-edge roles per doc
-    // (only if focal-role filter active)
-    var focalDocRoles = null;
-    if (hasFocalRoles && focalCode && this.graphInstance) {
-      focalDocRoles = new Map(); // docId -> Set<role>
-      var data = this.graphInstance.graphData();
-      data.links.forEach(function (l) {
-        var s = typeof l.source === 'object' ? l.source.id : l.source;
-        var t = typeof l.target === 'object' ? l.target.id : l.target;
-        var docId = null;
-        if (s === focalCode) docId = t;
-        else if (t === focalCode) docId = s;
-        if (!docId) return;
-        var n = self.graphNodes.get(docId);
-        if (!n || n.type !== 'document') return;
-        if (!focalDocRoles.has(docId)) focalDocRoles.set(docId, new Set());
-        focalDocRoles.get(docId).add(l.role ? String(l.role).toLowerCase() : l.role);
-      });
-    }
 
     // Second pass: document nodes
     this.graphNodes.forEach(function (node) {
@@ -1473,8 +1830,8 @@
       // Focal-role filter: doc connected to focal must have at least one
       // matching role on its focal edges. Docs not connected to focal are
       // unaffected by this filter.
-      if (hasFocalRoles && focalDocRoles && focalDocRoles.has(node.id)) {
-        var roles = focalDocRoles.get(node.id);
+      if (hasFocalRoles && self.focalDocRoles.has(node.id) && !(picked && picked.docs.has(node.id))) {
+        var roles = self.focalDocRoles.get(node.id);
         var anyMatch = false;
         roles.forEach(function (r) { if (focalRoles.has(r)) anyMatch = true; });
         if (!anyMatch) {
@@ -1492,6 +1849,9 @@
       });
       node._visible = anyVisible;
     });
+
+    // The node under the pointer may be hidden now
+    if (this.hoveredNode && this.hoveredNode._visible === false) this.handleHover(null);
 
     this._redraw();
     if (this.graphInstance) this.graphInstance.d3ReheatSimulation();
@@ -1512,4 +1872,4 @@
 
 })();
 
-// Version: v1.6.0
+// Version: v1.8.0

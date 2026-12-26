@@ -120,6 +120,12 @@ const PIVOT_KEYS = ['century', 'country', 'decade', 'digital_status', 'level', '
 // Digital-status values before 1.6.0 used `zasqua` for "digitised and hosted
 // on this site". Filter URLs saved or shared with that value must still select
 // the same records, so the value is read as `hosted`.
+// Marks a description's date as approximate or uncertain
+// (date-certainty.js); the date is returned unchanged without it.
+function markDate(text, certainty) {
+  return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+}
+
 function normalizeDigitalStatus(value) {
   return value === 'zasqua' ? 'hosted' : value;
 }
@@ -1196,7 +1202,7 @@ class SearchPage {
       const sep2 = document.createTextNode(' \u00B7 ');
       meta.appendChild(sep2);
       const date = document.createElement('span');
-      date.textContent = hit.meta.date_formatted;
+      date.textContent = markDate(hit.meta.date_formatted, hit.meta.date_certainty);
       meta.appendChild(date);
     }
 
@@ -2394,4 +2400,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { normalizeDigitalStatus, makeLevelSort, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, isSearchableTerm, MIN_QUERY_TERM_LENGTH, tokenizeRawQuery, parseQueryParams, centuryLabel, centuryPivotValue };
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

@@ -196,7 +196,7 @@ en:
       show: true
       required: false
     - key: location_of_originals
-      label: "[STUB] Location of originals"
+      label: "[STUB] Existence and location of originals"
       section: related
       render: plain
       show: true
@@ -208,7 +208,13 @@ en:
       show: true
       required: false
     - key: related_materials
-      label: "[STUB] Related materials"
+      label: "[STUB] Related units of description"
+      section: related
+      render: plain
+      show: true
+      required: false
+    - key: publication_note
+      label: "[STUB] Publication note"
       section: related
       render: plain
       show: true
@@ -379,7 +385,7 @@ es:
       show: true
       required: false
     - key: location_of_originals
-      label: "[STUB] Localización de los originales"
+      label: "[STUB] Existencia y localización de los originales"
       section: related
       render: plain
       show: true
@@ -391,7 +397,13 @@ es:
       show: true
       required: false
     - key: related_materials
-      label: "[STUB] Materiales relacionados"
+      label: "[STUB] Unidades de descripción relacionadas"
+      section: related
+      render: plain
+      show: true
+      required: false
+    - key: publication_note
+      label: "[STUB] Nota de publicaciones"
       section: related
       render: plain
       show: true
@@ -403,10 +415,10 @@ es:
       show: true
       required: false
     - key: finding_aids
-      label: "[STUB] Instrumentos de consulta"
+      label: "[STUB] Instrumentos de descripción"
       section: notes
       render: plain
       show: true
       required: false
 
-# Version: v1.6.0
+# Version: v1.8.0

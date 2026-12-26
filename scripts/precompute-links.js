@@ -7,9 +7,9 @@
  * and places. Those links are stored in large JSON files as flat lists, but at
  * page-render time the site needs a fast reverse index: "given an entity code,
  * which descriptions link to it?" and "given a description reference, which
- * entities and places are mentioned, with what roles?". This script produces
- * those reverse indexes and writes per-code shards to disk so the Eleventy
- * build (later Hugo build) can pick them up without re-deriving on each run.
+ * entities and places are mentioned, and through which links?". This script produces
+ * those reverse indexes and writes per-code shards to disk so the Hugo
+ * build can pick them up without re-deriving on each run.
  *
  * Pipeline context: runs as Stage 1 of `build.sh`, before the static-site
  * build. Reads the contract exports under `exports/` and
@@ -19,20 +19,45 @@
  *
  * Reads:
  *   exports/{entities,places,entity_links,place_links}.json
+ *   exports/vocabulary.json (optional) and the role labels in data/vocab/
  * Writes:
  *   exports/entity-links/{code}.json, exports/place-links/{code}.json
+ *     (an entity's shard has one row per link, with what the timeline shows
+ *     of it: the role, the other party and their display name for a
+ *     relation, and the name and role as written, honorific, attributes
+ *     and note that the description page's rules keep)
  *   exports/doc-entities/{code}.json (per-focal ref_code → [entity_codes] map,
  *     consumed by static/js/infinite-bipartite-explorer.js and static/js/entity.js
  *     for O(1) doc-node expandability resolution; replaces the per-doc
  *     Pagefind descriptions round-trips that stretched to 20–45 s on
  *     large-focal (Bolívar-class) graphs over CDN latency)
  *   exports/{entity-index,place-index,desc-entity-lookup,desc-place-lookup}.json
+ *   exports/entity-relations.json (each person's relation lines, read by
+ *     generate-content for the entity page)
+ *   exports/document-relations.json (every relation between two people, under
+ *     the description that records it, read by the two entity graphs)
+ *
+ * Each entity in entity-index.json carries its `gender` when one is
+ * recorded, its `qualified_name` when the export gives one, `thin: true`
+ * when it is known only from a relation, and its `relation_count` when it has relations: the number of
+ * lines, one per relation role and other party, that the Relaciones
+ * section of its page lists. The explorer reads both for the relation
+ * lines and the tooltips.
+ *
+ * An entity known only from a relation and linked to too few descriptions
+ * for a page of its own (lib/thin-records.js) gets no shard and no entry in
+ * the index or the doc-entities maps. It stays in document-relations.json and
+ * desc-entity-lookup.json, marked `no_page`, and a relation towards it is
+ * marked `related_no_page` in the other person's shard, so that its name is
+ * printed without a link. So is a party entities.json has no record of.
  *
  * Each place in place-index.json carries `has_authority`: whether it has an
  * identifier for any resource in the site's list of external resources that
  * applies to places (lib/external-resources.js, which also reads
  * exports/vocabulary.json and hugo.toml). The place explorer counts it for
- * its authority facet when the map viewport filters the list.
+ * its authority facet when the map viewport filters the list. A place whose
+ * location has an `uncertainty_m` carries it as text, `uncertainty_label`
+ * (enrichment/place-uncertainty.js), for the tooltip of its marker.
  *
  * Guarded reads: each optional-module input is gated on the capability
  * manifest loaded from `zasqua.manifest.toml` at the instance root.
@@ -63,18 +88,52 @@
  * if the manifest was toggled between runs. Now both sides agree: the lookup
  * file is absent if and only if its module is disabled.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 const fs = require('fs');
 const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
+const { siteLanguage } = require('../lib/site-language.js');
+const { uncertaintyLabel } = require('./enrichment/place-uncertainty.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
+const { collectEntityRelations } = require('./enrichment/entity-relations.js');
+const { attributionOf, derivedSources, inverseRoles } = require('./enrichment/relation-certainty.js');
+const { buildDocumentRelations } = require('./enrichment/document-relations.js');
+const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
+const { vocabRolesByLang } = require('../lib/vocab-roles.js');
+const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
 const DEV_MODE = process.env.DEV_MODE === 'true';
 const DEV_LIMIT = parseInt(process.env.DEV_LIMIT || '500', 10);
+
+// The link fields the description page can show (design: the link model
+// agreed with Fisqua). Empty strings, nulls, empty maps and a zero sequence
+// are left out to keep desc-entity-lookup.json small, and so are a role as
+// written identical to the role code and a name as written identical to
+// the display name, which the page would hide anyway.
+const LINK_DISPLAY_FIELDS = [
+  'role_raw', 'name_as_recorded', 'honorific', 'role_note', 'attributes',
+  'related_to', 'relation_certainty', 'attribution_certainty',
+];
+
+function compactLink(link, displayName, derivedFrom) {
+  const out = { role: link.role ? String(link.role) : '' };
+  for (const field of LINK_DISPLAY_FIELDS) {
+    const v = link[field];
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'string' && v.trim() === '') continue;
+    if (field === 'role_raw' && String(v).trim().toLowerCase() === out.role.toLowerCase()) continue;
+    if (field === 'name_as_recorded' && String(v).trim() === displayName) continue;
+    if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) continue;
+    out[field] = v;
+  }
+  if (derivedFrom) out.derived_from = derivedFrom;
+  if (typeof link.sequence === 'number' && link.sequence !== 0) out.sequence = link.sequence;
+  return out;
+}
 
 /**
  * Run the guarded main logic with an explicit instance root.
@@ -109,12 +168,20 @@ async function runGuardedMain(instanceRoot) {
   let entityLinks = [];
   let entities = [];
   let byEntity = new Map();
+  // The links of each entity as the export gives them, for the shard fields
+  const rawByEntity = new Map();
   let refToEntities = new Map();
   let entityRoles = new Map();
   let entityShardCount = 0;
   let docEntitiesShardCount = 0;
   let entityCodesToWrite = [];
   let entityIndex = [];
+  // entity code → relation lines (enrichment/entity-relations.js)
+  let relationsByEntity = {};
+  let relationSources = new Map();
+  let relationInverses = new Map();
+  // Codes of the entities the site builds no page for
+  let withoutPage = new Set();
 
   if (!manifest.modules.entities) {
     console.log('[precompute-links] entities module disabled — skipping entity link shards');
@@ -128,10 +195,26 @@ async function runGuardedMain(instanceRoot) {
       );
     }
 
+    const entitiesPath = path.join(dataDir, 'entities.json');
+    if (!fs.existsSync(entitiesPath)) {
+      throw new Error(
+        `[entities] module enabled in manifest but ${entitiesPath} not found — ` +
+        'run zasqua validate to check your exports'
+      );
+    }
+    console.log(`[precompute-links] Reading ${entitiesPath}`);
+    entities = JSON.parse(fs.readFileSync(entitiesPath, 'utf8'));
+    console.log(`[precompute-links] entities.json: ${entities.length} records`);
+
     console.log(`[precompute-links] Reading ${entityLinksPath}`);
     const entityLinksRaw = fs.readFileSync(entityLinksPath, 'utf8');
     entityLinks = JSON.parse(entityLinksRaw);
     console.log(`[precompute-links] entity_links.json: ${entityLinks.length} records`);
+    withoutPage = loadCodesWithoutPage({ dataDir, instanceRoot: root, entities, entityLinks });
+    if (withoutPage.size) console.log(`[precompute-links] ${withoutPage.size} entities known only from a relation get no page`);
+
+    // The explorer draws no node for a code without a record
+    const recordCodes = new Set(entities.map(e => e.entity_code));
 
     // Group by entity_code, and simultaneously build a reference_code →
     // Set<entity_code> reverse map used by the doc-entities shard pass below.
@@ -139,7 +222,9 @@ async function runGuardedMain(instanceRoot) {
       const code = link.entity_code;
       if (!byEntity.has(code)) {
         byEntity.set(code, []);
+        rawByEntity.set(code, []);
       }
+      rawByEntity.get(code).push(link);
       byEntity.get(code).push({
         reference_code: link.reference_code,
         title: link.title,
@@ -150,11 +235,17 @@ async function runGuardedMain(instanceRoot) {
         // "1500-1602", "-1587") which is not chronological. `|| null` is
         // defensive for older exports that predate the backend change.
         date_start: link.date_start || null,
+        // "approximate" or "uncertain", copied from the description by the
+        // export; the timelines mark the date with it.
+        ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
+        // The other party of a relation; the role filters key such a link
+        // as "rel:<role>", apart from a document role with the same code.
+        ...(typeof link.related_to === 'string' && link.related_to.trim() ? { related_to: link.related_to.trim() } : {}),
       });
       const ref = link.reference_code;
-      if (ref) {
+      if (ref && recordCodes.has(code) && !withoutPage.has(code)) {
         if (!refToEntities.has(ref)) refToEntities.set(ref, new Set());
         refToEntities.get(ref).add(code);
       }
@@ -162,14 +253,31 @@ async function runGuardedMain(instanceRoot) {
 
     // Write per-entity shards
     const entityShardsDir = path.join(dataDir, 'entity-links');
+    // An entity with a shard from an earlier build of this exports/ may have
+    // no links or no page now, and its old shard would name entities that
+    // have none either.
+    fs.rmSync(entityShardsDir, { recursive: true, force: true });
     fs.mkdirSync(entityShardsDir, { recursive: true });
 
-    const entityCodes = Array.from(byEntity.keys());
+    const entityCodes = Array.from(byEntity.keys()).filter(code => !withoutPage.has(code));
     entityCodesToWrite = devMode ? entityCodes.slice(0, devLimit) : entityCodes;
+
+    // What the timeline shows of each link beyond the description: the
+    // rules for what repeats are the description page's.
+    const vocabularyPath = path.join(dataDir, 'vocabulary.json');
+    const vocabulary = fs.existsSync(vocabularyPath) ? JSON.parse(fs.readFileSync(vocabularyPath, 'utf8')) : null;
+    const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(root));
+    const nameByCode = new Map(entities.map(e => [e.entity_code, e.display_name]));
+    // For each derived relation, the role the document gives the other party
+    relationInverses = inverseRoles(vocabulary);
+    relationSources = derivedSources(entityLinks, vocabulary,
+      new Map(entities.filter(e => typeof e.gender === 'string' && e.gender).map(e => [e.entity_code, e.gender])));
 
     for (const code of entityCodesToWrite) {
       const shardPath = path.join(entityShardsDir, `${code}.json`);
-      fs.writeFileSync(shardPath, JSON.stringify(byEntity.get(code)));
+      const rows = byEntity.get(code);
+      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode, withoutPage, relationSources);
+      fs.writeFileSync(shardPath, JSON.stringify(rows.map((row, i) => ({ ...row, ...extra[i] }))));
       entityShardCount++;
       if (entityShardCount % 10000 === 0) {
         console.log(`[precompute-links] Wrote ${entityShardCount} entity-links shards...`);
@@ -190,6 +298,7 @@ async function runGuardedMain(instanceRoot) {
     // -----------------------------------------------------------------------
 
     const docEntitiesShardsDir = path.join(dataDir, 'doc-entities');
+    fs.rmSync(docEntitiesShardsDir, { recursive: true, force: true });
     fs.mkdirSync(docEntitiesShardsDir, { recursive: true });
 
     for (const code of entityCodesToWrite) {
@@ -228,20 +337,10 @@ async function runGuardedMain(instanceRoot) {
     }
     console.log(`[precompute-links] Computed roles for ${entityRoles.size} entities`);
 
-    const entitiesPath = path.join(dataDir, 'entities.json');
-    if (!fs.existsSync(entitiesPath)) {
-      throw new Error(
-        `[entities] module enabled in manifest but ${entitiesPath} not found — ` +
-        'run zasqua validate to check your exports'
-      );
-    }
-
-    console.log(`[precompute-links] Reading ${entitiesPath}`);
-    const entitiesRaw = fs.readFileSync(entitiesPath, 'utf8');
-    entities = JSON.parse(entitiesRaw);
-    console.log(`[precompute-links] entities.json: ${entities.length} records`);
-
-    entityIndex = entities.map(e => ({
+    // Each person's relation lines (role and other party), counted in the
+    // index for the explorer's tooltips, as the Relaciones section lists them
+    relationsByEntity = collectEntityRelations(entityLinks, relationSources);
+    entityIndex = entities.filter(e => !withoutPage.has(e.entity_code)).map(e => ({
       entity_code: e.entity_code,
       display_name: e.display_name,
       sort_name: e.sort_name,
@@ -249,13 +348,32 @@ async function runGuardedMain(instanceRoot) {
       date_earliest: e.date_earliest,
       date_latest: e.date_latest,
       primary_function: e.primary_function,
-      linked_description_count: (byEntity.get(e.entity_code) || []).length,
+      // Descriptions, each once however many of the entity's links it has
+      linked_description_count: new Set((byEntity.get(e.entity_code) || []).map(r => r.reference_code)).size,
       roles: Array.from(entityRoles.get(e.entity_code) || []),
+      // Only when recorded, so the index grows by what the data carries;
+      // the explorer reads gender for the relation phrase's form
+      ...(e.gender ? { gender: e.gender } : {}),
+      // The name for where the person stands alone, «Juana, hija de …»
+      ...(typeof e.qualified_name === 'string' && e.qualified_name.trim() ? { qualified_name: e.qualified_name.trim() } : {}),
+      ...(e.known_only_from_relation === true ? { thin: true } : {}),
+      ...((relationsByEntity[e.entity_code] || []).length
+        ? { relation_count: relationsByEntity[e.entity_code].length } : {}),
     }));
 
     const entityIndexPath = path.join(dataDir, 'entity-index.json');
     fs.writeFileSync(entityIndexPath, JSON.stringify(entityIndex));
     console.log(`[precompute-links] Wrote entity-index.json with ${entityIndex.length} records`);
+
+    // Written even without relations, so the graphs find the file
+    const documentRelations = buildDocumentRelations(relationsByEntity, {
+      relationGroups: linkCtx.relationGroups,
+      entityByCode: new Map(entities.map(e => [e.entity_code, e])),
+      withoutPage,
+      inverseRoles: relationInverses,
+    });
+    fs.writeFileSync(path.join(dataDir, 'document-relations.json'), JSON.stringify(documentRelations));
+    console.log(`[precompute-links] Wrote document-relations.json with ${Object.keys(documentRelations.documents).length} descriptions`);
   }
 
   // -------------------------------------------------------------------------
@@ -305,8 +423,12 @@ async function runGuardedMain(instanceRoot) {
         title: link.title,
         date_expression: link.date_expression,
         date_start: link.date_start || null,
+        // "approximate" or "uncertain", copied from the description by the
+        // export; the timelines mark the date with it.
+        ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
+        ...(attributionOf([link]) ? { attribution_certainty: attributionOf([link]) } : {}),
       });
     }
     if (nullPlaceCount > 0) {
@@ -348,6 +470,7 @@ async function runGuardedMain(instanceRoot) {
     console.log(`[precompute-links] places.json: ${places.length} records`);
 
     const externalResources = loadExternalResources({ dataDir, instanceRoot: root });
+    const { locale } = siteLanguage(manifest);
     const placeIndexAll = places.map(p => ({
       id: p.id,
       display_name: p.display_name,
@@ -359,6 +482,8 @@ async function runGuardedMain(instanceRoot) {
       // applies to places; the explorer counts it for the authority facet.
       has_authority: hasExternalId(p, 'place', externalResources),
       linked_description_count: (byPlace.get(p.place_code) || []).length,
+      // Left out of the file when undefined
+      uncertainty_label: uncertaintyLabel(p, locale) || undefined,
     }));
 
     // Exclude coordinate-less singletons from the explorer index —
@@ -396,7 +521,12 @@ async function runGuardedMain(instanceRoot) {
   // exports/ directory. Now both sides agree: file absent ↔ module disabled.
   // -------------------------------------------------------------------------
 
-  // 5a. Entity enriched reverse lookup — only when entities module is enabled
+  // 5a. Entity enriched reverse lookup — only when entities module is enabled.
+  // Each description maps to its people in export order, and each person
+  // keeps every one of their links to the description (a person can hold
+  // several roles in one document). A link carries its role and only the
+  // display fields that hold a value; scripts/enrichment/link-enrichment.js
+  // decides what the description page shows.
   let descToEntitiesSize = 0;
   if (manifest.modules.entities) {
     const entityByCode = new Map(entities.map(e => [e.entity_code, e]));
@@ -409,19 +539,20 @@ async function runGuardedMain(instanceRoot) {
       const entMap = descToEntities.get(refCode);
       if (!entMap.has(code)) {
         const ent = entityByCode.get(code);
-        entMap.set(code, {
+        const entry = {
           code,
           display_name: ent ? ent.display_name : code,
           entity_type: ent ? ent.entity_type : 'person',
-          roles: [],
-        });
+          links: [],
+        };
+        // The gender code chooses the form of a relation label; null or
+        // absent means not recorded.
+        if (ent && typeof ent.gender === 'string' && ent.gender) entry.gender = ent.gender;
+        if (!ent || withoutPage.has(code)) entry.no_page = true;
+        entMap.set(code, entry);
       }
-      if (link.role) {
-        const entry = entMap.get(code);
-        if (!entry.roles.includes(link.role)) {
-          entry.roles.push(link.role);
-        }
-      }
+      const person = entMap.get(code);
+      person.links.push(compactLink(link, person.display_name, relationSources.get(link)));
     }
 
     const descEntityLookup = {};
@@ -431,6 +562,9 @@ async function runGuardedMain(instanceRoot) {
 
     const descEntityLookupPath = path.join(dataDir, 'desc-entity-lookup.json');
     fs.writeFileSync(descEntityLookupPath, JSON.stringify(descEntityLookup));
+    // Each person's relations across descriptions, for the Relaciones
+    // section of the entity page (enrichment/entity-relations.js).
+    fs.writeFileSync(path.join(dataDir, 'entity-relations.json'), JSON.stringify(relationsByEntity));
     descToEntitiesSize = descToEntities.size;
     console.log(`[precompute-links] Wrote enriched desc-entity-lookup.json with ${descToEntities.size} keys`);
   } else {
@@ -454,13 +588,18 @@ async function runGuardedMain(instanceRoot) {
         placeMap.set(code, {
           place_code: code,
           display_name: pl ? pl.display_name : code,
+          links: [],
         });
       }
+      placeMap.get(code).links.push(link);
     }
 
     const descPlaceLookup = {};
     for (const [refCode, placeMap] of descToPlaces) {
-      descPlaceLookup[refCode] = Array.from(placeMap.values());
+      descPlaceLookup[refCode] = Array.from(placeMap.values(), ({ links, ...place }) => {
+        const attribution = attributionOf(links);
+        return attribution ? { ...place, attribution } : place;
+      });
     }
 
     const descPlaceLookupPath = path.join(dataDir, 'desc-place-lookup.json');
@@ -487,7 +626,7 @@ async function runGuardedMain(instanceRoot) {
 
 module.exports = { runGuardedMain };
 
-// Version: v1.7.0
+// Version: v1.8.0
 
 if (require.main === module) {
   runGuardedMain().catch(err => {

@@ -194,7 +194,7 @@ es:
       show: true
       required: false
     - key: location_of_originals
-      label: "Localización de los originales"
+      label: "Existencia y localización de los originales"
       section: related
       render: plain
       show: true
@@ -206,7 +206,13 @@ es:
       show: true
       required: false
     - key: related_materials
-      label: "Materiales relacionados"
+      label: "Unidades de descripción relacionadas"
+      section: related
+      render: plain
+      show: true
+      required: false
+    - key: publication_note
+      label: "Nota de publicaciones"
       section: related
       render: plain
       show: true
@@ -218,7 +224,7 @@ es:
       show: true
       required: false
     - key: finding_aids
-      label: "Instrumentos de consulta"
+      label: "Instrumentos de descripción"
       section: notes
       render: plain
       show: true
@@ -375,7 +381,7 @@ en:
       show: true
       required: false
     - key: location_of_originals
-      label: "Location of originals"
+      label: "Existence and location of originals"
       section: related
       render: plain
       show: true
@@ -387,7 +393,13 @@ en:
       show: true
       required: false
     - key: related_materials
-      label: "Related materials"
+      label: "Related units of description"
+      section: related
+      render: plain
+      show: true
+      required: false
+    - key: publication_note
+      label: "Publication note"
       section: related
       render: plain
       show: true
@@ -405,4 +417,4 @@ en:
       show: true
       required: false
 
-# Version: v1.6.0
+# Version: v1.8.0

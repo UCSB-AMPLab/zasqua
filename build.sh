@@ -51,7 +51,7 @@
 #   DEV_LIMIT       — integer cap on records processed by generate-content.js
 #                     (fast local iteration; leave unset for full-corpus)
 #
-# Version: v1.7.0
+# Version: v1.8.0
 set -euo pipefail
 
 # Resolve ENGINE_ROOT: default to the directory that contains this script,
@@ -183,6 +183,7 @@ mkdir -p static/data
 # unconditionally), so it is cleaned and re-copied on every build.
 rm -rf static/data/children \
        static/data/entity-links static/data/doc-entities static/data/entity-index.json \
+       static/data/document-relations.json \
        static/data/place-links static/data/place-index.json
 # children/ is always derived at build time (see Stage 2)
 cp -r exports/children static/data/children
@@ -191,6 +192,7 @@ if [ "$MODULE_ENTITIES" = "true" ]; then
   [ -d exports/entity-links  ] && cp -r exports/entity-links  static/data/entity-links
   [ -d exports/doc-entities  ] && cp -r exports/doc-entities  static/data/doc-entities
   [ -f exports/entity-index.json ] && cp exports/entity-index.json static/data/entity-index.json
+  [ -f exports/document-relations.json ] && cp exports/document-relations.json static/data/document-relations.json
 fi
 # Place artifacts: only when places module is enabled
 if [ "$MODULE_PLACES" = "true" ]; then
@@ -219,8 +221,26 @@ EXEC_ALLOW=$(node "$ENGINE_ROOT/lib/hugo-exec-allow.js" "${INSTANCE_ROOT:-$(pwd)
 if [ -n "$EXEC_ALLOW" ]; then
   export HUGO_SECURITY_EXEC_ALLOW="$EXEC_ALLOW"
 fi
+# Hugo 0.171 and later render Markdown links through a built-in link hook
+# unless a site says otherwise. Through markdownify, which the prose fields
+# and the citation use, the hook resolves a fragment link against the home
+# page and leaves character references such as "&amp;" undecoded, so the
+# engine sets markup.goldmark.renderHooks.link.useEmbedded to "never"
+# through Hugo's environment override. It does so only when neither the
+# environment nor the site's own Hugo configuration sets the value;
+# lib/hugo-link-hook.js makes the decision, and lib/pipeline.js applies the
+# same rule for `zasqua dev`.
+LINK_HOOK=$(node "$ENGINE_ROOT/lib/hugo-link-hook.js" "${INSTANCE_ROOT:-$(pwd)}" production)
+if [ -n "$LINK_HOOK" ]; then
+  export HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED="$LINK_HOOK"
+fi
 echo "=== Stage 6: hugo --minify ==="
 hugo --minify
+
+# Hugo writes into public/ without deleting what is there. This removes the
+# entity pages and shards of an earlier build that the site no longer has,
+# once Hugo has succeeded, so a failed build leaves the earlier one alone.
+node "$ENGINE_ROOT/scripts/remove-old-output.js"
 
 # ---- Stage 7: Pagefind indices (Node API) ----
 # The Node-API generator reads enriched JSON under assets/hugo-data/ and
@@ -242,4 +262,4 @@ echo "=== Build complete ==="
 echo "Pages:     $(find public -name 'index.html' | wc -l)"
 echo "Site size: $(du -sh public | cut -f1)"
 
-# Version: v1.7.0
+# Version: v1.8.0

@@ -6,9 +6,10 @@
   with viewport toggle + search + facets, and a results column driven
   by Pagefind.
 
-  The place-count-live span is computed from places.json at build time
-  via lang.FormatNumber. JS overrides it with the live Pagefind-indexed
-  count once the index is ready.
+  The number of places in the intro is counted from places.json at build
+  time: the places the explorer lists, which are those with coordinates or
+  with more than one linked description, the rule
+  scripts/generate-pagefind-indices.js builds the places index by.
 
   Data attributes: data-place-types carries vocab.placeTypes as JSON;
   data-i18n carries the merged client-i18n blob (shared chrome dict from
@@ -31,7 +32,7 @@
   The engine names no place code, so a site without the setting shows
   the intro without the examples or the word that introduces them.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 
@@ -47,7 +48,11 @@
 {{ with resources.Get "hugo-data/places.json" }}
   {{ $places = . | transform.Unmarshal }}
 {{ end }}
-{{ $placeCount := len $places }}
+{{ $placeCount := 0 }}
+{{ range $places }}
+  {{ $hasCoords := and (ne .latitude nil) (ne .longitude nil) }}
+  {{ if or $hasCoords (gt (._linked_count | default 0) 1) }}{{ $placeCount = add $placeCount 1 }}{{ end }}
+{{ end }}
 
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <div class="container">
@@ -61,7 +66,7 @@
 
   <header class="explorer-page-header">
     <h1 class="explorer-page-title">{{ i18n "place.explorerTitle" }}</h1>
-    <p class="explorer-page-intro">{{ replace (i18n "place.explorerIntro" (dict "Site" site.Title)) "{count}" (printf `<strong id="place-count-live">%s</strong>` (lang.FormatNumber 0 $placeCount)) | safeHTML }}
+    <p class="explorer-page-intro">{{ replace (i18n "place.explorerIntro" (dict "Site" site.Title)) "{count}" (printf `<strong>%s</strong>` (lang.FormatNumber 0 $placeCount)) | safeHTML }}
       {{- $examples := partial "example-links.html" (dict
             "items" site.Params.place_examples
             "attr"  "data-place"
@@ -156,6 +161,6 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/place-explorer.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/place-explorer.js" "/js/place-explorer.js" }}"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

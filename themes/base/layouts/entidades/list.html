@@ -4,16 +4,24 @@
   Renders the entity explorer page: a force-graph panel on top, a
   selected-entity card, a filter column with viewport toggle + search
   + facets, and a results column driven by Pagefind. All interactivity
-  lives in the accompanying JS files (infinite-bipartite-explorer.js
-  + entity-explorer.js + this page's inline IIFE).
+  lives in the accompanying JS files (relations.js,
+  document-relations.js, relation-paths.js and relation-panel.js, loaded
+  first, + infinite-bipartite-explorer.js + entity-explorer.js +
+  entidades-wiring.js).
 
   Data attributes on the #entity-explorer host carry the render-time
   vocabulary so the client controller never hardcodes a label:
   data-entity-types (vocab.entityTypes, keyed by entity_type code),
-  data-role-labels (vocab.roles, the role display table),
+  data-role-labels (vocab.filterRoleLabels: the role display table, plus
+  "rel:<code>" for relation roles),
   data-role-group-labels (vocab.roleGroups, the accordion headers keyed
   by the English group IDs entity-explorer.js uses), and data-role-groups
-  (vocab.roleGroupOrder, the ordered groups and their member roles). Each is
+  (vocab.roleGroupFilter, the ordered groups with their document roles
+  and their relation roles as "rel:<code>"), and data-relation-forms
+  (vocab.relationForms, the label forms and connector of each relation
+  role, for the relation lines in the selected-entity card) with
+  data-relation-labels (vocab.relationRoles, the standalone label of each
+  relation role, for a role without forms). Each is
   emitted via printf + safeHTMLAttr to preserve raw double quotes.
 
   Vocab source: _partials/vocab.html, which applies the export's
@@ -22,12 +30,15 @@
   so each escapes the apostrophe as \u0027 after jsonify.
 
   The sibling #graph-container host (read by
-  infinite-bipartite-explorer.js) carries its own data-role-labels and
-  data-entity-type-labels (both from vocab.yaml, keyed by code) plus a
-  data-i18n blob with the legend items, tooltip/expand strings, and
-  graph.* count strings (linkedDocs, docsMore, loadNextBatch, refocus,
-  overflowDocs) and the connectedTo {one,other} plural. The bipartite
-  graph reads every string blob-only, no Spanish fallback.
+  infinite-bipartite-explorer.js) carries its own data-role-labels
+  (vocab.filterRoleLabels) and data-entity-type-labels (keyed by code) plus a
+  data-i18n blob with the legend items, tooltip strings, and
+  graph.* count strings (docsMore, loadNextBatch, overflowDocs,
+  moreRelations) and the linkedDocs and relationCount {one,other}
+  plurals, and the same data-relation-forms and
+  data-relation-labels for the relation lines in the document tooltip
+  and the roles under the names of a lit path. The bipartite graph reads
+  every string blob-only, no Spanish fallback.
 
   The single data-i18n blob is built by merging the shared chrome dict
   (_partials/i18n-blob.html — clearFilters, viewAll, sortBy, pagination,
@@ -37,8 +48,8 @@
   string from this single-source blob with no Spanish fallback;
   Spanish lives only in es.toml, mirrored in en.toml.
 
-  The entity-count-live span starts at a baseline string; JS overrides
-  this with the live Pagefind-indexed count once the index is ready.
+  The number of entities in the intro is counted from entities.json at
+  build time: one page and one entry in the search index per record.
 
   The empty state shows the site's logo (site.Params.logo) when one is
   set, and a run of example entities from site.Params.entity_examples,
@@ -47,7 +58,7 @@
   until it sets them, and the sentence introducing the examples is left
   out with them.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 
@@ -58,6 +69,10 @@
 {{ define "main" }}
 {{/* Labels and role groups: bundled vocab with the export's vocabulary.json applied */}}
 {{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
+{{ $entityCount := 0 }}
+{{ with resources.Get "hugo-data/entities.json" }}
+  {{ $entityCount = len (. | transform.Unmarshal) }}
+{{ end }}
 {{ $i18n := partial "i18n-blob.html" . }}
 {{ $i18n = merge $i18n (dict
   "calculatingTotal"    (i18n "entity.calculatingTotal")
@@ -78,6 +93,12 @@
   "errorTitle"          (i18n "entity.errorTitle")
   "errorHint"           (i18n "entity.errorHint")
   "focalRoleTitle"      (i18n "entity.focalRoleTitle")
+  "cardRelations"       (i18n "entity.cardRelations")
+  "relationCount"       (dict "one" (i18n "graph.relationCount" 1) "other" (i18n "graph.relationCount" 2))
+  "connectedTo"         (dict "one" (i18n "graph.connectedTo" 1) "other" (i18n "graph.connectedTo" 2))
+  "expand"              (i18n "graph.expand")
+  "certainty"           (partial "certainty-i18n.html" .)
+  "thinLabel"           (i18n "entity.thinLabel")
   "facetEntityType"     (i18n "entity.facetEntityType")
   "facetPrimaryFunction" (i18n "entity.facetPrimaryFunction")
   "filterToggle"        (i18n "entity.filterToggle")
@@ -97,32 +118,34 @@
 
   <header class="explorer-page-header">
     <h1 class="explorer-page-title">{{ i18n "entity.explorerTitle" }}</h1>
-    <p class="explorer-page-intro">{{ replace (i18n "entity.explorerIntro" (dict "Site" site.Title)) "{count}" `<strong id="entity-count-live">92.042</strong>` | safeHTML }}</p>
+    <p class="explorer-page-intro">{{ replace (i18n "entity.explorerIntro" (dict "Site" site.Title)) "{count}" (printf `<strong>%s</strong>` (lang.FormatNumber 0 $entityCount)) | safeHTML }}</p>
   </header>
 
   <div class="explorer-grid">
 
     <section class="explorer-graph-panel entity-graph-frame">
       <div id="graph-container" style="width:100%;height:100%"
-           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify (dict
-             "connectedTo"          (dict "one" (i18n "graph.connectedTo" 1) "other" (i18n "graph.connectedTo" 2))
-             "expand"               (i18n "graph.expand")
              "loading"              (i18n "graph.loading")
              "viewportFilterLabel"  (i18n "entity.viewportFilterLabel")
              "viewportFilterActive" (i18n "entity.viewportFilterActive")
              "exploreAll"           (i18n "entity.exploreAll")
-             "linkedDocs"           (i18n "graph.linkedDocs")
+             "linkedDocs"           (dict "one" (i18n "graph.linkedDocs" 1) "other" (i18n "graph.linkedDocs" 2))
              "docsMore"             (i18n "graph.docsMore")
              "loadNextBatch"        (i18n "graph.loadNextBatch")
-             "refocus"              (i18n "graph.refocus")
              "overflowDocs"         (i18n "graph.overflowDocs")
              "legendPerson"         (i18n "entity.legend.person")
              "legendCorporateFamily" (i18n "entity.legend.corporateFamily")
              "legendDocExpandable"  (i18n "entity.legend.docExpandable")
              "legendDocPlain"       (i18n "entity.legend.docPlain")
              "dateConnector"        (i18n "ui.dateConnector")
+             "relationCount"        (dict "one" (i18n "graph.relationCount" 1) "other" (i18n "graph.relationCount" 2))
+             "moreRelations"        (i18n "graph.moreRelations")
+             "certainty"            (partial "certainty-i18n.html" .)
            ) | replaceRE "'" `\u0027`) | safeHTMLAttr }}></div>
       <div id="graph-legend" class="graph-legend"></div>
       <div id="graph-tooltip" class="graph-tooltip" style="display:none"></div>
@@ -175,10 +198,12 @@
 
     <div class="explorer-results-col">
       <div id="entity-explorer"
+           {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-types='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
-           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.roles) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
-           {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupOrder) "'" `\u0027`) | safeHTMLAttr }}
+           {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify $i18n | replaceRE "'" `\u0027`) | safeHTMLAttr }}></div>
     </div>
 
@@ -188,8 +213,12 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/infinite-bipartite-explorer.js"></script>
-  <script src="/js/entity-explorer.js"></script>
-  <script src="/js/entidades-wiring.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relations.js" "/js/relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/document-relations.js" "/js/document-relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-paths.js" "/js/relation-paths.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-panel.js" "/js/relation-panel.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/infinite-bipartite-explorer.js" "/js/infinite-bipartite-explorer.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/entity-explorer.js" "/js/entity-explorer.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/entidades-wiring.js" "/js/entidades-wiring.js" }}"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

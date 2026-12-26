@@ -1171,6 +1171,170 @@
     margin-bottom: 1rem;
   }
 
+  /* Description page, "Personas y entidades relacionadas": one row per
+     person with every link (_partials/entity-links.html). Values from the
+     1.8.0 design mockups. */
+  .entity-link-row {
+    margin-bottom: 1rem;
+    line-height: 1.45;
+  }
+
+  .entity-link-name {
+    font-weight: 500;
+    @apply text-stone-900;
+  }
+
+  a.entity-link-name {
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
+  a.entity-link-name:hover {
+    color: var(--color-primary-light);
+  }
+
+  .entity-link-roles {
+    font-size: 0.875rem;
+    @apply text-stone-700;
+  }
+
+  .entity-link-role {
+    font-style: italic;
+    @apply text-stone-500;
+  }
+
+  .entity-link-relation {
+    @apply text-stone-700;
+  }
+
+  .entity-link-relation a {
+    @apply text-stone-900;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
+  .entity-link-relation a:hover {
+    color: var(--color-primary-light);
+  }
+
+  /* Notice line on the page of a person known only from a relation */
+  .entity-thin-notice { display: flex; gap: 0.4rem; align-items: flex-start; font-size: 0.875rem; line-height: 1.45; color: var(--color-stone-500); margin: 0 0 1rem; }
+  .entity-thin-notice .material-symbols-outlined { font-size: 18px; color: var(--color-stone-400); margin-top: 1px; }
+  .entity-thin-notice a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); text-underline-offset: 2px; }
+
+  /* Signs for how certain a relation is, and the line explaining them.
+     .cert-text is the sign's meaning for screen readers. */
+  .cert-sign { color: var(--color-stone-500); font-style: normal; text-decoration: none; cursor: help; }
+  .cert-sign-q { font-size: 0.8em; margin-left: 0.15rem; }
+  .cert-bracket { color: var(--color-stone-400); }
+  .cert-derived-sign { font-size: 0.85em; margin-left: 0.2rem; }
+  .cert-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .cert-key { font-size: 0.75rem; color: var(--color-stone-500); border-top: 1px solid var(--color-stone-200); margin: 0.75rem 0 0; padding-top: 6px; }
+
+  /* Relaciones section of the entity page: one line per relation and other
+     party, the attesting descriptions under it, grouped by role group. */
+  .entity-relations { list-style: none; margin: 0; padding: 0; }
+  .entity-relation { padding: 0.6rem 0; border-bottom: 1px solid var(--color-stone-100); }
+  .entity-relation:first-child { padding-top: 0; }
+  .entity-relation-phrase { font-size: 0.9375rem; color: var(--color-stone-900); }
+  .entity-relation-phrase a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); text-underline-offset: 2px; }
+  .entity-relation-phrase a:hover { color: var(--color-primary-light); }
+  .entity-relation-docs { margin: 0.25rem 0 0; padding: 0; list-style: none; font-size: 0.8125rem; }
+  .entity-relation-docs li { margin: 0.15rem 0; color: var(--color-stone-500); }
+  .entity-relation-docs a { color: var(--color-primary); text-decoration: none; }
+  .entity-relation-docs a:hover { text-decoration: underline; }
+  .entity-relation-docs .ref { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.72rem; color: var(--color-stone-400); margin-left: 0.3rem; }
+  .entity-relation-count { font-size: 0.75rem; color: var(--color-stone-500); margin-left: 0.35rem; }
+  .entity-relation-group { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-stone-500); margin: 1rem 0 0.4rem; }
+  .entity-relation-group:first-of-type { margin-top: 0; }
+  .entity-relation-more > summary { font-size: 0.8125rem; color: var(--color-primary); cursor: pointer; margin-top: 0.25rem; }
+  .entity-relation-more > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+  /* Words after a linked name whose link is not certain */
+  .attribution-mark { font-size: 0.8125rem; @apply text-stone-500; }
+
+  .attribution-mark .sep,
+  .entity-link-roles .sep,
+  .entity-link-meta .sep,
+  .entity-link-more > summary .sep {
+    @apply text-stone-300;
+    margin: 0 0.35rem;
+  }
+
+  /* A space precedes this one */
+  .attribution-mark .sep { margin-left: 0.1rem; }
+
+  .entity-link-asrecorded,
+  .entity-link-meta,
+  .entity-link-note {
+    font-size: 0.8125rem;
+    @apply text-stone-500;
+    margin-top: 0.15rem;
+  }
+
+  .entity-link-asrecorded q {
+    quotes: "\00AB" "\00BB";
+    @apply text-stone-700;
+  }
+
+  .entity-link-note {
+    font-style: italic;
+  }
+
+  /* One line per declared link attribute: the deployment's label, then the
+     values as written. */
+  .entity-link-attrs {
+    margin-top: 0.15rem;
+  }
+
+  .entity-link-attr {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    @apply text-stone-700;
+  }
+
+  .entity-link-attr-label {
+    @apply text-stone-500;
+    margin-right: 0.35rem;
+  }
+
+  /* Bare rows beyond the threshold, listed by name in a closed fold. */
+  .entity-link-more > summary {
+    cursor: pointer;
+    font-size: 0.875rem;
+    color: var(--color-primary);
+    list-style: none;
+    padding: 0.25rem 0;
+  }
+
+  .entity-link-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .entity-link-more > summary:hover {
+    color: var(--color-primary-light);
+  }
+
+  .entity-link-more > summary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .entity-link-inline-list {
+    font-size: 0.875rem;
+    @apply text-stone-700;
+    line-height: 1.7;
+  }
+
+  .entity-link-inline-list a {
+    @apply text-stone-900;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
   .detail-label {
     font-weight: 600;
     @apply text-stone-900;
@@ -1182,6 +1346,16 @@
     @apply text-stone-500;
   }
 
+  /* A value with several paragraphs (text-value.html) */
+  .detail-value-text {
+    display: block;
+  }
+
+  .detail-value-text p + p,
+  ul.detail-list p + p {
+    margin-top: 0.5em;
+  }
+
   .detail-value-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.85em;
@@ -1190,6 +1364,24 @@
   ul.detail-list {
     margin: 0;
     padding-left: 1.2em;
+  }
+
+  /* Links to related descriptions: the reference code under each title */
+  ul.related-descriptions {
+    padding-left: 0;
+  }
+
+  ul.related-descriptions li + li {
+    margin-top: 0.6em;
+  }
+
+  ul.related-descriptions .detail-value-mono,
+  ul.related-descriptions + .detail-value {
+    display: block;
+  }
+
+  ul.related-descriptions + .detail-value {
+    margin-top: 0.6em;
   }
 
   /* ====================
@@ -3226,7 +3418,8 @@
 
   .graph-legend {
     display: flex;
-    gap: 16px;
+    flex-wrap: wrap;
+    gap: 6px 16px;
     padding: 8px 12px;
     font-size: 0.72rem;
     @apply text-stone-500;
@@ -3249,6 +3442,29 @@
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
     pointer-events: none;
+  }
+
+  /* On a narrow screen the card would cover much of the graph, so the
+     legend takes its own rows under it. */
+  @media (max-width: 767px) {
+    .explorer-graph-panel {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .explorer-graph-panel #graph-container {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .explorer-graph-panel .graph-legend {
+      position: static;
+      flex-direction: row;
+      gap: 6px 16px;
+      border-width: 1px 0 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
   }
 
   .graph-legend-item {
@@ -3514,6 +3730,126 @@
     text-decoration: underline;
   }
 
+  /* A document in the selected-entity card */
+  .selected-document-title {
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--color-stone-900, #1c1917);
+    text-decoration: none;
+  }
+
+  .selected-document-title:hover {
+    text-decoration: underline;
+  }
+
+  .selected-document-meta {
+    margin-top: 8px;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--color-stone-500, #78716c);
+    overflow-wrap: anywhere;
+  }
+
+  .selected-document-expand {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-stone-100, #f5f5f4);
+    font-size: 0.8125rem;
+    color: var(--color-stone-700, #44403c);
+  }
+
+  /* The relations beside the entity graphs (js/relation-panel.js): a
+     person's under each document, a document's one per pair of people. A
+     row is a button that leaves only its path lit. */
+  .relation-panel {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-stone-100, #f5f5f4);
+    font-family: var(--font-sans);
+  }
+
+  .relation-panel-heading {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-stone-500, #78716c);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .relation-panel-document {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--color-stone-600, #57534e);
+    cursor: pointer;
+  }
+
+  .relation-panel-document strong {
+    font-weight: 600;
+    color: var(--color-stone-900, #1c1917);
+  }
+
+  .relation-panel-document:hover span {
+    text-decoration: underline;
+  }
+
+  .relation-panel-row {
+    display: block;
+    width: calc(100% + 16px);
+    margin: 2px -8px 0;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--color-stone-900, #1c1917);
+  }
+
+  button.relation-panel-row {
+    cursor: pointer;
+  }
+
+  button.relation-panel-row:hover {
+    background: var(--color-stone-100, #f5f5f4);
+  }
+
+  button.relation-panel-row[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+    color: var(--color-primary-deep);
+    font-weight: 500;
+  }
+
+  /* What is selected in the entity page's graph, under its legend */
+  .entity-graph-panel {
+    position: relative;
+    padding: 14px 44px 16px 16px;
+    border-top: 1px solid var(--color-stone-200, #e7e5e4);
+    background: #fff;
+    border-radius: 0 0 6px 6px;
+  }
+
+  .entity-graph-panel[hidden] {
+    display: none;
+  }
+
+  .entity-graph-panel-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+
   /* Focal-card documentary-role facet */
   .focal-role-facet {
     margin-top: 16px;
@@ -3742,7 +4078,7 @@
     }
 
     .explorer-graph-panel {
-      height: 360px;
+      height: 420px;
     }
   }
 
@@ -3847,6 +4183,29 @@
     @apply text-stone-400;
     margin-top: 4px;
   }
+
+  /* One card per description: a badge per role, the relation phrases, the
+     name as written, and the rest in the «Más datos» fold. */
+  .timeline-role-badge + .timeline-role-badge { margin-left: 4px; }
+  .timeline-attribution { font-size: 0.75rem; color: var(--color-stone-500); margin-left: 4px; }
+  p.timeline-attribution { margin: 0 0 4px; }
+  .timeline-relation { font-size: 0.8rem; color: var(--color-stone-700); margin: 0 0 4px; }
+  .timeline-relation a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); }
+  .timeline-asrecorded { font-size: 0.75rem; color: var(--color-stone-500); margin-top: 4px; }
+  .timeline-asrecorded q { quotes: "«" "»"; color: var(--color-stone-700); }
+  .timeline-meta { font-size: 0.75rem; color: var(--color-stone-600); margin-top: 4px; }
+  .timeline-meta .sep { color: var(--color-stone-300); margin: 0 0.3rem; }
+  .timeline-attrs { margin-top: 0.15rem; }
+  .timeline-attr { font-size: 0.75rem; line-height: 1.4; color: var(--color-stone-700); margin-top: 2px; }
+  .timeline-attr-label { color: var(--color-stone-500); margin-right: 0.35rem; }
+  .timeline-note { font-size: 0.75rem; color: var(--color-stone-500); font-style: italic; margin-top: 3px; }
+  .timeline-details { margin-top: 6px; font-size: 0.75rem; }
+  .timeline-details > summary { cursor: pointer; color: var(--color-stone-500); list-style: none; display: inline-flex; align-items: center; gap: 2px; }
+  .timeline-details > summary::-webkit-details-marker { display: none; }
+  .timeline-details > summary .material-symbols-outlined { font-size: 16px; transition: transform 0.2s; }
+  .timeline-details[open] > summary .material-symbols-outlined { transform: rotate(180deg); }
+  .timeline-details > summary:hover { color: var(--color-primary-light); }
+  .timeline-details > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
   .timeline-no-date {
     font-size: 0.72rem;
@@ -4004,6 +4363,24 @@
   }
   .graph-tooltip.is-hover .graph-tooltip-role,
   .graph-tooltip.is-hover .graph-tooltip-ref {
+    color: #a8a29e; /* stone-400 */
+  }
+  /* A count below the lines: descriptions, linked documents */
+  .graph-tooltip-meta {
+    font-size: 0.72rem;
+    line-height: 1.35;
+    margin-top: 3px;
+  }
+  /* A relation of the focal entity, or its relation count */
+  .graph-tooltip-relation {
+    font-size: 0.8rem;
+    margin-top: 3px;
+    line-height: 1.35;
+  }
+  .graph-tooltip.is-hover .graph-tooltip-relation {
+    color: #fafaf9;
+  }
+  .graph-tooltip.is-hover .graph-tooltip-relation--more {
     color: #a8a29e; /* stone-400 */
   }
   .graph-tooltip.is-hover .graph-tooltip-name a {
@@ -4255,4 +4632,4 @@
   border-top-color: rgba(28, 25, 23, 0.95);
 }
 
-/* Version: v1.6.0 */
+/* Version: v1.8.0 */

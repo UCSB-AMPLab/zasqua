@@ -41,7 +41,7 @@
   and the publisher record; each falls back or is omitted when its field is
   empty, so a 1.0 export without them builds as before.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -50,6 +50,9 @@
 {{ $profile := partial "resolve-profile.html" . }}
 {{ $levelLabel := index $profile.levels .Params.description_level }}
 {{ if not $levelLabel }}{{ $levelLabel = .Params.description_level }}{{ end }}
+{{/* The date with its certainty mark ("ca. …", "… [?]"), for the header,
+     the date field and the citation. */}}
+{{ $dateShown := partial "date-mark.html" (dict "text" .Params.date_formatted "certainty" .Params.date_certainty) }}
 
 {{/* Breadcrumb */}}
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -57,7 +60,7 @@
     <a href="/">{{ i18n "breadcrumb.home" }}</a>
     {{ range .Params.ancestor_chain }}
       <span class="breadcrumb-separator">&rsaquo;</span>
-      <a href="/{{ .reference_code }}/">{{ .title }}</a>
+      <a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title }}</a>
     {{ end }}
     <span class="breadcrumb-separator">&rsaquo;</span>
     <span>{{ .Title }}</span>
@@ -70,7 +73,7 @@
     <h1 class="detail-title font-sans font-semibold text-stone-900">{{ .Title }}</h1>
     <div class="detail-meta text-sm text-stone-500">
       <span class="level-badge">{{ $levelLabel }}</span>
-      {{ with .Params.date_formatted }} &middot; {{ . }}{{ end }}
+      {{ with $dateShown }} &middot; {{ . }}{{ end }}
       &middot; <span class="detail-value-mono">{{ .Params.reference_code }}</span>
     </div>
   </div>
@@ -117,6 +120,7 @@
           {{ if not (in (slice "description" "bibliographic") .section) }}{{ continue }}{{ end }}
 
           {{ $value := index $page.Params .key }}
+          {{ if eq .key "date_formatted" }}{{ $value = $dateShown }}{{ end }}
           {{/* Skip empty non-required fields */}}
           {{ if and (not .required) (not $value) }}{{ continue }}{{ end }}
 
@@ -142,19 +146,7 @@
         {{ if $currentSection }}</div>{{ end }}
 
         {{/* Section: Personas y entidades — cross-standard, not a profile field */}}
-        {{ if and .Params.entity_links (gt (len .Params.entity_links) 0) }}
-          <div class="detail-section">
-            <h3>{{ i18n "description.entitiesHeader" }}</h3>
-            {{ range .Params.entity_links }}
-              <div class="detail-field">
-                <a href="/{{ .entity_code }}/">{{ .display_name }}</a>
-                {{ with .role_label }}
-                 &mdash; <em class="text-stone-400">{{ . }}</em>
-                {{ end }}
-              </div>
-            {{ end }}
-          </div>
-        {{ end }}
+        {{ with .Params.entity_links }}{{ partial "entity-links.html" . }}{{ end }}
 
         {{/* Section: Lugares — cross-standard, not a profile field */}}
         {{ if and .Params.place_links (gt (len .Params.place_links) 0) }}
@@ -162,7 +154,7 @@
             <h3>{{ i18n "description.placesHeader" }}</h3>
             {{ range .Params.place_links }}
               <div class="detail-field">
-                <a href="/{{ .place_code }}/">{{ .display_name }}</a>
+                <a href="/{{ .place_code }}/">{{ .display_name }}</a>{{ partial "attribution-mark.html" .attribution }}
               </div>
             {{ end }}
           </div>
@@ -199,7 +191,7 @@
           {{ with .Params.access_conditions }}
             <div class="detail-field">
               <span class="detail-label">{{ $accessLabel }}</span>
-              <span class="detail-value">{{ . }}</span>
+              {{ partial "text-value.html" . }}
             </div>
           {{ end }}
 
@@ -233,7 +225,8 @@
               {{ with .Params.reproduction_conditions }}
                 <div class="repro-subsection">
                   <strong class="repro-subheading">{{ i18n "description.originalsSubheading" }}</strong>
-                  <span>{{ . }}</span>
+                  {{ $t := partial "text-lines.html" . }}
+                  {{ if $t.block }}<div class="detail-value-text">{{ $t.html }}</div>{{ else }}<span>{{ $t.html }}</span>{{ end }}
                 </div>
               {{ end }}
               {{/* Images credit: the repository's attribution, then its          */}}
@@ -256,7 +249,7 @@
           {{ with .Params.language }}
             <div class="detail-field">
               <span class="detail-label">{{ $langFieldLabel }}</span>
-              <span class="detail-value">{{ . }}</span>
+              {{ partial "text-value.html" . }}
             </div>
           {{ end }}
         </div>
@@ -269,7 +262,11 @@
           {{ if not (in (slice "related" "notes") .section) }}{{ continue }}{{ end }}
 
           {{ $value := index $page.Params .key }}
-          {{ if and (not .required) (not $value) }}{{ continue }}{{ end }}
+          {{ if eq .key "date_formatted" }}{{ $value = $dateShown }}{{ end }}
+          {{/* Links to related descriptions share the related materials field. */}}
+          {{ $related := slice }}
+          {{ if eq .key "related_materials" }}{{ $related = $page.Params.related_descriptions | default slice }}{{ end }}
+          {{ if and (not .required) (not $value) (not $related) }}{{ continue }}{{ end }}
 
           {{ if ne .section $currentSection2 }}
             {{ if $currentSection2 }}
@@ -280,7 +277,7 @@
             {{ $currentSection2 = .section }}
           {{ end }}
 
-          {{ partial "descripcion-field.html" (dict "field" . "value" $value "repo" $repo) }}
+          {{ partial "descripcion-field.html" (dict "field" . "value" $value "repo" $repo "related" $related) }}
 
         {{ end }}
         {{/* Close the last Pass-2 section if any was opened */}}
@@ -297,13 +294,13 @@
           {{ with .Params.archivist_note }}
           <div class="detail-field">
             <span class="detail-label">{{ i18n "recordMeta.archivistNoteLabel" }}</span>
-            <span class="detail-value">{{ . }}</span>
+            {{ partial "text-value.html" . }}
           </div>
           {{ end }}
           {{ with .Params.rules_conventions }}
           <div class="detail-field">
             <span class="detail-label">{{ i18n "recordMeta.rulesConventionsLabel" }}</span>
-            <span class="detail-value">{{ . }}</span>
+            {{ partial "text-value.html" . }}
           </div>
           {{ end }}
           {{/* Without date_of_description or modified_at there is no date to show:
@@ -334,7 +331,7 @@
         {{ if $citeTpl.text }}
           {{ $citeRepo := "" }}
           {{ with $repo }}{{ if reflect.IsMap . }}{{ $citeRepo = (or (index . "display_title") (index . "name") "") }}{{ end }}{{ end }}
-          {{ $citeDate := .Params.date_formatted | default .Params.date_expression | default "" }}
+          {{ $citeDate := partial "date-mark.html" (dict "text" (.Params.date_formatted | default .Params.date_expression | default "") "certainty" .Params.date_certainty) }}
           {{ $cite := partial "citation.html" (dict "text" $citeTpl.text "vals" (dict
             "title" .Title
             "date" $citeDate
@@ -450,18 +447,18 @@
 
 {{ define "head" }}
   {{ if .Params.iiif_manifest_url }}
-    <link rel="stylesheet" href="/vendor/tify/tify.css">
+    <link rel="stylesheet" href="{{ partialCached "asset-url.html" "/vendor/tify/tify.css" "/vendor/tify/tify.css" }}">
   {{ end }}
 {{ end }}
 
 {{ define "scripts" }}
   {{ if .Params.iiif_manifest_url }}
-    <script src="/vendor/tify/tify.js"></script>
+    <script src="{{ partialCached "asset-url.html" "/vendor/tify/tify.js" "/vendor/tify/tify.js" }}"></script>
   {{ end }}
-  <script src="/js/copy-url.js"></script>
-  <script src="/js/description.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/description.js" "/js/description.js" }}"></script>
   {{ if .Params.has_children }}
-    <script src="/js/tree.js"></script>
+    <script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
   {{ end }}
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

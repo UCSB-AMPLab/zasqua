@@ -1,0 +1,17 @@
+{{/*
+  Date certainty forms — _partials/date-certainty-forms.html
+
+  Writes the two forms that mark a description's date as approximate or
+  uncertain ("ca. {date}" and "{date} [?]" in the engine's bundles) as a
+  JSON block with the id `date-certainty-forms`, which date-certainty.js
+  reads to mark the dates scripts print. base/baseof.html calls it on
+  every page. Hugo templates mark dates with date-mark.html, from the
+  same i18n keys.
+
+  Version: v1.8.0
+*/}}
+<script type="application/json" id="date-certainty-forms">{{ jsonify (dict
+  "approximate" (i18n "dateCertainty.approximate")
+  "uncertain"   (i18n "dateCertainty.uncertain")
+) | safeJS }}</script>
+{{/* Version: v1.8.0 */}}

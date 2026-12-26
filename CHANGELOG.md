@@ -10,6 +10,44 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
+## [1.8.0] — 2026-12-26
+
+### Added
+
+- **Relations between people.** When an export says how two people in a document are related, the description page gives the relation as a phrase, "wife of Gómez de Cifuentes". The entity page has a new Relations section that lists a person's relations with the descriptions that record them. Relations are also shown on the timeline, in the explorer's card and in its tooltips.
+- **Relations in the graphs.** When you select a person, the paths to related people are highlighted through the documents that record the relations. When you select a document, the people it relates are highlighted. A panel lists the relations, and you can select one to see only its path.
+- **How certain a relation or a link is.** A relation is marked `[?]` when the reading is doubtful, put in square brackets when the cataloguer inferred it, and marked `⇄` when the document gives only the other party's role. A link to a person or place can be marked "probable attribution" or "possible attribution".
+- **Approximate and uncertain dates.** They are shown as "ca. March 12, 1750" and "March 12, 1750 [?]" wherever the date is given.
+- **How certain a place's location is.** A place can carry the radius, in meters, of the area it lies within (`uncertainty_m`). The map shows the circle, and "± 40 km" follows the coordinates. A place without coordinates can carry a description of its location instead (`location_text`).
+- **Links between related descriptions.** An export can include `description_links.json`, an optional file of pairs of reference codes. Each description in a pair links to the other.
+- **People known only from a relation.** An entity marked `known_only_from_relation` gets a page only when at least two descriptions are linked to it; otherwise it is named without a link. You can change the number with `thin_record_min_descriptions`. Where there is a page, it says how the person is known. `qualified_name` can give a fuller name for someone known only by a given name.
+- **Linked names in search.** You can find a description by the names of the people and organizations linked to it, including each name as the document writes it.
+- **Publication note.** `publication_note` (ISAD(G) 3.5.4) is shown after the related materials.
+- **Data contract 1.3.** The contract, which defines the files the engine reads, and its schemas describe all the fields above. A file that conforms to 1.2 still conforms, unless it already used one of the new names with a value the schema rejects.
+
+### Changed
+
+- **People on the description page.** Each person has one row with every role, in the site's language, together with the name as written, honorifics and notes. Only the first role used to be shown. More than 12 people with the same role and no other details are folded into a closed list.
+- **The entity timeline** has one card per description instead of one per link.
+- **Role groups** come from the site's vocabulary. The engine's default is now a small neutral set. A site that relied on the former groups must define them in `vocabulary.json` or in its theme.
+- **ISAD(G) labels.** 3.5.1 is now "Existence and location of originals" and 3.5.3 "Related units of description". The Spanish labels of 3.4.5, 3.5.1, 3.5.3 and 3.7.1 also change.
+- **The addresses of the engine's scripts** end in a version that changes with the file, so browsers do not run an old script in a new page. A template of your own can use the partial `asset-url.html`.
+- **Hugo 0.172.** Rename `languageCode` to `locale` in `hugo.toml` to avoid a deprecation warning. A site that compiles Sass with LibSass must move to Dart Sass.
+- **Dependencies.** entities 9, js-yaml 5.6 and sanitize-html 2.19. They need Node.js 22.12 or later.
+
+### Fixed
+
+- Line breaks and paragraphs are kept in the free-text fields of a description.
+- Links to a description whose reference code has `?` or `#` no longer lead to a missing page.
+- In the entities explorer, clearing the last filter shows everyone again, a type filter or a search with more than 10,000 results is applied to the graph, and Back returns to the opening page.
+- Tooltips are no longer cut off at the edges of the entities graph.
+- The introductions to the explorers give the site's own number of entities and places.
+- An entity's number of linked descriptions counts each description once, instead of once per role.
+- The entities explorer shows its opening page, instead of an empty record, when the address names an unknown entity.
+- When you build again in the same folder, the pages and data files of entities that no longer have them are removed.
+- The explorer's tooltip reads "1 linked document" instead of "1 linked documents".
+- Special characters in a document's date are escaped in the entity page's graph.
+
 ## [1.7.1] — 2026-12-22
 
 ### Fixed
@@ -29,7 +67,7 @@ here.
 - **Entity pages link `wikidata_id`.** An entity's Wikidata identifier was not shown; with the default list it is now linked on the entity page, after VIAF.
 - **Place pages no longer show `hgis_id`.** The HGIS identifier was shown on the place page, unlinked, and counted by the places explorer's authority filter. The default list does not name HGIS, so neither happens unless the site's list adds `hgis`.
 - **Hugo 0.169 and Tailwind CSS 4.3.5.** Hugo 0.165 and later run no external tool unless `security.exec.allow` names it, and the default list no longer names Tailwind. The engine passes the list it needs, with Tailwind, through `HUGO_SECURITY_EXEC_ALLOW` during `zasqua build` and `zasqua dev`, so no site has to edit its `hugo.toml`. A value already set in the environment is kept, even an empty one, and a site whose own Hugo configuration sets `security.exec.allow` keeps its list; the build warns when that list leaves out Tailwind. The generated description, entity, place and repository pages no longer declare an empty HTML body, which Hugo 0.168 refuses by default.
-- **`zasqua build` reinstalls packages only when it must.** The build ran `npm ci` in the instance on every run. It now skips it when npm's record of the last install is at least as new as `package-lock.json`, `npm ls --all` finds nothing missing or out of range, and the installed `hugo` and `tailwindcss` run.
+- **`zasqua build` reinstalls packages only when it must.** The build ran `npm ci` in the instance on every run. It now skips it when npm's record of the last install is at least as new as `package-lock.json`, `npm ls --all` finds nothing missing or out of range, and the installed `hugo`, `tailwindcss` and `pagefind` run.
 - **Dependencies.** js-yaml 5 and csv-parse 7, which close published advisories against js-yaml 4 and csv-parse 6 (the engine reads YAML as js-yaml 4 did by default, so merge keys, timestamps, date-like map keys and the YAML 1.1 tags in a site's standards profile still read, unquoted `no` and `on` stay strings, and an empty profile still falls back to the engine's); fast-xml-parser 5.12, sanitize-html 2.18, smol-toml 1.9 and Pagefind 1.6. The GitHub Actions checkout and setup-node steps move to v7.
 
 ### Fixed

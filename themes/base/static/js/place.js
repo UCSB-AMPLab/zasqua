@@ -25,7 +25,13 @@
  * undated ("Sin fecha") at the tail. Display still uses
  * `date_expression`; only the sort key changes.
  *
- * @version v1.7.1
+ * The map: a place whose location is uncertain has a `data-radius` in
+ * meters on the map element. The map then draws the circle the place lies
+ * within and is zoomed to fit it. The marker is drawn only up to a radius
+ * of 10 km, since on a larger circle a dot suggests a precision the
+ * identification does not have.
+ *
+ * @version v1.8.0
  */
 
 // Main page logic — shard loading, role filters, description list with sort
@@ -247,11 +253,18 @@ function renderTimelineEntry(link, isLast, hideTrack) {
 
   html += '<div class="timeline-card">';
   if (link.date_expression) {
-    html += '<div class="timeline-date">' + escapeHtml(formatDate(link.date_expression)) + '</div>';
+    html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(link.date_expression), link.date_certainty)) + '</div>';
   }
   if (link.role) {
     var roleLabel = (typeof placeRoleLabels !== 'undefined' ? placeRoleLabels[roleCode(link.role)] : null) || link.role;
     html += '<span class="timeline-role-badge">' + escapeHtml(roleLabel) + '</span>';
+  }
+  // Beside the role: next to the title it would read as doubt about who
+  // wrote the document
+  var attribution = (i18n.attribution || {})[link.attribution_certainty] || '';
+  if (attribution) {
+    html += link.role ? ' <span class="timeline-attribution">' + escapeHtml(attribution) + '</span>'
+      : '<p class="timeline-attribution">' + escapeHtml(attribution.charAt(0).toUpperCase() + attribution.slice(1)) + '</p>';
   }
   html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(link.title) + '</a>';
   html += '<div class="timeline-ref">' + escapeHtml(link.reference_code) + '</div>';
@@ -263,6 +276,12 @@ function renderTimelineEntry(link, isLast, hideTrack) {
 
 // Dates on the place timeline read as they do on the record and entity
 // pages: in the page's language, through narrativeDate below.
+// Marks a description's date as approximate or uncertain
+// (date-certainty.js); the date is returned unchanged without it.
+function markDate(text, certainty) {
+  return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+}
+
 function formatDate(dateStr) {
   return narrativeDate(dateStr, locale);
 }
@@ -319,6 +338,39 @@ function escapeHtml(str) {
 
 })();
 
+// uncertainty-circle:start
+// The marker is left out above this radius, in meters.
+var MARKER_MAX_RADIUS = 10000;
+
+// A circle of `radius` meters around a point, as a closed GeoJSON ring of
+// [longitude, latitude] pairs on a sphere of the Earth's mean radius.
+function circleRing(lon, lat, radius) {
+  var STEPS = 96;
+  var rad = Math.PI / 180;
+  var d = radius / 6371008.8;
+  var lat1 = lat * rad;
+  var ring = [];
+  for (var i = 0; i < STEPS; i++) {
+    var bearing = 2 * Math.PI * i / STEPS;
+    var lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(bearing));
+    var dLon = Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+    ring.push([lon + dLon / rad, lat2 / rad]);
+  }
+  ring.push(ring[0]);
+  return ring;
+}
+
+// The [[west, south], [east, north]] box around a ring.
+function ringBounds(ring) {
+  var lons = ring.map(function (p) { return p[0]; });
+  var lats = ring.map(function (p) { return p[1]; });
+  return [
+    [Math.min.apply(null, lons), Math.min.apply(null, lats)],
+    [Math.max.apply(null, lons), Math.max.apply(null, lats)]
+  ];
+}
+// uncertainty-circle:end
+
 // Map initialisation — custom MapTiler Topo basemap + click tooltip
 (function() {
   var mapEl = document.getElementById('place-map');
@@ -346,17 +398,51 @@ function escapeHtml(str) {
     var maptilerKey = mapEl.dataset.maptilerKey || '';
     var maptilerStyleId = mapEl.dataset.maptilerStyleId || '';
     var maptilerStyleUrl = 'https://api.maptiler.com/maps/' + maptilerStyleId + '/style.json?key=' + maptilerKey;
-    var map = new maplibregl.Map({
+    var radius = parseFloat(mapEl.dataset.radius);
+    var ring = radius > 0 ? circleRing(lon, lat, radius) : null;
+
+    var mapOptions = {
       container: 'place-map',
       style: maptilerStyleUrl,
-      center: [lon, lat],
-      zoom: 7,
       renderWorldCopies: false
-    });
+    };
+    if (ring) {
+      mapOptions.bounds = ringBounds(ring);
+      mapOptions.fitBoundsOptions = { padding: 24 };
+      // Without a second copy of the world, the part of a circle beyond the
+      // date line is drawn at the other end of the map
+      mapOptions.renderWorldCopies = ring.some(function (p) { return Math.abs(p[0]) > 180; });
+    } else {
+      mapOptions.center = [lon, lat];
+      mapOptions.zoom = 7;
+    }
+    var map = new maplibregl.Map(mapOptions);
 
     // Dot marker in the theme's map-marker colour (theme-colors.js; the
     // grey stands in if a layout omits that script)
     var markerColor = window.zasquaThemeColor ? window.zasquaThemeColor('map-marker') : '#888';
+
+    if (ring) {
+      map.on('load', function () {
+        // A basemap with 3D terrain would bend the circle over the relief;
+        // the relief shading is a layer of its own and stays.
+        map.setTerrain(null);
+        map.addSource('uncertainty', {
+          type: 'geojson',
+          data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }
+        });
+        map.addLayer({
+          id: 'uncertainty-fill', type: 'fill', source: 'uncertainty',
+          paint: { 'fill-color': markerColor, 'fill-opacity': 0.15 }
+        });
+        map.addLayer({
+          id: 'uncertainty-line', type: 'line', source: 'uncertainty',
+          paint: { 'line-color': markerColor, 'line-width': 1.5, 'line-opacity': 0.7 }
+        });
+      });
+    }
+    if (radius > MARKER_MAX_RADIUS) return;
+
     var markerEl = document.createElement('div');
     markerEl.style.width = '12px';
     markerEl.style.height = '12px';
@@ -365,7 +451,7 @@ function escapeHtml(str) {
     markerEl.style.border = '2px solid #FFFFFF';
     markerEl.style.cursor = 'pointer';
 
-    new maplibregl.Marker({ element: markerEl })
+    var marker = new maplibregl.Marker({ element: markerEl })
       .setLngLat([lon, lat])
       .addTo(map);
 
@@ -403,7 +489,9 @@ function escapeHtml(str) {
       tooltip.appendChild(content);
 
       // Position tooltip above marker
-      var pt = map.project([lon, lat]);
+      // where the marker now is: on a map that repeats the world, it moves
+      // to the copy in view
+      var pt = map.project(marker.getLngLat());
       tooltip.style.position = 'absolute';
       tooltip.style.left = pt.x + 'px';
       tooltip.style.top = (pt.y - 10) + 'px';
@@ -427,4 +515,4 @@ function escapeHtml(str) {
   }
 })();
 
-// Version: v1.7.1
+// Version: v1.8.0

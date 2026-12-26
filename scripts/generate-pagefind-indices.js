@@ -73,7 +73,7 @@
  * (or process.cwd() as a fallback) rather than from the script's own
  * location.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 'use strict';
@@ -427,8 +427,10 @@ const FIELD_MAP = {
   entities: {
     url: r => `/${r.entity_code}/`,
     // Search-ranking text: display name plus any name variants so a
-    // search for an alternate spelling still surfaces the entity.
-    content: r => [r.display_name, ...(r.name_variants || [])].filter(Boolean).join(' '),
+    // search for an alternate spelling still surfaces the entity, and the
+    // qualified name, which the result card shows. Last, the names as
+    // written in the descriptions (`search_names`).
+    content: r => [r.display_name, r.qualified_name, ...(r.name_variants || []), ...(r.search_names || [])].filter(Boolean).join(' '),
     filters: r => {
       const f = {};
       // Single-value filters wrapped in arrays per Pagefind contract
@@ -458,14 +460,14 @@ const FIELD_MAP = {
       return f;
     },
     sort: r => ({
-      name: r.sort_name || r.display_name || '',
+      name: r.sort_name || r.qualified_name || r.display_name || '',
       date: String(contractYear(r.date_earliest) ?? ''),
       count: String(r._linked_count || 0),
     }),
     meta: r => {
       const m = {
         // `title` is highly recommended by Pagefind for result rendering.
-        title: r.display_name || r.entity_code || '',
+        title: r.qualified_name || r.display_name || r.entity_code || '',
         entity_type: r.entity_type || '',
         // Years, which the explorer's result card shows as a range.
         date_earliest: String(contractYear(r.date_earliest) ?? ''),
@@ -476,6 +478,8 @@ const FIELD_MAP = {
       if (Array.isArray(r.name_variants) && r.name_variants.length) {
         m.name_variants = r.name_variants.join(' | ');
       }
+      // The result card marks a record known only from a relation
+      if (r.known_only_from_relation === true) m.thin = 'true';
       return m;
     },
   },
@@ -528,13 +532,18 @@ const FIELD_MAP = {
   // not yet carry a field this map expected, the closest available analog is
   // substituted rather than a value synthesised.
   descriptions: {
-    url: r => `/${r.reference_code}/`,
+    // The page's address leaves out ? and # (content/descripcion/_content.gotmpl)
+    url: r => `/${r.reference_code.replace(/[?#]/g, '')}/`,
     // Full OCR retained. Title and reference_code are prepended
     // so users searching for a series name (e.g. "Correspondence") or a
     // reference code rank those hits first — HTML-scan picked these up
     // from the rendered <h1>; Node-API needs them in `content` because
     // Pagefind only full-text-indexes `content` (meta is for display).
-    content: r => [r.title, r.reference_code, r.scope_content, r.ocr_text].filter(Boolean).join('\n'),
+    // `search_names` holds the names of the people and organizations linked
+    // to the description, some of whom have no page to be found by. It goes
+    // last, after a dot that sets it apart from the description's own text
+    // in an excerpt that reaches it.
+    content: r => [r.title, r.reference_code, r.scope_content, r.ocr_text, (r.search_names || []).length ? `· ${r.search_names.join('; ')}` : ''].filter(Boolean).join('\n'),
     filters: r => {
       const f = {};
 
@@ -595,9 +604,10 @@ const FIELD_MAP = {
       if (r.reference_code) ancestors.push(r.reference_code);
       if (ancestors.length) f.ancestor = ancestors;
 
-      // Emitted as `entidad` for parity with the Eleventy template.
+      // Emitted as `entidad` for parity with the Eleventy template. A person
+      // without a page has no link that would use the filter.
       if (Array.isArray(r.entity_links) && r.entity_links.length) {
-        const codes = r.entity_links.map(l => l && l.entity_code).filter(Boolean);
+        const codes = r.entity_links.map(l => l && !l.no_page && l.entity_code).filter(Boolean);
         if (codes.length) f.entidad = codes;
       }
 
@@ -628,6 +638,8 @@ const FIELD_MAP = {
         description_level: r.description_level || '',
         // Pre-computed Spanish narrative.
         date_formatted: r.date_formatted || '',
+        // "approximate" or "uncertain"; search.js marks the date with it.
+        date_certainty: typeof r.date_certainty === 'string' ? r.date_certainty : '',
         // Retained for future sidebar localisation (not read by search.js today).
         digital_status: r.has_digital ? 'hosted' : 'none',
       };
@@ -1061,4 +1073,4 @@ module.exports = {
   suppressSingleValuedFacets,
 };
 
-// Version: v1.7.0
+// Version: v1.8.0

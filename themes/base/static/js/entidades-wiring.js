@@ -5,33 +5,30 @@
  * explorer page: `InfiniteBipartiteExplorer` (the force-graph panel,
  * from infinite-bipartite-explorer.js) and `EntityExplorer` (the
  * filter/results sidebar, from entity-explorer.js). Wires the
- * cross-controller callbacks (focus, role filter, focal clear/visibility,
+ * cross-controller callbacks (focus, document selection, role filter, focal clear/visibility,
  * entity selection, filter changes), the viewport-filter toggle button,
- * the graph empty-state and its example-entity buttons, the zoom-driven
- * debounced re-search, and the live entity-count readout.
+ * the graph empty-state and its example-entity buttons, and the
+ * zoom-driven debounced re-search.
  *
  * Load order (constraints): this script MUST be loaded AFTER
  * infinite-bipartite-explorer.js and entity-explorer.js (it references the
  * `InfiniteBipartiteExplorer` and `EntityExplorer` globals they define),
  * and AFTER the page DOM (it runs on evaluation, not on DOMContentLoaded,
  * so its host elements — #graph-container, #entity-explorer,
- * #viewport-filter-toggle, #graph-empty-state, #entity-count-live — must
- * already exist). The template loads all three from its end-of-body
+ * #viewport-filter-toggle, #graph-empty-state — must already exist). The template loads all three from its end-of-body
  * scripts block in that order.
  *
  * Value handoff: every Hugo-templated value this wiring needs travels via
  * DOM / data-* attributes set by entidades/list.html — the viewport
  * button's labels from its `data-i18n` blob, the example-entity codes from
- * each button's `data-entity`, the locale from `documentElement.lang`.
+ * each button's `data-entity`.
  * This file contains only static JS and no server-rendered values; the
  * i18n strings it reads are blob-only, with no Spanish fallback.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 (function() {
   'use strict';
-
-  var _locale = document.documentElement.lang || 'en';
 
   var graphContainer = document.getElementById('graph-container');
   var sidebarContainer = document.getElementById('entity-explorer');
@@ -48,13 +45,33 @@
   };
 
   sidebar.onFocalCleared = function() {
-    graph.dismissTooltip && graph.dismissTooltip();
+    graph.clearSelection();
+  };
+
+  graph.onDocumentSelected = function(doc) {
+    sidebar.showDocument(doc);
+  };
+
+  // What the card reads from the graph and does to it
+  sidebar.graphSource = {
+    relations: function() { return graph.relations; },
+    picked: function() { return graph.selection ? graph.selection.picked : null; },
+    docOf: function(ref) { return graph.graphNodes.get(ref); },
+    dateOf: function(doc) { return graph.documentDate(doc); },
+    pickRelation: function(path) { graph.pickRelation(path); },
+    selectDocument: function(ref) { graph.selectDocument(ref); },
+    hiddenEntityCount: function(ref) { return graph.hiddenEntityCount(ref); },
+    expandDocument: function(ref) {
+      var node = graph.graphNodes.get(ref);
+      if (node) graph.expandDocument(node);
+    }
   };
 
   graph.onFocalVisibilityChanged = function(visible) {
     var card = document.getElementById('focal-entity-card');
     if (!card) return;
-    if (visible) {
+    // A document's card is not about the focal entity
+    if (visible || (graph.selection && graph.selection.type === 'document')) {
       card.classList.remove('is-excluded');
     } else {
       card.classList.add('is-excluded');
@@ -110,6 +127,15 @@
     if (prevOnFocused) prevOnFocused(entityCode, entityMeta, shard);
   };
 
+  // Back to the page as it is opened, or an address naming an entity the
+  // site has no page for
+  graph.onEmptied = function() {
+    sidebar.clearFocalCard();
+    // The graph has dropped its role filter with the entity
+    sidebar.focalRoleFilter = new Set();
+    if (emptyState) emptyState.classList.add('is-active');
+  };
+
   graph.init({ skipAutoLoad: !hasUrlEntity });
   sidebar.init();
 
@@ -121,14 +147,6 @@
       rerunDebounced = setTimeout(function() { sidebar.search(); }, 250);
     });
   }
-
-  sidebar.onReady = function() {
-    var el = document.getElementById('entity-count-live');
-    if (el && typeof sidebar.getTotalEntityCount === 'function') {
-      var n = sidebar.getTotalEntityCount();
-      if (n > 0) el.textContent = new Intl.NumberFormat(_locale).format(n);
-    }
-  };
 })();
 
-// Version: v1.6.0
+// Version: v1.8.0

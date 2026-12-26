@@ -31,7 +31,7 @@
  * not the others, or a group order that diverges, fails this test rather
  * than misclassifying a role on one surface but not the other.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 import { describe, it, expect } from 'vitest';
@@ -109,23 +109,27 @@ describe('roleGroups cross-file parity (entity.js vs entity-explorer.js)', () =>
     expect(entityExplorerRoleGroups).toEqual(yamlGroups);
   });
 
-  it('places every Fisqua entity role in exactly one group', () => {
-    // Fixture copied from Fisqua's entity-role enum (not read at test time).
-    const fisquaEntityRoles = [
-      'creator', 'author', 'editor', 'publisher', 'sender', 'recipient',
-      'mentioned', 'subject', 'scribe', 'witness', 'notary', 'photographer',
-      'artist', 'plaintiff', 'defendant', 'petitioner', 'judge', 'appellant',
-      'apoderado', 'official', 'heir', 'albacea', 'spouse', 'victim',
-      'grantor', 'donor', 'seller', 'buyer', 'mortgagor', 'mortgagee',
-      'creditor', 'debtor', 'fiador',
-    ];
+  it('bundles a neutral default: each role once, from the bundled role labels', () => {
+    // The engine ships no deployment's grouping (Fisqua's codes reach a site
+    // through vocabulary.json); its default holds only roles every bundle
+    // labels, each in one group.
     const yamlGroups = yaml.load(fs.readFileSync(ROLE_GROUPS_YAML_PATH, 'utf8')).groups;
-    for (const groups of [yamlGroups, entityRoleGroups, entityExplorerRoleGroups]) {
-      const all = groups.flatMap((g) => g.members);
-      expect(new Set(all).size).toBe(all.length);
-      expect([...all].sort()).toEqual([...fisquaEntityRoles].sort());
+    for (const lang of ['es', 'en']) {
+      const roles = yaml.load(fs.readFileSync(path.join(ENGINE_ROOT, `themes/base/data/vocab/${lang}.yaml`), 'utf8')).roles;
+      const groupLabels = yaml.load(fs.readFileSync(path.join(ENGINE_ROOT, `themes/base/data/vocab/${lang}.yaml`), 'utf8')).roleGroups;
+      for (const g of yamlGroups) {
+        expect(groupLabels[g.id], `${lang} label for group ${g.id}`).toBeTruthy();
+        for (const m of g.members) expect(roles[m], `${lang} label for role ${m}`).toBeTruthy();
+      }
     }
+    const all = yamlGroups.flatMap((g) => g.members);
+    expect(new Set(all).size).toBe(all.length);
+    // The default itself, so a deployment's grouping is not folded back in
+    expect(yamlGroups).toEqual([
+      { id: 'kinship', members: ['spouse', 'heir'] },
+      { id: 'legal_representation', members: ['attorney', 'guardian', 'executor'] },
+    ]);
   });
 });
 
-// Version: v1.7.0
+// Version: v1.8.0

@@ -14,11 +14,11 @@
   omitted entirely. This keeps the engine identity-neutral — no literal
   token lives in this file.
 
-  The <html lang> attribute uses site.Language.LanguageCode (the full
+  The <html lang> attribute uses site.Language.Locale (the full
   BCP-47 locale, e.g. "es-CO") rather than site.Language.Lang (the base
-  language key, e.g. "es"). Hugo 0.160.1 maps the languageCode / locale
-  config value to LanguageCode; the build pipeline injects a
-  HUGO_LANGUAGECODE environment variable so this is set at build time
+  language key, e.g. "es"). Hugo fills Locale from the locale config
+  key, or from the older languageCode key; the build pipeline injects a
+  HUGO_LOCALE environment variable so this is set at build time
   from the manifest [ui].language value. The base language key alone
   would drop the region suffix and render the wrong locale tag.
 
@@ -39,12 +39,14 @@
   is linked on every page because the templates draw their icons with it.
 
   theme-colors.js is loaded before the page scripts so the graph and map
-  scripts can read the theme's colour tokens.
+  scripts can read the theme's color tokens; date-certainty.js, with the
+  forms the date-certainty-forms partial writes, so the scripts that print
+  a description's date can mark it as approximate or uncertain.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 <!DOCTYPE html>
-<html lang="{{ site.Language.LanguageCode }}">
+<html lang="{{ site.Language.Locale }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -85,8 +87,10 @@
   {{ partial "footer.html" . }}
 
   {{ partial "tree-strings.html" . }}
-  <script src="/js/theme-colors.js"></script>
-  <script src="/js/header.js"></script>
+  {{ partial "date-certainty-forms.html" . }}
+  <script src="{{ partialCached "asset-url.html" "/js/theme-colors.js" "/js/theme-colors.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/date-certainty.js" "/js/date-certainty.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/header.js" "/js/header.js" }}"></script>
   {{ block "scripts" . }}{{ end }}
 
   {{ with site.Params.cf_analytics_token }}
@@ -96,4 +100,4 @@
   {{ end }}
 </body>
 </html>
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}
