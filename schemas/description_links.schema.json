@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ucsb-amplab.github.io/zasqua/schemas/v1.3/description_links.schema.json",
+  "x-contract-version": "1.3",
+  "title": "Zasqua description_links.json — Data Contract v1.3",
+  "description": "JSON Schema draft-07 for the optional description_links export file (links between related descriptions) produced by the Zasqua data contract v1.3. Required keys + types are authoritative from docs/data-contract.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "a",
+      "b"
+    ],
+    "properties": {
+      "a": { "type": "string", "description": "Reference code of one of the two descriptions. The link has no direction; exports write the code that sorts first." },
+      "b": { "type": "string", "description": "Reference code of the other description." }
+    }
+  }
+}

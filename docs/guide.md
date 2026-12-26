@@ -133,7 +133,9 @@ well-formed and that your data files match the modules you have enabled.
 Zasqua consumes a six-file JSON contract: `descriptions.json`,
 `repositories.json`, `entities.json`, `entity_links.json`, `places.json`,
 `place_links.json`. All six files must exist in the `exports/` directory
-of your instance, even if some are empty arrays.
+of your instance, even if some are empty arrays. Three more files are
+optional: `description_links.json` (links between related descriptions),
+`publisher.json` and `vocabulary.json`.
 
 You have two paths depending on where your data comes from.
 
@@ -205,7 +207,9 @@ are present in every record and that the i18n bundle for your declared
 language is complete. It does NOT resolve cross-file references — cross-file
 referential integrity (for example, that every `repository_code` in
 `descriptions.json` exists in `repositories.json`) is the curator's
-responsibility upstream, handled before data reaches Zasqua.
+responsibility upstream, handled before data reaches Zasqua. The one
+exception is `description_links.json`: a warning names each code in it that
+`descriptions.json` does not have.
 
 For full JSON Schema conformance against the versioned contract schemas,
 add `--strict`:
@@ -234,7 +238,7 @@ Build the static site with:
 zasqua build
 ```
 
-`zasqua build` reads the six contract files from your local `exports/`
+`zasqua build` reads the contract files from your local `exports/`
 directory and renders the static site into `public/`. The engine does not
 fetch data on its own and is tied to no storage backend — getting your
 exports onto disk (a `zasqua import` run, a copy from your cataloging

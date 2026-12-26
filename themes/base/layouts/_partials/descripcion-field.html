@@ -12,6 +12,9 @@
     field — one entry from $profile.fields (key, label, render, ...)
     value — the resolved .Params value for field.key
     repo  — .Params.repository (only used by the repository special render)
+    related — related descriptions, { reference_code, title } (only passed
+            for related_materials): listed as links, by title and reference
+            code, before the text
 
   render discriminators (the field's `render` value selects the markup):
     special  — repository link (reproduction_conditions is in the access
@@ -63,7 +66,12 @@
       {{/* A title is shown on one line: the browser joins its lines. */}}
       <span class="detail-value">{{ $value }}</span>
     {{ else }}
-      {{ partial "text-value.html" $value }}
+      {{ with .related }}
+        <ul class="detail-value detail-list related-descriptions">
+          {{ range . }}<li><a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title }}</a> <span class="detail-value-mono">{{ .reference_code }}</span></li>{{ end }}
+        </ul>
+      {{ end }}
+      {{ with $value }}{{ partial "text-value.html" . }}{{ end }}
     {{ end }}
   </div>
 {{ end }}

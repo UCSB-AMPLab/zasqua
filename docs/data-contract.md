@@ -19,8 +19,8 @@
 # Zasqua Data Contract v1.3
 
 **Zasqua data contract v1.3** is the specification for the JSON files
-that a Zasqua instance consumes: six record files and two optional files
-that describe the publisher and the vocabulary. Every importer, cataloguing system, and
+that a Zasqua instance consumes: six record files and three optional files
+for the links between descriptions, the publisher and the vocabulary. Every importer, cataloguing system, and
 data-preparation tool that feeds Zasqua must produce files conforming to
 this contract. The contract is versioned independently of the
 `@ucsb-ampl/zasqua` engine package version.
@@ -66,6 +66,9 @@ schema rejects.
 - `known_only_from_relation` and `qualified_name` on entities: a person
   known only through a relation, and a fuller name for one known only by a
   given name.
+
+- `description_links.json`, an optional file: the links between related
+  descriptions, shown on the pages of both.
 
 ### Changes in 1.2
 
@@ -131,6 +134,9 @@ is disabled.
 | `places.json` | Places | No (empty array if places disabled) |
 | `place_links.json` | Places | No (empty array if places disabled) |
 
+`description_links.json` is optional: an array of links between related
+descriptions. Without it, the site shows no such links.
+
 Two further files are optional and are single JSON objects, not arrays:
 `publisher.json` (the institution that publishes the site) and
 `vocabulary.json` (labels for types, roles and authority sources). When they
@@ -176,7 +182,7 @@ published page.
 | `language` | string | No | Language(s) of the material per ISAD(G) 3.4.3. |
 | `location_of_originals` | string | No | Existence and location of originals per ISAD(G) 3.5.1. |
 | `location_of_copies` | string | No | Existence and location of copies per ISAD(G) 3.5.2. |
-| `related_materials` | string or null | No | Related units of description per ISAD(G) 3.5.3. |
+| `related_materials` | string or null | No | Related units of description per ISAD(G) 3.5.3, as text: for units that are not described on this site. Descriptions on this site are linked through [`description_links.json`](#description_linksjson); the page shows both under one label, the links first. |
 | `publication_note` | string or null | No | Publications about or based on the unit of description per ISAD(G) 3.5.4. Shown in the Related materials section, after related materials. Null or an empty string shows nothing. |
 | `finding_aids` | string | No | Finding aids per ISAD(G) 3.4.5. |
 | `notes` | string | No | General notes per ISAD(G) 3.6.1. |
@@ -410,6 +416,32 @@ One row per place mention in a description.
 | `repository_code` | string | No | Cached repository code; displayed as a badge on list cards. |
 | `role` | string | No | Optional role of the place in the description (mapped to the place role vocabulary). |
 | `attribution_certainty` | string or null | No | How certain it is that the description is about this place: `probable` or `possible`, the less certain of the two (case and surrounding spaces are ignored). Null when the source is certain. The site writes "probable attribution" or "possible attribution" beside the name on the description page and beside the role on the place page. When a description has several links to one place, nothing is written on the description page if any of them is certain or has another value; otherwise the more certain value is used. The place page marks each link by its own value. |
+
+---
+
+## `description_links.json`
+
+**Schema:** `schemas/description_links.schema.json`
+**Type:** Array of description link objects
+**Module:** Core (optional)
+
+One row per pair of related descriptions. A link has no direction: each
+description's page lists the other one, by title and reference code, in the
+related units of description (ISAD(G) 3.5.3).
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `a` | string | Yes | `reference_code` of one of the two descriptions. |
+| `b` | string | Yes | `reference_code` of the other. |
+
+A producer writes each pair once, with the code that sorts first as `a`, both
+codes compared by code unit (JavaScript's default sort), and the array sorted
+by `a`, then `b`. It writes no pair of a description with itself, and only
+pairs whose two descriptions are in `descriptions.json`. The engine does not
+depend on the order: it counts a repeated pair once, whichever way round,
+skips a pair of a description with itself, and leaves out a pair naming a
+code that `descriptions.json` lacks, about which `zasqua validate` warns.
+Keys other than `a` and `b` are ignored.
 
 ---
 
@@ -654,7 +686,8 @@ reference resolves before data reaches Zasqua — is the responsibility of the
 importer or curator upstream. Zasqua publishes faithfully and does not resolve
 cross-file references; `zasqua validate` performs per-file key-and-type
 checking plus JSON Schema (`--strict`) validation only. It does NOT enforce
-cross-file foreign keys.
+cross-file foreign keys; it warns about codes in `description_links.json`
+that `descriptions.json` lacks.
 
 The curator must ensure:
 

@@ -1366,6 +1366,24 @@
     padding-left: 1.2em;
   }
 
+  /* Links to related descriptions: the reference code under each title */
+  ul.related-descriptions {
+    padding-left: 0;
+  }
+
+  ul.related-descriptions li + li {
+    margin-top: 0.6em;
+  }
+
+  ul.related-descriptions .detail-value-mono,
+  ul.related-descriptions + .detail-value {
+    display: block;
+  }
+
+  ul.related-descriptions + .detail-value {
+    margin-top: 0.6em;
+  }
+
   /* ====================
      Repository Header
      ==================== */

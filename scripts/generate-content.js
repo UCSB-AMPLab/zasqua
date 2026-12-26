@@ -28,6 +28,7 @@
  *
  * Inputs (all under exports/):
  *   descriptions.json, entities.json, places.json, repositories.json
+ *   description_links.json (optional: pairs of related descriptions)
  *   desc-entity-lookup.json, desc-place-lookup.json
  *   entity-relations.json (each person's relation lines)
  *   entity-links/{code}.json (one file per entity, length = _linked_count)
@@ -37,7 +38,8 @@
  *   descriptions/NNN.json — enriched records for one fixed-size shard
  *                        (SHARD_SIZE = 20,000); every record carries
  *                        ancestor_chain, date_formatted, repository
- *                        (inline), entity_links, place_links, plus
+ *                        (inline), entity_links, place_links,
+ *                        related_descriptions (when it has any), plus
  *                        pass-through ISAD(G) fields. Fixed record-count
  *                        sharding is universal — any corpus, any repo
  *                        distribution, always under V8's 512 MiB max-
@@ -131,6 +133,7 @@ const { attachRelations } = require('./enrichment/entity-relations.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
 const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext, searchNames } = require('./enrichment/link-enrichment.js');
+const { relatedDescriptions } = require('./enrichment/description-links.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
 const { loadManifest } = require('../lib/manifest.js');
@@ -167,6 +170,18 @@ function copyOptionalObject(name) {
   }
   fs.writeFileSync(dest, JSON.stringify(parsed, null, 2));
   return true;
+}
+
+/**
+ * Read description_links.json, the pairs of related descriptions. An
+ * export without the file has no links.
+ */
+function readDescriptionLinks() {
+  const file = path.join(DATA_DIR, 'description_links.json');
+  if (!fs.existsSync(file)) return [];
+  const pairs = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!Array.isArray(pairs)) throw new Error(`${file} must be a JSON array`);
+  return pairs;
 }
 
 function writeJSON(name, data) {
@@ -482,7 +497,14 @@ async function main() {
 
   const descStart = Date.now();
   const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale);
-  for (const d of enrichedDescs) setExternalIds(d, externalResources);
+  const related = relatedDescriptions(readDescriptionLinks(), byRefCode, new Set(descSlice.map(d => d.reference_code)));
+  for (const d of enrichedDescs) {
+    setExternalIds(d, externalResources);
+    // The engine's own member: an export field of that name is replaced.
+    delete d.related_descriptions;
+    const links = related.get(d.reference_code);
+    if (links) d.related_descriptions = links;
+  }
   // Shard by a fixed record count. One unified descriptions.json at the
   // full scale would weigh ~610 MB — over V8's 512 MiB max-string limit,
   // which means no Node consumer could JSON.parse it. Sharding by

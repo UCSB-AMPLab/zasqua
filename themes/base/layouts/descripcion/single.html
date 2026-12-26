@@ -263,7 +263,10 @@
 
           {{ $value := index $page.Params .key }}
           {{ if eq .key "date_formatted" }}{{ $value = $dateShown }}{{ end }}
-          {{ if and (not .required) (not $value) }}{{ continue }}{{ end }}
+          {{/* Links to related descriptions share the related materials field. */}}
+          {{ $related := slice }}
+          {{ if eq .key "related_materials" }}{{ $related = $page.Params.related_descriptions | default slice }}{{ end }}
+          {{ if and (not .required) (not $value) (not $related) }}{{ continue }}{{ end }}
 
           {{ if ne .section $currentSection2 }}
             {{ if $currentSection2 }}
@@ -274,7 +277,7 @@
             {{ $currentSection2 = .section }}
           {{ end }}
 
-          {{ partial "descripcion-field.html" (dict "field" . "value" $value "repo" $repo) }}
+          {{ partial "descripcion-field.html" (dict "field" . "value" $value "repo" $repo "related" $related) }}
 
         {{ end }}
         {{/* Close the last Pass-2 section if any was opened */}}

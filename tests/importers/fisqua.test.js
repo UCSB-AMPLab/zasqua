@@ -31,7 +31,7 @@
  *      import is not trusted, and removed from staging by a re-import that
  *      lacks them.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 
 import { describe, it, expect } from 'vitest';
@@ -227,7 +227,7 @@ describe('fisqua adapter — module contract', () => {
   });
 });
 
-describe('fisqua adapter — publisher.json and vocabulary.json', () => {
+describe('fisqua adapter — optional files', () => {
   const INSTITUTIONS = path.join(__dirname, '../fixtures/fisqua-institutions');
 
   function makeSrcWithInstitutionFiles() {
@@ -250,9 +250,23 @@ describe('fisqua adapter — publisher.json and vocabulary.json', () => {
     }
   });
 
-  it('reports both as absent when the export lacks them', async () => {
+  it('copies description_links.json, and a re-import without it removes the copy', async () => {
+    const { runImport } = require('../../lib/importers/dispatch.js');
+    const src = makeSrcWithInstitutionFiles();
+    const [first, second] = readJson(path.join(src, 'descriptions.json')).map(d => d.reference_code).sort();
+    const links = [{ a: first, b: second }];
+    fs.writeFileSync(path.join(src, 'description_links.json'), JSON.stringify(links), 'utf8');
+    const stagingDir = makeStagingDir('description-links');
+    const copy = path.join(stagingDir, 'description_links.json');
+    await runImport({ format: 'fisqua', src, stagingDir, instanceRoot: stagingDir });
+    expect(readJson(copy)).toEqual(links);
+    await runImport({ format: 'fisqua', src: FIXTURE_DIR, stagingDir, instanceRoot: stagingDir });
+    expect(fs.existsSync(copy)).toBe(false);
+  });
+
+  it('reports the files the export lacks as absent', async () => {
     const result = await runFisqua({ src: FIXTURE_DIR, stagingDir: makeStagingDir('no-institutions') });
-    expect(result.absent).toEqual(['publisher.json', 'vocabulary.json']);
+    expect(result.absent).toEqual(['description_links.json', 'publisher.json', 'vocabulary.json']);
   });
 
   it('sanitizes their strings when the import is not trusted', async () => {
@@ -276,4 +290,4 @@ describe('fisqua adapter — publisher.json and vocabulary.json', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.0

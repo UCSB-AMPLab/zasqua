@@ -150,8 +150,8 @@ walkthrough — from install to a hosted, branded site — see
 
 The engine consumes a JSON contract of six record files — `descriptions.json`,
 `repositories.json`, `entities.json`, `entity_links.json`, `places.json`, and
-`place_links.json` — and two optional files, `publisher.json` and
-`vocabulary.json`. The contract is versioned independently of the engine package
+`place_links.json` — and three optional files, `description_links.json`,
+`publisher.json` and `vocabulary.json`. The contract is versioned independently of the engine package
 as **Zasqua data contract v1.3**. Any data source that produces conforming files —
 whether from a Fisqua catalog, a CSV spreadsheet, an EAD3 finding aid, or a
 CollectiveAccess export — can drive a build.
