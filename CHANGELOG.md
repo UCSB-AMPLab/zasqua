@@ -10,7 +10,7 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
-## [1.8.0-rc.1] — 2026-12-26
+## [1.8.0] — 2026-12-26
 
 ### Added
 
