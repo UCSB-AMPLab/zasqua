@@ -107,7 +107,7 @@ country = "País"
 [recordMeta]
 descriptionDateLabel = "Fecha de la descripción"
 descriptionDateValue = "Esta descripción se actualizó por última vez el {date}."
-archivistNoteLabel = "Nota del archivero"
+archivistNoteLabel = "Nota del archivista"
 rulesConventionsLabel = "Reglas o normas"
 
 # A date in the description that the source gives as approximate ("ca.") or
