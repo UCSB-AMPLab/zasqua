@@ -42,6 +42,15 @@ function certaintyOf(link) {
   return link && CERTAINTIES.has(link.relation_certainty) ? link.relation_certainty : '';
 }
 
+/** Relation role → the role on the other side, from vocabulary.json. */
+function inverseRoles(vocabulary) {
+  const inverse = new Map();
+  for (const r of (vocabulary && vocabulary.relation_roles) || []) {
+    if (r && r.code && r.inverse) inverse.set(String(r.code).toLowerCase(), String(r.inverse).toLowerCase());
+  }
+  return inverse;
+}
+
 /**
  * @param {object[]} entityLinks — entity_links.json
  * @param {object|null} vocabulary — vocabulary.json
@@ -49,10 +58,7 @@ function certaintyOf(link) {
  * @returns {Map<object, {role: string, gender?: string, doubtful?: true}>}
  */
 function derivedSources(entityLinks, vocabulary, genderByCode) {
-  const inverse = new Map();
-  for (const r of (vocabulary && vocabulary.relation_roles) || []) {
-    if (r && r.code && r.inverse) inverse.set(String(r.code).toLowerCase(), String(r.inverse).toLowerCase());
-  }
+  const inverse = inverseRoles(vocabulary);
   const key = (ref, from, to) => JSON.stringify([ref, from, to]);
   const sides = new Map();
   const derived = [];
@@ -124,6 +130,6 @@ function agreedCertainty(items) {
   return same ? { certainty, derived_from: items[0].derived_from } : { certainty };
 }
 
-module.exports = { derivedSources, mergeCertainty, agreedCertainty, certaintyOf, attributionOf };
+module.exports = { inverseRoles, derivedSources, mergeCertainty, agreedCertainty, certaintyOf, attributionOf };
 
 // Version: v1.8.0

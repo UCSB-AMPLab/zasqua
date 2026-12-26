@@ -60,12 +60,14 @@
  * Entity-type labels come from data-entity-types keyed by entity_type
  * code (no branching on display text).
  *
- * The selected-entity card lists the entity's relations from its links
- * shard, up to five, by role group (data-role-groups) and then by first
- * date as on the entity page, each name refocusing the graph on that
- * person through `onEntitySelected`. The phrases are built by relations.js,
- * which the page loads before this file, from data-relation-forms and
- * the entity's gender in entity-index.json.
+ * The selected-entity card shows what is selected in the graph. For a
+ * person it lists their relations under the documents that record them;
+ * for a document (`showDocument`), its title, date and code, the relations
+ * it records, and a button that adds the rest of its people to the graph.
+ * The lists are built by relation-panel.js, which the page loads before
+ * this file, and clicking a relation leaves only its path lit in the
+ * graph. The card reaches the graph through `graphSource`, set by
+ * entidades-wiring.js.
  *
  * @version v1.8.0
  */
@@ -216,10 +218,6 @@ function scopedFacetCountsPure(searchResult, activeFilters, globalFilters) {
   }
   return out;
 }
-
-// Relation lines the selected-entity card shows before the link to the
-// entity's page
-const CARD_RELATIONS = 5;
 
 const PIVOT_KEYS = ['century', 'decade', 'entity_type', 'primary_function'];
 
@@ -1723,77 +1721,102 @@ class EntityExplorer {
   }
 
   // --- Relations in the selected-entity card ---
-  //
-  // One line per relation role and other party in the focal entity's
-  // shard, «{Form} {connector} {name} · {count}», with the count of
-  // descriptions that record it, in the order of the entity page's
-  // Relaciones section (relations.js). The name is a button that makes
-  // the other party the focal entity, as clicking their node does; a
-  // person without a page is not in the explorer and is plain text. Beyond
-  // CARD_RELATIONS lines, a link opens the Relaciones section of the
-  // entity's page. Null when the shard has no relations.
-  renderFocalRelations(entityCode, entityMeta, shard) {
-    const lines = relationLines(shard, relationGroupRank(this._roleGroups));
-    if (!lines.length) return null;
-    const lang = document.documentElement.lang || '';
 
-    const wrap = document.createElement('div');
-    wrap.className = 'selected-entity-relations';
-    const title = document.createElement('div');
-    title.className = 'selected-entity-relations-title';
-    title.textContent = this._i18n.cardRelations || '';
-    wrap.appendChild(title);
+  // What relation-panel.js needs, or null until the graph has loaded the
+  // site's relations. `graphSource` has relations(), picked(), docOf(code),
+  // dateOf(doc), pickRelation(path), selectDocument(code),
+  // hiddenEntityCount(code) and expandDocument(code).
+  _relationPanelOptions() {
+    const graph = this.graphSource;
+    const data = graph && graph.relations();
+    if (!data) return null;
+    return {
+      data,
+      vocab: { forms: this._relationForms, labels: this._relationLabels, lang: document.documentElement.lang || '' },
+      strings: { heading: this._i18n.cardRelations, certainty: this._i18n.certainty },
+      picked: graph.picked(),
+      onPick: path => graph.pickRelation(path),
+      docOf: ref => graph.docOf(ref),
+      dateOf: doc => graph.dateOf(doc),
+      onDocument: ref => graph.selectDocument(ref),
+    };
+  }
 
-    let signs = false;
-    lines.slice(0, CARD_RELATIONS).forEach(line => {
-      const p = relationLineParts(this._relationForms, line, entityMeta && entityMeta.gender, lang, this._relationLabels);
-      const row = document.createElement('div');
-      row.className = 'selected-entity-relation';
-      const phrase = document.createElement('span');
-      phrase.textContent = firstUpper(p.form) + (p.connector ? ' ' + p.connector : '') + ' ';
-      if (p.lang) phrase.lang = p.lang;
-      row.appendChild(phrase);
-      const name = document.createElement(line.no_page ? 'span' : 'button');
-      name.textContent = p.name;
-      if (!line.no_page) {
-        name.type = 'button';
-        name.addEventListener('click', () => {
-          if (typeof this.onEntitySelected === 'function') this.onEntitySelected(line.related_to);
-        });
-      }
-      row.appendChild(name);
-      const marks = certaintyMarks(line, {
-        forms: this._relationForms, siteLang: lang, strings: this._i18n.certainty,
-        name: entityMeta && (entityMeta.name || entityMeta.label), relatedName: line.related_name,
-      });
-      if (marks.close) {
-        signs = true;
-        row.insertAdjacentHTML('afterbegin', marks.open);
-        row.insertAdjacentHTML('beforeend', marks.close);
-      }
-      const count = document.createElement('span');
-      count.className = 'count';
-      count.textContent = ' \u00b7 ' + this._fmt.format(line.count);
-      row.appendChild(count);
-      wrap.appendChild(row);
+  // The card's close button, which clears the selection in the graph too.
+  _cardCloseButton() {
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'selected-entity-close';
+    closeBtn.setAttribute('aria-label', this._i18n.deselect);
+    closeBtn.textContent = '\u2715';
+    closeBtn.addEventListener('click', () => {
+      this.clearFocalCard();
+      if (typeof this.onFocalCleared === 'function') this.onFocalCleared();
     });
-    if (signs) {
-      const key = document.createElement('p');
-      key.className = 'cert-key';
-      key.textContent = (this._i18n.certainty || {}).key || '';
-      wrap.appendChild(key);
-    }
+    return closeBtn;
+  }
 
-    if (lines.length > CARD_RELATIONS) {
-      const all = document.createElement('a');
-      all.className = 'selected-entity-relations-all';
-      all.href = `/${entityCode}/#relaciones`;
-      all.target = '_blank';
-      all.rel = 'noopener';
-      all.textContent = this._i18n.cardRelationsAll || '';
-      wrap.appendChild(all);
+  // The card of a document selected in the graph: { reference_code, title,
+  // date_expression }.
+  showDocument(doc) {
+    const cardEl = document.getElementById('focal-entity-card');
+    if (!cardEl || !doc) return;
+    const shown = cardEl.querySelector('.selected-document-title');
+    const same = !!shown && shown.getAttribute('href') === `/${doc.reference_code}/`;
+    redrawPanel(cardEl, same, () => this._drawDocumentCard(cardEl, doc));
+  }
+
+  _drawDocumentCard(cardEl, doc) {
+    const ref = doc.reference_code;
+    const options = this._relationPanelOptions();
+    cardEl.classList.remove('is-stub');
+    cardEl.classList.remove('is-excluded');
+    cardEl.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'selected-entity-header';
+    const title = document.createElement('a');
+    title.className = 'selected-document-title';
+    title.href = `/${ref}/`;
+    title.target = '_blank';
+    title.rel = 'noopener';
+    title.textContent = doc.title || ref;
+    header.appendChild(title);
+    header.appendChild(this._cardCloseButton());
+    cardEl.appendChild(header);
+
+    const count = options ? documentRelationRows(options.data, ref).length : 0;
+    const meta = document.createElement('div');
+    meta.className = 'selected-document-meta';
+    meta.textContent = [
+      options ? options.dateOf(doc) : '',
+      ref,
+      count ? this._plural(this._i18n.relationCount, count) : '',
+    ].filter(Boolean).join(' \u00b7 ');
+    cardEl.appendChild(meta);
+
+    const relations = options && documentRelationsElement(ref, options);
+    if (relations) cardEl.appendChild(relations);
+
+    const hidden = this.graphSource ? this.graphSource.hiddenEntityCount(ref) : 0;
+    if (hidden) {
+      const more = document.createElement('div');
+      more.className = 'selected-document-expand';
+      const text = document.createElement('span');
+      text.textContent = this._plural(this._i18n.connectedTo, hidden) + ' ';
+      more.appendChild(text);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'graph-tooltip-btn';
+      btn.textContent = this._i18n.expand || '';
+      btn.addEventListener('click', () => {
+        btn.textContent = this._i18n.loading || '';
+        btn.disabled = true;
+        this.graphSource.expandDocument(ref);
+      });
+      more.appendChild(btn);
+      cardEl.appendChild(more);
     }
-    return wrap;
   }
 
   // --- Selected entity card (right column) ---
@@ -1830,16 +1853,7 @@ class EntityExplorer {
       eyebrow.textContent = this._i18n.cardEyebrow;
       header.appendChild(eyebrow);
 
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'selected-entity-close';
-      closeBtn.setAttribute('aria-label', this._i18n.deselect);
-      closeBtn.textContent = '\u2715';
-      closeBtn.addEventListener('click', () => {
-        this.clearFocalCard();
-        if (typeof this.onFocalCleared === 'function') this.onFocalCleared();
-      });
-      header.appendChild(closeBtn);
+      header.appendChild(this._cardCloseButton());
       cardEl.appendChild(header);
 
       const nameEl = document.createElement('div');
@@ -1874,9 +1888,9 @@ class EntityExplorer {
       stat.appendChild(statLbl);
       cardEl.appendChild(stat);
 
-      // Relations, from the shard: up to five lines, then a link to the
-      // Relaciones section of the entity's page.
-      const relations = this.renderFocalRelations(entityCode, entityMeta, this.focalShard);
+      // Relations, under the documents that record them
+      const options = this._relationPanelOptions();
+      const relations = options && personRelationsElement(entityCode, options);
       if (relations) cardEl.appendChild(relations);
 
       // Documentary-role facet (scoped to this entity's docs).

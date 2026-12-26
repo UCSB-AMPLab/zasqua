@@ -25,7 +25,7 @@
  * undated ("Sin fecha") at the tail. Display still uses
  * `date_expression`; only the sort key changes.
  *
- * @version v1.7.1
+ * @version v1.8.0
  */
 
 // Main page logic — shard loading, role filters, description list with sort

@@ -8,7 +8,7 @@
  * lifting single functions out of the file, as other suites do, does not
  * show that.
  *
- * @version v1.7.1
+ * @version v1.8.0
  */
 
 import { describe, it, expect } from 'vitest';
@@ -50,4 +50,4 @@ describe('the place page', () => {
   });
 });
 
-// Version: v1.7.1
+// Version: v1.8.0

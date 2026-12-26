@@ -172,6 +172,6 @@ function attachRelations(lines, ctx) {
   return out.sort(byFirstDate);
 }
 
-module.exports = { collectEntityRelations, attachRelations, yearOf };
+module.exports = { collectEntityRelations, attachRelations, lineGroup, yearOf };
 
 // Version: v1.8.0

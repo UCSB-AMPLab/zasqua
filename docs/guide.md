@@ -691,8 +691,7 @@ properties, not `@theme` tokens, so set them in a `:root` rule in
 
 Use hex, `rgb()` or `hsl()` values here: the map library does not read
 every CSS colour syntax. Unless you set them, `--graph-person` and
-`--map-marker` follow `primary` and `--graph-node-fill` follows `bg`; the
-others default to the colors the graphs have always used (a blue-violet
+`--map-marker` follow `primary` and `--graph-node-fill` follows `bg`; the others default to the colors the graphs have always used (a blue-violet
 for corporate bodies and families, warm greys for documents and edges).
 In 2.0.0 those defaults become neutral greys, so set them if you want to
 keep them.

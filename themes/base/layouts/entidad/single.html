@@ -12,7 +12,8 @@
     identifiers / Control / Reuse on the left; timeline + graph toggle on
     the right
   - head block: force-graph CDN script
-  - scripts block: /js/copy-url.js, /js/entity.js
+  - scripts block: /js/copy-url.js, relations.js, document-relations.js,
+    relation-paths.js, relation-panel.js, entity.js
 
   The external identifiers come from the page's external_ids param and
   the site's list of external resources (_partials/external-links.html):
@@ -38,7 +39,8 @@
   English group IDs entity.js uses), and data-role-groups
   (vocab.roleGroupFilter, the ordered groups with their document roles and
   their relation roles as "rel:<code>"). The timeline card also reads
-  data-relation-forms (vocab.relationForms, for the relation phrase),
+  data-relation-forms (vocab.relationForms, for the relation phrase) and
+  data-relation-labels (vocab.relationRoles, for a role without forms),
   data-link-attributes (vocab.linkAttributes, the attribute labels in
   order) and data-gender (the entity's gender code, when recorded).
   Vocab source: _partials/vocab.html, which applies the export's
@@ -265,6 +267,7 @@
              {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-relation-labels='%s'` (replace (jsonify ($vocab.relationRoles | default dict)) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-link-attributes='%s'` (replace (jsonify ($vocab.linkAttributes | default slice)) "'" `\u0027`) | safeHTMLAttr }}
              data-name="{{ .Params.display_name }}"
              {{ with .Params.gender }}data-gender="{{ . }}"{{ end }}
@@ -287,6 +290,8 @@
                "certainty"        (partial "certainty-i18n.html" .)
                "attribution"      (dict "probable" (i18n "attribution.probable") "possible" (i18n "attribution.possible"))
                "asRecorded"       (i18n "description.asRecorded")
+               "cardRelations"    (i18n "entity.cardRelations")
+               "deselect"         (i18n "entity.deselect")
                "noDateLabel"      (i18n "entity.noDateLabel")
                "shardError"       (i18n "entity.shardError")
                "openInExplorer"   (i18n "entity.openInExplorer")
@@ -323,6 +328,8 @@
               <span class="graph-legend-item"><span class="graph-legend-dot graph-legend-doc-filled"></span> {{ i18n "entity.legend.docFilled" }}</span>
               <span class="graph-legend-item"><span class="graph-legend-dot graph-legend-doc"></span> {{ i18n "entity.legend.doc" }}</span>
             </div>
+            {{- /* What is selected in the graph, filled by entity.js */}}
+            <div class="entity-graph-panel" id="entity-graph-panel" hidden></div>
           </div>
 
         </div>
@@ -341,6 +348,9 @@
 {{ define "scripts" }}
   <script src="/js/copy-url.js"></script>
   <script src="/js/relations.js"></script>
+  <script src="/js/document-relations.js"></script>
+  <script src="/js/relation-paths.js"></script>
+  <script src="/js/relation-panel.js"></script>
   <script src="/js/entity.js"></script>
 {{ end }}
 {{/* Version: v1.8.0 */}}

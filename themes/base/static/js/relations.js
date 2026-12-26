@@ -15,15 +15,10 @@
  * `relationForms`, passed to the page as a `data-relation-forms`
  * attribute. `relationLines` groups a shard into one line per relation
  * role and other party, with the number of descriptions that record it,
- * ordered by the first of those descriptions' dates, as the Relaciones
- * section of the entity page orders them (enrichment/entity-relations.js
- * and _partials/entity-relations.html): by role group, in the order of
- * the role groups the page receives, then by first date.
+ * ordered by the first of those descriptions' dates.
  * `documentRelationLines` gives the same lines for one description.
- * `relationGroupRank` reads the group order from the role groups the
- * page receives; `relationLineParts` falls back to a role's standalone
- * label, as the entity page does; `parseObjectMap` reads the vocabulary
- * attributes.
+ * `relationLineParts` falls back to a role's standalone label, as the
+ * entity page does; `parseObjectMap` reads the vocabulary attributes.
  *
  * `certaintyMarks` gives the signs for how certain a relation is, as
  * _partials/certainty-marks.html prints them: «[?]» for a doubtful
@@ -165,13 +160,10 @@ function certaintyMarks(item, ctx) {
 // { role, related_to, related_name, count }, where count is the number of
 // descriptions that record it, plus no_page: true when the other party has
 // no page, and certainty, with derived_from, when every description has
-// the same one. With `groupRank` (role code → position of
-// its role group, as relationGroupRank gives it), lines are ordered by
-// group first, as the Relaciones section groups them; within a group, by
-// the earliest of their descriptions' dates, undated last, then by the
-// other party's code. The name falls back to the code when the shard has
+// the same one. Lines are ordered by the earliest of
+// their descriptions' dates, undated last, then by the other party's code. The name falls back to the code when the shard has
 // none.
-function relationLines(links, groupRank) {
+function relationLines(links) {
   var byKey = new Map();
   (links || []).forEach(function (link) {
     var k = relationKeyOf(link);
@@ -188,11 +180,6 @@ function relationLines(links, groupRank) {
   });
   return Array.from(byKey.values())
     .sort(function (a, b) {
-      if (groupRank) {
-        var ga = groupRank(a.role);
-        var gb = groupRank(b.role);
-        if (ga !== gb) return ga - gb;
-      }
       if (a.first !== b.first) {
         if (a.first === null) return 1;
         if (b.first === null) return -1;
@@ -215,21 +202,6 @@ function relationLines(links, groupRank) {
 // The relation lines of one description among an entity's links.
 function documentRelationLines(links, referenceCode) {
   return relationLines((links || []).filter(function (l) { return l && l.reference_code === referenceCode; }));
-}
-
-// A function giving each relation role code the position of its group
-// in `groups`, the ordered role groups of the vocab partial's
-// roleGroupFilter, whose members name relation roles as "rel:<code>". A
-// role in no group sorts after every group, as on the entity page.
-function relationGroupRank(groups) {
-  var rank = Object.create(null);
-  (groups || []).forEach(function (g, i) {
-    (g && g.members || []).forEach(function (m) {
-      var key = String(m);
-      if (key.indexOf('rel:') === 0 && !(key.slice(4) in rank)) rank[key.slice(4)] = i;
-    });
-  });
-  return function (role) { return role in rank ? rank[role] : Infinity; };
 }
 
 // The phrase parts of a line, for the entity's gender. A role without

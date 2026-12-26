@@ -34,6 +34,8 @@
  *   exports/{entity-index,place-index,desc-entity-lookup,desc-place-lookup}.json
  *   exports/entity-relations.json (each person's relation lines, read by
  *     generate-content for the entity page)
+ *   exports/document-relations.json (every relation between two people, under
+ *     the description that records it, read by the two entity graphs)
  *
  * Each entity in entity-index.json carries its `gender` when one is
  * recorded, its `qualified_name` when the export gives one, `thin: true`
@@ -44,7 +46,7 @@
  *
  * An entity known only from a relation and linked to too few descriptions
  * for a page of its own (lib/thin-records.js) gets no shard and no entry in
- * the index, the doc-entities maps or the relation edges. It stays in
+ * the index or the doc-entities maps. It stays in document-relations.json and
  * desc-entity-lookup.json, marked `no_page`, and a relation towards it is
  * marked `related_no_page` in the other person's shard, so that its name is
  * printed without a link. So is a party entities.json has no record of.
@@ -92,7 +94,8 @@ const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
-const { attributionOf, derivedSources } = require('./enrichment/relation-certainty.js');
+const { attributionOf, derivedSources, inverseRoles } = require('./enrichment/relation-certainty.js');
+const { buildDocumentRelations } = require('./enrichment/document-relations.js');
 const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
 const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadCodesWithoutPage } = require('../lib/thin-records.js');
@@ -172,6 +175,7 @@ async function runGuardedMain(instanceRoot) {
   // entity code → relation lines (enrichment/entity-relations.js)
   let relationsByEntity = {};
   let relationSources = new Map();
+  let relationInverses = new Map();
   // Codes of the entities the site builds no page for
   let withoutPage = new Set();
 
@@ -261,6 +265,7 @@ async function runGuardedMain(instanceRoot) {
     const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(root));
     const nameByCode = new Map(entities.map(e => [e.entity_code, e.display_name]));
     // For each derived relation, the role the document gives the other party
+    relationInverses = inverseRoles(vocabulary);
     relationSources = derivedSources(entityLinks, vocabulary,
       new Map(entities.filter(e => typeof e.gender === 'string' && e.gender).map(e => [e.entity_code, e.gender])));
 
@@ -355,6 +360,16 @@ async function runGuardedMain(instanceRoot) {
     const entityIndexPath = path.join(dataDir, 'entity-index.json');
     fs.writeFileSync(entityIndexPath, JSON.stringify(entityIndex));
     console.log(`[precompute-links] Wrote entity-index.json with ${entityIndex.length} records`);
+
+    // Written even without relations, so the graphs find the file
+    const documentRelations = buildDocumentRelations(relationsByEntity, {
+      relationGroups: linkCtx.relationGroups,
+      entityByCode: new Map(entities.map(e => [e.entity_code, e])),
+      withoutPage,
+      inverseRoles: relationInverses,
+    });
+    fs.writeFileSync(path.join(dataDir, 'document-relations.json'), JSON.stringify(documentRelations));
+    console.log(`[precompute-links] Wrote document-relations.json with ${Object.keys(documentRelations.documents).length} descriptions`);
   }
 
   // -------------------------------------------------------------------------

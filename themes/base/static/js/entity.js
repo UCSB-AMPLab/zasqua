@@ -24,6 +24,14 @@
  *     linked count from this structured index (fetched once, memoized),
  *     keyed by entity_code.
  *
+ *   - `/data/document-relations.json` — every relation between two people
+ *     of the site, under the document that records it
+ *     (document-relations.js, loaded before this file). Clicking a person
+ *     or a document in the graph lights the paths person–document–person
+ *     of its relations (relation-paths.js), adding the related people who
+ *     are not in the graph, and lists the relations under the canvas
+ *     (relation-panel.js). Nothing joins two people directly.
+ *
  * i18n / single-source: the role-label table, role-group
  * accordion headers, and entity-type labels are NOT hardcoded here —
  * they are read from data-role-labels / data-role-group-labels /
@@ -40,7 +48,8 @@
  * when the attribute is absent.
  *
  * Load order: after relations.js, whose phrase helpers the timeline
- * cards use.
+ * cards use, document-relations.js, relation-paths.js and
+ * relation-panel.js.
  *
  * @version v1.8.0
  */
@@ -60,6 +69,8 @@ var _entityI18n = {};             // app-label blob
 // connector, lang} for the relation phrase; the declared link attributes
 // as [{key, label, lang}] in display order; the entity's gender code.
 var _entityRelationForms = Object.create(null);
+// The standalone label of each relation role, for a role without forms
+var _entityRelationLabels = Object.create(null);
 var _entityLinkAttributes = [];
 var _entityGender = '';
 // The entity's bare display name, which the sign of a derived relation quotes
@@ -97,6 +108,7 @@ var graphColors = {
   nodeFill: themeColor('graph-node-fill'),
   link: themeColor('graph-link')
 };
+var pathColors = { path: themeColor('graph-person'), halo: graphColors.nodeFill, document: graphColors.documentHover };
 
 // All grouped role values (for detecting roles in no group, which are
 // listed under 'otros'). Rebuilt whenever roleGroups is replaced.
@@ -293,6 +305,7 @@ function _initEntityVocab() {
   _entityRoleLabels = parseLabelMap(introEl.dataset.roleLabels);
   _entityRoleGroupLabels = parseLabelMap(introEl.dataset.roleGroupLabels);
   _entityTypeLabels = parseLabelMap(introEl.dataset.entityTypeLabels);
+  _entityRelationLabels = parseObjectMap(introEl.dataset.relationLabels);
   try { _entityI18n = JSON.parse(introEl.dataset.i18n || '{}'); } catch (e) {}
   try {
     var forms = JSON.parse(introEl.dataset.relationForms || '{}');
@@ -694,8 +707,37 @@ document.addEventListener('DOMContentLoaded', async function() {
   var nodeNeighbours = new Map();  // id → Set of neighbour ids
   var nodeLinks = new Map();       // id → Set of link objects
   var shardCache = new Map();  // entity_code → links array
-  var activeTooltip = null;    // current tooltip element
-  var tooltipNode = null;      // node the tooltip is attached to
+  var peopleLoaded = new Set(); // entity codes whose two files have been read
+  var graphBuild = 0;          // raised each time renderGraph replaces the graph
+  var relations = null;        // the site's relations by document, once loaded
+  var selection = null;        // relationSelection() of what is selected
+  var selectionSeq = 0;        // raised by each selection, so a late step can tell it was overtaken
+  var labelPlaces = null;      // where the last frame put the lit names
+  var charge = null;           // the layout's forces, set again when a selection changes them
+  var linkDistance = null;
+
+  // Setting an accessor marks the canvas for redraw; force-graph stops
+  // drawing once the layout has cooled.
+  function repaintGraph() {
+    if (graphInstance) graphInstance.linkCurvature(graphInstance.linkCurvature());
+  }
+
+  function nodeOf(id) { return graphNodes.get(id); }
+  function hasDocument(id) { return graphNodes.has(id) && graphNodes.get(id).type === 'document'; }
+
+  function relationVocab() {
+    return { forms: _entityRelationForms, labels: _entityRelationLabels, lang: _pageLocale() };
+  }
+
+  function documentDate(doc) {
+    var date = doc && (doc.date || doc.date_expression);
+    return date ? markDate(formatDate(date), doc.date_certainty) : '';
+  }
+
+  // The radius of a node in screen pixels; its dot grows with the zoom
+  function nodeRadius(node, scale) {
+    return node.type === 'document' ? RELATION_DOC_RADIUS + 4 : Math.sqrt(2) * 2.5 * scale;
+  }
 
   // Entity index, fetched once and memoized. /data/entity-index.json
   // carries display_name, entity_type, and linked_description_count per
@@ -735,6 +777,10 @@ document.addEventListener('DOMContentLoaded', async function() {
     var canvas = document.getElementById('entity-graph-canvas');
     if (!canvas) return;
 
+    graphBuild++;
+    // The selection goes with the graph being replaced
+    clearSelection();
+
     var filtered = filterLinks(allLinks, activeFilters);
 
     if (filtered.length === 0) {
@@ -767,26 +813,32 @@ document.addEventListener('DOMContentLoaded', async function() {
     for (var i = 0; i < filtered.length; i++) {
       var link = filtered[i];
       if (!graphNodes.has(link.reference_code)) {
-        graphNodes.set(link.reference_code, {
-          id: link.reference_code,
-          type: 'document',
-          label: link.title,
-          date: link.date_expression || '',
-          date_certainty: link.date_certainty || '',
-          role: link.role || '',
-          // Every role key this entity has in the document, for the tooltip
-          roleKeys: [],
-          expandable: null,  // null = unchecked, true/false after lookup
-          color: graphColors.document
-        });
+        graphNodes.set(link.reference_code, documentNode(link));
+        graphEdges.push({ source: entityCode, target: link.reference_code, role: link.role });
       }
       var docNode = graphNodes.get(link.reference_code);
       var key = roleKey(link);
       if (key && docNode.roleKeys && docNode.roleKeys.indexOf(key) === -1) docNode.roleKeys.push(key);
-      graphEdges.push({ source: entityCode, target: link.reference_code, role: link.role });
     }
 
     rebuildForceGraph(canvas);
+  }
+
+  // A document's node from a link to it
+  function documentNode(link) {
+    return {
+      id: link.reference_code,
+      type: 'document',
+      label: link.title || link.reference_code,
+      date: link.date_expression || '',
+      date_certainty: link.date_certainty || '',
+      date_start: link.date_start || null,
+      role: link.role || '',
+      // Every role key this entity has in the document, for the panel
+      roleKeys: [],
+      expandable: null,  // null = unchecked, true/false after lookup
+      color: graphColors.document
+    };
   }
 
   function rebuildAdjacency() {
@@ -843,8 +895,15 @@ document.addEventListener('DOMContentLoaded', async function() {
       .nodeCanvasObjectMode(function() { return 'replace'; })
       .nodeCanvasObject(function(node, ctx, globalScale) {
         var r = Math.sqrt(node.type === 'entity' ? 2 : 0.3) * 2.5;
+        // What a selection fades stays faded; without one, hovering a node
+        // dims all but its neighbours
+        var lit = hasLitPaths(selection);
+        var dimmed = !lit && highlightedNodes.size > 0 && !highlightedNodes.has(node.id);
+        ctx.globalAlpha = relationNodeOpacity(selection, node, nodeNeighbours.get(node.id));
 
-        if (node.type === 'document') {
+        if (node.type === 'document' && selection && relationNodeLit(selection, node)) {
+          drawLitDocument(node, ctx, globalScale, pathColors);
+        } else if (node.type === 'document') {
           // Filled = has connections to other entities (pre-checked or already expanded)
           var neighbours = nodeNeighbours.get(node.id);
           var entityNeighbourCount = 0;
@@ -854,30 +913,31 @@ document.addEventListener('DOMContentLoaded', async function() {
           });
           var filled = entityNeighbourCount > 1 || node.expandable === true;
 
-          var dimmed = highlightedNodes.size > 0 && !highlightedNodes.has(node.id);
-          var hovered = highlightedNodes.has(node.id);
+          var hovered = !lit && highlightedNodes.has(node.id);
+          var docColor = dimmed ? graphColors.documentDimmed : hovered ? graphColors.documentHover : node.color;
 
           ctx.beginPath();
           ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
           if (filled) {
-            ctx.fillStyle = dimmed ? graphColors.documentDimmed : hovered ? graphColors.documentHover : node.color;
+            ctx.fillStyle = docColor;
             ctx.fill();
           } else {
             ctx.fillStyle = graphColors.nodeFill;
             ctx.fill();
-            ctx.strokeStyle = dimmed ? graphColors.documentDimmed : hovered ? graphColors.documentHover : node.color;
+            ctx.strokeStyle = docColor;
             ctx.lineWidth = 1.2 / globalScale;
             ctx.stroke();
           }
         } else {
-          // Entity node: filled circle + label
-          var dimmedE = highlightedNodes.size > 0 && !highlightedNodes.has(node.id);
+          // Entity node: filled circle + label. The names of a lit
+          // selection are written over every node, after them all.
+          if (selection && selection.id === node.id) drawSelectedRing(node, r * globalScale, ctx, globalScale, pathColors);
           ctx.beginPath();
           ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
-          ctx.fillStyle = dimmedE ? graphColors.entityDimmed : node.color;
+          ctx.fillStyle = dimmed ? graphColors.entityDimmed : node.color;
           ctx.fill();
 
-          var show = globalScale > 1.2 || highlightedNodes.has(node.id);
+          var show = !lit && (globalScale > 1.2 || highlightedNodes.has(node.id));
           if (show) {
             var fontSize = 10 / globalScale;
             ctx.font = 'bold ' + fontSize + 'px ' + labelFont;
@@ -887,13 +947,20 @@ document.addEventListener('DOMContentLoaded', async function() {
             ctx.fillText(node.label, node.x, node.y + r + 1);
           }
         }
+        ctx.globalAlpha = 1;
       })
       .linkColor(function(link) {
+        var state = relationLinkState(selection, link);
+        if (state) return state === 'lit' ? pathColors.path : state === 'own' ? graphColors.link : graphColors.documentDimmed;
         if (highlightedLinks.has(link)) return '#888';
         if (highlightedNodes.size > 0) return 'rgba(0,0,0,0.03)';
         return graphColors.link;
       })
-      .linkWidth(function(link) { return highlightedLinks.has(link) ? 2 : 0.8; })
+      .linkWidth(function(link) {
+        var state = relationLinkState(selection, link);
+        if (state) return state === 'lit' ? RELATION_LINK_WIDTH : 0.8;
+        return highlightedLinks.has(link) ? 2 : 0.8;
+      })
       .enableNodeDrag(true)
       .enableZoomInteraction(true)
       .cooldownTime(5000)
@@ -910,24 +977,33 @@ document.addEventListener('DOMContentLoaded', async function() {
           var nLinks = nodeLinks.get(node.id);
           if (nLinks) nLinks.forEach(function(l) { highlightedLinks.add(l); });
         }
+        repaintGraph();
       })
       .onNodeClick(function(node) {
         if (!node) return;
-        dismissTooltip();
-        if (node.type === 'entity') {
-          graphInstance.centerAt(node.x, node.y, 400);
-          showEntityTooltip(node, canvas);
-        } else if (node.type === 'document') {
-          graphInstance.centerAt(node.x, node.y, 400);
-          showDocTooltip(node, canvas);
-        }
+        graphInstance.centerAt(node.x, node.y, 400);
+        selectNode(node);
       })
-      .onBackgroundClick(function() { dismissTooltip(); })
       .onNodeDragEnd(function(node) { node.fx = node.x; node.fy = node.y; })
-      .onZoom(function() { updateTooltipPosition(); });
+      // The lit names are written over the nodes
+      .onRenderFramePost(function(ctx, globalScale) {
+        if (!hasLitPaths(selection)) return;
+        labelPlaces = drawRelationLabels(ctx, globalScale, {
+          selection: selection, nodeOf: nodeOf, radiusOf: nodeRadius, dateOf: documentDate,
+          wordsOf: function(records) { return relationWords(relations, records, relationVocab()); },
+          font: labelFont, colors: pathColors, places: labelPlaces
+        });
+      });
 
-    graphInstance.d3Force('charge').strength(-20);
-    graphInstance.d3Force('link').distance(20).strength(0.5);
+    // The people and documents of a lit path get room for their names
+    charge = function(node) {
+      return hasLitPaths(selection) && relationNodeLit(selection, node) ? -320 : -20;
+    };
+    linkDistance = function(link) {
+      return relationLinkState(selection, link) === 'lit' ? RELATION_LINK_DISTANCE : 20;
+    };
+    graphInstance.d3Force('charge').strength(charge);
+    graphInstance.d3Force('link').distance(linkDistance).strength(0.5);
 
     // Zoom to fit early so the graph doesn't start as a distant speck
     setTimeout(function() {
@@ -966,20 +1042,166 @@ document.addEventListener('DOMContentLoaded', async function() {
     });
   }
 
-  // --- Entity tooltip ---
+  // --- Selection ---
 
-  function showEntityTooltip(node, canvas) {
-    dismissTooltip();
+  // Selects a node of the graph: lights the paths of its relations, adds
+  // the related people who are missing, and shows it in the panel under
+  // the canvas.
+  async function selectNode(node) {
+    var seq = ++selectionSeq;
+    // Another person's files name the documents of their relations and the
+    // entities in them
+    var loaded = await Promise.all([
+      loadDocumentRelations(),
+      node.type === 'entity' && node.id !== entityCode ? loadPerson(node.id) : null
+    ]);
+    if (seq !== selectionSeq) return;
+    relations = loaded[0];
+    labelPlaces = null;
+    selection = relationSelection(relations, node.type, node.id, null, hasDocument);
+    showPanel(node);
+    await lightSelection();
+    // Fewer people are left to expand once the related ones are added
+    if (seq === selectionSeq && node.type === 'document') showPanel(node);
+  }
 
-    var tooltip = document.createElement('div');
-    tooltip.className = 'graph-tooltip';
+  function clearSelection() {
+    selectionSeq++;
+    selection = null;
+    labelPlaces = null;
+    var panel = document.getElementById('entity-graph-panel');
+    if (panel) { panel.innerHTML = ''; panel.hidden = true; }
+    applyLayout();
+  }
 
-    // Count shared documents in the graph
+  // Leaves one path lit, or all of them for null. A document the graph
+  // does not have is added first, and the people through it.
+  async function pickRelation(node, path) {
+    var ref = path && path.split('\u0000')[0];
+    var added = ref && !graphNodes.has(ref);
+    // Whatever was still loading is overtaken
+    selectionSeq++;
+    if (added) {
+      var doc = documentOf(node.id, ref);
+      graphNodes.set(ref, documentNode(Object.assign({ reference_code: ref }, doc)));
+      graphEdges.push({ source: node.id, target: ref, role: '' });
+      syncGraph(node.id);
+    }
+    selection = relationSelection(relations, node.type, node.id, path, hasDocument);
+    labelPlaces = null;
+    var seq = selectionSeq;
+    if (added || !relationLinksDrawn(relations, selection, nodeNeighbours)) {
+      await lightSelection();
+      // Fewer people are left to expand
+      if (seq === selectionSeq && node.type === 'document') showPanel(node);
+    } else repaintGraph();
+    return seq;
+  }
+
+  // Adds the people of the lit paths who are not in the graph and spreads
+  // the paths. Someone without a page is not a node of the graph.
+  async function lightSelection() {
+    var current = selection;
+    var seq = selectionSeq;
+    if (hasLitPaths(current)) {
+      var index = entityIndexMap || await loadEntityIndex();
+      if (seq !== selectionSeq) return;
+      current.docs.forEach(function(ref) {
+        var linked = nodeNeighbours.get(ref);
+        current.people.forEach(function(code) {
+          if (!current.links.has(relationLinkKey(ref, code)) || (linked && linked.has(code))) return;
+          if (!graphNodes.has(code) && !addEntityNode(code, index)) return;
+          graphEdges.push({ source: code, target: ref, role: '' });
+        });
+        syncGraph(ref);
+      });
+      completeLinks();
+      resolveExpandable();
+    }
+    applyLayout();
+    var graph = graphInstance;
+    if (!graph) return;
+    var zoom = Math.min(graph.zoom(), 1.5);
+    frameRelationView(graph, function() {
+      var canvas = document.getElementById('entity-graph-canvas');
+      if (graph !== graphInstance || seq !== selectionSeq || !canvas) return null;
+      return relationView(selection, nodeOf, canvas.clientWidth, canvas.clientHeight, zoom);
+    });
+  }
+
+  // Gives the lit paths their room in the layout. d3 reads a force's
+  // distances and strengths when they are set, not on each tick.
+  function applyLayout() {
+    if (!graphInstance || !charge) return;
+    graphInstance.d3Force('charge').strength(charge);
+    graphInstance.d3Force('link').distance(linkDistance);
+    graphInstance.d3ReheatSimulation();
+    repaintGraph();
+  }
+
+  // --- Panel under the canvas ---
+
+  // A document's title and dates by reference code: its node's, or the
+  // links of the person whose relations are listed.
+  function documentOf(person, ref) {
+    var node = graphNodes.get(ref);
+    if (node) return { title: node.label, date: node.date, date_certainty: node.date_certainty, date_start: node.date_start };
+    var shard = person === entityCode ? links : shardCache.get(person) || [];
+    return shard.find(function(l) { return l.reference_code === ref; }) || null;
+  }
+
+  function panelOptions(node) {
+    return {
+      data: relations,
+      vocab: relationVocab(),
+      strings: { heading: _entityI18n.cardRelations, certainty: _entityI18n.certainty },
+      picked: selection && selection.picked,
+      onPick: function(path) { pickRelation(node, path); },
+      docOf: function(ref) { return documentOf(node.id, ref); },
+      dateOf: documentDate,
+      onDocument: async function(ref) {
+        if (!graphNodes.has(ref)) {
+          var seq = await pickRelation(node, relationPathKey((relations.byPerson.get(node.id) || []).find(function(r) { return r.doc === ref; })));
+          if (seq !== selectionSeq) return;
+        }
+        selectNode(graphNodes.get(ref));
+      }
+    };
+  }
+
+  function showPanel(node) {
+    var panel = document.getElementById('entity-graph-panel');
+    if (!panel) return;
+    redrawPanel(panel, panel.dataset.shown === node.id && !panel.hidden, function() { drawPanel(panel, node); });
+    panel.dataset.shown = node.id;
+  }
+
+  function drawPanel(panel, node) {
+    var html = node.type === 'document' ? documentPanelHtml(node) : entityPanelHtml(node);
+    panel.innerHTML = html;
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'selected-entity-close entity-graph-panel-close';
+    close.setAttribute('aria-label', _entityI18n.deselect || '');
+    close.textContent = '\u2715';
+    close.addEventListener('click', clearSelection);
+    panel.appendChild(close);
+    var list = node.type === 'document'
+      ? documentRelationsElement(node.id, panelOptions(node))
+      : personRelationsElement(node.id, panelOptions(node));
+    if (list) panel.appendChild(list);
+    if (node.type === 'document') appendExpand(panel, node);
+    panel.hidden = false;
+  }
+
+  function entityPanelHtml(node) {
+    // Count the documents in the graph shared with the central entity
     var neighbours = nodeNeighbours.get(node.id);
+    var central = nodeNeighbours.get(entityCode);
     var sharedDocs = 0;
     if (neighbours) neighbours.forEach(function(nid) {
       var n = graphNodes.get(nid);
-      if (n && n.type === 'document') sharedDocs++;
+      if (n && n.type === 'document' && central && central.has(nid)) sharedDocs++;
     });
 
     // Central entity name
@@ -1013,107 +1235,69 @@ document.addEventListener('DOMContentLoaded', async function() {
       html += '</div>';
     }
 
-    tooltip.innerHTML = html;
-    positionTooltip(tooltip, node);
-
-    canvas.appendChild(tooltip);
-    activeTooltip = tooltip;
-    tooltipNode = node;
+    return html;
   }
 
-  // --- Document tooltip ---
-
-  function showDocTooltip(node, canvas) {
-    dismissTooltip();
-
-    var tooltip = document.createElement('div');
-    tooltip.className = 'graph-tooltip';
-
+  function documentPanelHtml(node) {
     var html = '';
     if (node.date) {
       html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date), node.date_certainty)) + '</div>';
     }
-    if (node.roleKeys && node.roleKeys.length) {
-      html += '<div class="graph-tooltip-role">' + escapeHtml(node.roleKeys.map(function (k) { return roleKeyLabel(_entityRoleLabels, k); }).join(', ')) + '</div>';
-    } else if (node.role) {
-      html += '<div class="graph-tooltip-role">' + escapeHtml(_entityRoleLabels[roleCode(node.role)] || node.role) + '</div>';
+    // The roles towards other people are in the list of relations
+    var roles = (node.roleKeys || []).filter(function (k) { return k.indexOf('rel:') !== 0; });
+    if (roles.length) {
+      html += '<div class="graph-tooltip-role">' + escapeHtml(roles.map(function (k) { return roleKeyLabel(_entityRoleLabels, k); }).join(', ')) + '</div>';
     }
     html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.id) + '/">' + escapeHtml(node.label) + '</a></div>';
     html += '<div class="graph-tooltip-ref">' + escapeHtml(node.id) + '</div>';
 
-    tooltip.innerHTML = html;
-    positionTooltip(tooltip, node);
-
-    canvas.appendChild(tooltip);
-    activeTooltip = tooltip;
-    tooltipNode = node;
-
-    // Check how many connections can be expanded
-    checkExpandable(node.id).then(function(count) {
-      if (!count || activeTooltip !== tooltip) return;
-      var actions = document.createElement('div');
-      actions.className = 'graph-tooltip-actions';
-      // graph.connectedToSite {one,other} — {count} via PluralRules.
-      var text = _entityPlural(_entityI18n.connectedToSite, count) + ' ';
-      var span = document.createElement('span');
-      span.textContent = text;
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'graph-tooltip-btn';
-      btn.textContent = _entityI18n.expand || '';
-      btn.addEventListener('click', async function() {
-        btn.textContent = _entityI18n.loading || '';
-        btn.disabled = true;
-        node.fx = node.x;
-        node.fy = node.y;
-        await expandDocument(node.id, canvas);
-        graphInstance.centerAt(node.x, node.y, 400);
-        dismissTooltip();
-      });
-      actions.appendChild(span);
-      actions.appendChild(btn);
-      tooltip.appendChild(actions);
-    });
+    return html;
   }
 
-  // Returns the count of new entity connections (0 = nothing to expand).
-  // Kept as an async function so the `.then(count => …)` call site in
-  // `showDocumentTooltip` doesn't need rewriting; the JS runtime wraps
-  // the synchronous return in a resolved Promise.
-  async function checkExpandable(refCode) {
+  // The number of entities a document would add, and the button that adds
+  // them.
+  function appendExpand(panel, node) {
+    var count = checkExpandable(node.id);
+    if (!count) return;
+    var actions = document.createElement('div');
+    actions.className = 'graph-tooltip-actions';
+    // graph.connectedToSite {one,other} — {count} via PluralRules.
+    var span = document.createElement('span');
+    span.textContent = _entityPlural(_entityI18n.connectedToSite, count) + ' ';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'graph-tooltip-btn';
+    btn.textContent = _entityI18n.expand || '';
+    btn.addEventListener('click', async function() {
+      btn.textContent = _entityI18n.loading || '';
+      btn.disabled = true;
+      var build = graphBuild;
+      await expandDocument(node.id);
+      // Something else may have been selected while the data was fetched
+      if (build === graphBuild && selection && selection.id === node.id) showPanel(node);
+    });
+    actions.appendChild(span);
+    actions.appendChild(btn);
+    panel.appendChild(actions);
+  }
+
+  // The number of a document's entities that can still be added to the
+  // graph.
+  function checkExpandable(refCode) {
     var codes = docEntitiesMap[refCode];
     if (!codes || codes.length === 0) return 0;
     var count = 0;
     for (var i = 0; i < codes.length; i++) {
-      if (!graphNodes.has(codes[i])) count++;
+      if (!graphNodes.has(codes[i]) && (!entityIndexMap || entityIndexMap.has(codes[i]))) count++;
     }
     return count;
   }
 
-  function positionTooltip(tooltip, node) {
-    var coords = graphInstance.graph2ScreenCoords(node.x, node.y);
-    tooltip.style.left = coords.x + 'px';
-    tooltip.style.top = (coords.y - 8) + 'px';
-    tooltip.style.transform = 'translate(-50%, -100%)';
-  }
-
-  function updateTooltipPosition() {
-    if (activeTooltip && tooltipNode && graphInstance) {
-      positionTooltip(activeTooltip, tooltipNode);
-    }
-  }
-
-  function dismissTooltip() {
-    if (activeTooltip) {
-      activeTooltip.remove();
-      activeTooltip = null;
-      tooltipNode = null;
-    }
-  }
-
   // --- Expand document: load connected entities ---
 
-  async function expandDocument(refCode, canvas) {
+  // Changes nothing when the graph is replaced while the data is fetched.
+  async function expandDocument(refCode) {
+    var build = graphBuild;
     // Look up the document's linked entities from the pre-loaded
     // doc-entities sidecar (O(1)). Replaces the prior per-click
     // Pagefind descriptions round-trip.
@@ -1133,93 +1317,95 @@ document.addEventListener('DOMContentLoaded', async function() {
     // (its page 404s), so omission is the correct failure mode here, as it is
     // in infinite-bipartite-explorer.js.
     var index = entityIndexMap || await loadEntityIndex();
+    if (build !== graphBuild) return;
     for (var i = 0; i < newEntities.length; i++) {
-      var code = newEntities[i];
-      var rec = index.get(code);
-      if (!rec) continue;
-      var label = rec.qualified_name || rec.display_name || code;
-      var eType = rec.entity_type || 'person';
-      var linkedCount = rec.linked_description_count != null
-        ? rec.linked_description_count : 0;
-      graphNodes.set(code, {
-        id: code,
-        type: 'entity',
-        label: label,
-        entityType: eType,
-        linkedCount: linkedCount,
-        color: entityColors[eType] || entityColors.person
-      });
-      graphEdges.push({ source: code, target: refCode, role: '' });
+      addEntityNode(newEntities[i], index);
     }
+    syncGraph(refCode);
+    completeLinks();
+    resolveExpandable();
+    var anchor = graphNodes.get(refCode);
+    if (graphInstance && anchor && anchor.x !== undefined) graphInstance.centerAt(anchor.x, anchor.y, 400);
+  }
 
-    // Also fetch shard for each new entity to find shared documents with existing nodes
-    for (var j = 0; j < newEntities.length; j++) {
-      var c = newEntities[j];
-      if (!graphNodes.has(c)) continue; // skipped above (no entity-index record)
-      if (!shardCache.has(c)) {
-        try {
-          var r = await fetch('/data/entity-links/' + c + '.json');
-          if (r.ok) shardCache.set(c, await r.json());
-          else shardCache.set(c, []);
-        } catch (e) { shardCache.set(c, []); }
-      }
-      // Add edges to existing document nodes
-      var shard = shardCache.get(c) || [];
-      for (var k = 0; k < shard.length; k++) {
-        var s = shard[k];
-        if (graphNodes.has(s.reference_code) && s.reference_code !== refCode) {
-          // This entity is also linked to another document already in the graph
-          graphEdges.push({ source: c, target: s.reference_code, role: s.role });
-        }
-      }
-    }
+  // Adds an entity to the graph's nodes from its index record; false when
+  // there is none. A node already there is kept: it has its place.
+  function addEntityNode(code, index) {
+    if (graphNodes.has(code)) return true;
+    var rec = index.get(code);
+    if (!rec) return false;
+    var type = rec.entity_type || 'person';
+    graphNodes.set(code, {
+      id: code,
+      type: 'entity',
+      label: rec.qualified_name || rec.display_name || code,
+      entityType: type,
+      linkedCount: rec.linked_description_count != null ? rec.linked_description_count : 0,
+      color: entityColors[type] || entityColors.person
+    });
+    return true;
+  }
 
-    // Incrementally add new nodes/links without rebuilding
-    if (graphInstance) {
-      var currentData = graphInstance.graphData();
-      var nodeIds = new Set(currentData.nodes.map(function(n) { return n.id; }));
-      var edgeKeys = new Set(currentData.links.map(function(l) {
-        var s = typeof l.source === 'object' ? l.source.id : l.source;
-        var t = typeof l.target === 'object' ? l.target.id : l.target;
-        return s + '→' + t;
-      }));
-
-      var newNodes = [];
-      var newLinks = [];
-
-      graphNodes.forEach(function(node) {
-        if (!nodeIds.has(node.id)) newNodes.push(node);
+  // Draws the links that are missing between a document and an entity both
+  // in the graph: one of them can have been added through another node.
+  function completeLinks() {
+    graphNodes.forEach(function(node, id) {
+      if (node.type !== 'document') return;
+      var linked = nodeNeighbours.get(id);
+      (docEntitiesMap[id] || []).forEach(function(code) {
+        if (graphNodes.has(code) && !(linked && linked.has(code))) graphEdges.push({ source: code, target: id, role: '' });
       });
+    });
+    syncGraph(null);
+  }
 
-      graphEdges.forEach(function(edge) {
-        var key = edge.source + '→' + edge.target;
-        if (!edgeKeys.has(key)) newLinks.push(Object.assign({}, edge));
+  // Whether each document still has someone to add
+  function resolveExpandable() {
+    graphNodes.forEach(function(node) {
+      if (node.type === 'document') node.expandable = checkExpandable(node.id) > 0;
+    });
+  }
+
+  // Passes the nodes and links the graph does not draw yet to it, the new
+  // nodes in a ring around `anchorId`, without rebuilding it.
+  function syncGraph(anchorId) {
+    rebuildAdjacency();
+    if (!graphInstance) return;
+    var data = graphInstance.graphData();
+    var drawn = new Set(data.nodes.map(function(n) { return n.id; }));
+    var keys = new Set(data.links.map(function(l) { return linkEndId(l.source) + '\u2192' + linkEndId(l.target); }));
+    var nodes = Array.from(graphNodes.values()).filter(function(n) { return !drawn.has(n.id); });
+    var edges = graphEdges.filter(function(e) { return !keys.has(e.source + '\u2192' + e.target); });
+    if (!nodes.length && !edges.length) return;
+    var anchor = graphNodes.get(anchorId);
+    if (anchor && anchor.x !== undefined) {
+      nodes.forEach(function(node, i) {
+        var angle = (2 * Math.PI * i) / nodes.length;
+        node.x = anchor.x + 30 * Math.cos(angle);
+        node.y = anchor.y + 30 * Math.sin(angle);
       });
-
-      if (newNodes.length > 0 || newLinks.length > 0) {
-        // Position new nodes near the clicked document node
-        var anchor = currentData.nodes.find(function(n) { return n.id === refCode; });
-        if (anchor) {
-          for (var ni = 0; ni < newNodes.length; ni++) {
-            var angle = (2 * Math.PI * ni) / newNodes.length;
-            newNodes[ni].x = anchor.x + 30 * Math.cos(angle);
-            newNodes[ni].y = anchor.y + 30 * Math.sin(angle);
-          }
-        }
-
-        rebuildAdjacency();
-        graphInstance.graphData({
-          nodes: currentData.nodes.concat(newNodes),
-          links: currentData.links.concat(newLinks)
-        });
-        graphInstance.d3ReheatSimulation();
-
-        // Keep centred on the clicked document
-        if (anchor) {
-          graphInstance.centerAt(anchor.x, anchor.y, 400);
-        }
-      }
     }
+    graphInstance.graphData({
+      nodes: data.nodes.concat(nodes),
+      links: data.links.concat(edges.map(function(e) { return Object.assign({}, e); }))
+    });
+    graphInstance.d3ReheatSimulation();
+  }
+
+  // A person's links and the entities of their documents, fetched once; a
+  // file that cannot be read is asked for again the next time.
+  async function loadPerson(code) {
+    if (peopleLoaded.has(code)) return;
+    var files = await Promise.all(['entity-links', 'doc-entities'].map(function(kind) {
+      return fetch('/data/' + kind + '/' + code + '.json')
+        .then(function(res) { return res.ok ? res.json() : null; })
+        .catch(function() { return null; });
+    }));
+    if (files[0]) shardCache.set(code, files[0]);
+    if (files[0] && files[1]) peopleLoaded.add(code);
+    Object.keys(files[1] || {}).forEach(function(ref) {
+      if (!docEntitiesMap[ref]) docEntitiesMap[ref] = files[1][ref];
+    });
   }
 
   // --- Helpers ---

@@ -4,8 +4,9 @@
   Renders the entity explorer page: a force-graph panel on top, a
   selected-entity card, a filter column with viewport toggle + search
   + facets, and a results column driven by Pagefind. All interactivity
-  lives in the accompanying JS files (relations.js, loaded first,
-  + infinite-bipartite-explorer.js + entity-explorer.js +
+  lives in the accompanying JS files (relations.js,
+  document-relations.js, relation-paths.js and relation-panel.js, loaded
+  first, + infinite-bipartite-explorer.js + entity-explorer.js +
   entidades-wiring.js).
 
   Data attributes on the #entity-explorer host carry the render-time
@@ -31,12 +32,13 @@
   The sibling #graph-container host (read by
   infinite-bipartite-explorer.js) carries its own data-role-labels
   (vocab.filterRoleLabels) and data-entity-type-labels (keyed by code) plus a
-  data-i18n blob with the legend items, tooltip/expand strings, and
-  graph.* count strings (docsMore, loadNextBatch, refocus, overflowDocs,
-  moreRelations) and the connectedTo, linkedDocs and relationCount
-  {one,other} plurals, and the same data-relation-forms and
-  data-relation-labels for the relation lines in the document tooltip. The bipartite
-  graph reads every string blob-only, no Spanish fallback.
+  data-i18n blob with the legend items, tooltip strings, and
+  graph.* count strings (docsMore, loadNextBatch, overflowDocs,
+  moreRelations) and the linkedDocs and relationCount {one,other}
+  plurals, and the same data-relation-forms and
+  data-relation-labels for the relation lines in the document tooltip
+  and the roles under the names of a lit path. The bipartite graph reads
+  every string blob-only, no Spanish fallback.
 
   The single data-i18n blob is built by merging the shared chrome dict
   (_partials/i18n-blob.html — clearFilters, viewAll, sortBy, pagination,
@@ -88,7 +90,9 @@
   "errorHint"           (i18n "entity.errorHint")
   "focalRoleTitle"      (i18n "entity.focalRoleTitle")
   "cardRelations"       (i18n "entity.cardRelations")
-  "cardRelationsAll"    (i18n "entity.cardRelationsAll")
+  "relationCount"       (dict "one" (i18n "graph.relationCount" 1) "other" (i18n "graph.relationCount" 2))
+  "connectedTo"         (dict "one" (i18n "graph.connectedTo" 1) "other" (i18n "graph.connectedTo" 2))
+  "expand"              (i18n "graph.expand")
   "certainty"           (partial "certainty-i18n.html" .)
   "thinLabel"           (i18n "entity.thinLabel")
   "facetEntityType"     (i18n "entity.facetEntityType")
@@ -122,8 +126,6 @@
            {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-entity-type-labels='%s'` (replace (jsonify $vocab.entityTypes) "'" `\u0027`) | safeHTMLAttr }}
            {{ printf `data-i18n='%s'` (jsonify (dict
-             "connectedTo"          (dict "one" (i18n "graph.connectedTo" 1) "other" (i18n "graph.connectedTo" 2))
-             "expand"               (i18n "graph.expand")
              "loading"              (i18n "graph.loading")
              "viewportFilterLabel"  (i18n "entity.viewportFilterLabel")
              "viewportFilterActive" (i18n "entity.viewportFilterActive")
@@ -131,7 +133,6 @@
              "linkedDocs"           (dict "one" (i18n "graph.linkedDocs" 1) "other" (i18n "graph.linkedDocs" 2))
              "docsMore"             (i18n "graph.docsMore")
              "loadNextBatch"        (i18n "graph.loadNextBatch")
-             "refocus"              (i18n "graph.refocus")
              "overflowDocs"         (i18n "graph.overflowDocs")
              "legendPerson"         (i18n "entity.legend.person")
              "legendCorporateFamily" (i18n "entity.legend.corporateFamily")
@@ -140,6 +141,7 @@
              "dateConnector"        (i18n "ui.dateConnector")
              "relationCount"        (dict "one" (i18n "graph.relationCount" 1) "other" (i18n "graph.relationCount" 2))
              "moreRelations"        (i18n "graph.moreRelations")
+             "certainty"            (partial "certainty-i18n.html" .)
            ) | replaceRE "'" `\u0027`) | safeHTMLAttr }}></div>
       <div id="graph-legend" class="graph-legend"></div>
       <div id="graph-tooltip" class="graph-tooltip" style="display:none"></div>
@@ -208,6 +210,9 @@
 
 {{ define "scripts" }}
   <script src="/js/relations.js"></script>
+  <script src="/js/document-relations.js"></script>
+  <script src="/js/relation-paths.js"></script>
+  <script src="/js/relation-panel.js"></script>
   <script src="/js/infinite-bipartite-explorer.js"></script>
   <script src="/js/entity-explorer.js"></script>
   <script src="/js/entidades-wiring.js"></script>

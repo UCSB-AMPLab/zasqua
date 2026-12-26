@@ -31,7 +31,7 @@
  * The layout shell (`_default/baseof.html`) loads this file on every page
  * before the page scripts.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 (function () {
   'use strict';
@@ -66,4 +66,4 @@
   };
 })();
 
-// Version: v1.6.0
+// Version: v1.8.0

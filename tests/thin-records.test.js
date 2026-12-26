@@ -199,6 +199,16 @@ describe('a site with people known only from a relation', () => {
     expect(codes.filter(c => /t[134]$/.test(c))).toEqual([]);
     expect(json('public', 'data', 'doc-entities', 'ne-smoke-k1.json')[SLUG]).not.toContain('ne-smoke-none');
     expect(json('public', 'data', 'doc-entities', 'ne-smoke-k1.json')[SLUG].filter(c => /-t\d$/.test(c))).toEqual(['ne-smoke-t2', 'ne-smoke-t5']);
+    const relations = json('public', 'data', 'document-relations.json');
+    const pairs = new Set(Object.values(relations.documents).flat().map(r => [r.from, r.to].sort().join(' ')));
+    expect(pairs).toContain('ne-smoke-k1 ne-smoke-t2');
+    expect(pairs).toContain('ne-smoke-t2 ne-smoke-t5');
+    // The people without a page are named, and marked
+    const marked = Object.keys(relations.people).filter(c => relations.people[c].no_page).sort();
+    expect(marked.length).toBeGreaterThan(0);
+    expect(marked.filter(c => codes.includes(c))).toEqual([]);
+    // Phrases take the bare name
+    expect(relations.people['ne-smoke-t2'].name).toBe('Francisco');
     const shard = json('assets', 'hugo-data', json('assets', 'hugo-data', 'descriptions-index.json')[SLUG].replace(/^/, 'descriptions/'));
     const filter = FIELD_MAP.descriptions.filters(shard.find(d => d.reference_code === SLUG)).entidad;
     expect(filter).toContain('ne-smoke-k1');

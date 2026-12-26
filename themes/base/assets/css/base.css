@@ -3400,7 +3400,8 @@
 
   .graph-legend {
     display: flex;
-    gap: 16px;
+    flex-wrap: wrap;
+    gap: 6px 16px;
     padding: 8px 12px;
     font-size: 0.72rem;
     @apply text-stone-500;
@@ -3423,6 +3424,29 @@
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
     pointer-events: none;
+  }
+
+  /* On a narrow screen the card would cover much of the graph, so the
+     legend takes its own rows under it. */
+  @media (max-width: 767px) {
+    .explorer-graph-panel {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .explorer-graph-panel #graph-container {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .explorer-graph-panel .graph-legend {
+      position: static;
+      flex-direction: row;
+      gap: 6px 16px;
+      border-width: 1px 0 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
   }
 
   .graph-legend-item {
@@ -3688,62 +3712,124 @@
     text-decoration: underline;
   }
 
-  /* Relations in the selected-entity card: a line per relation role and
-     other party; the name is a button that refocuses the graph */
-  .selected-entity-relations {
+  /* A document in the selected-entity card */
+  .selected-document-title {
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--color-stone-900, #1c1917);
+    text-decoration: none;
+  }
+
+  .selected-document-title:hover {
+    text-decoration: underline;
+  }
+
+  .selected-document-meta {
+    margin-top: 8px;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--color-stone-500, #78716c);
+    overflow-wrap: anywhere;
+  }
+
+  .selected-document-expand {
     margin-top: 16px;
     padding-top: 14px;
     border-top: 1px solid var(--color-stone-100, #f5f5f4);
+    font-size: 0.8125rem;
+    color: var(--color-stone-700, #44403c);
   }
 
-  .selected-entity-relations-title {
+  /* The relations beside the entity graphs (js/relation-panel.js): a
+     person's under each document, a document's one per pair of people. A
+     row is a button that leaves only its path lit. */
+  .relation-panel {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-stone-100, #f5f5f4);
     font-family: var(--font-sans);
+  }
+
+  .relation-panel-heading {
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--color-stone-500, #78716c);
     font-size: 0.75rem;
     font-weight: 600;
-    margin-bottom: 6px;
   }
 
-  .selected-entity-relation {
-    font-size: 0.8125rem;
-    color: var(--color-stone-700, #44403c);
-    padding: 3px 0;
-  }
-
-  .selected-entity-relation button {
-    font: inherit;
-    color: var(--color-primary);
-    background: none;
-    border: 0;
+  .relation-panel-document {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
     padding: 0;
-    cursor: pointer;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.78rem;
+    line-height: 1.4;
     text-align: left;
+    color: var(--color-stone-600, #57534e);
+    cursor: pointer;
+  }
+
+  .relation-panel-document strong {
+    font-weight: 600;
+    color: var(--color-stone-900, #1c1917);
+  }
+
+  .relation-panel-document:hover span {
     text-decoration: underline;
-    text-decoration-color: var(--color-stone-300, #d6d3d1);
   }
 
-  .selected-entity-relation button:hover {
-    text-decoration-color: currentColor;
-  }
-
-  .selected-entity-relation .count {
-    color: var(--color-stone-400, #a8a29e);
-    font-size: 0.75rem;
-  }
-
-  .selected-entity-relations-all {
-    display: inline-block;
-    margin-top: 4px;
-    font-family: var(--font-sans);
+  .relation-panel-row {
+    display: block;
+    width: calc(100% + 16px);
+    margin: 2px -8px 0;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
     font-size: 0.8125rem;
-    color: var(--color-primary);
-    text-decoration: none;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--color-stone-900, #1c1917);
   }
 
-  .selected-entity-relations-all:hover {
-    text-decoration: underline;
+  button.relation-panel-row {
+    cursor: pointer;
+  }
+
+  button.relation-panel-row:hover {
+    background: var(--color-stone-100, #f5f5f4);
+  }
+
+  button.relation-panel-row[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+    color: var(--color-primary-deep);
+    font-weight: 500;
+  }
+
+  /* What is selected in the entity page's graph, under its legend */
+  .entity-graph-panel {
+    position: relative;
+    padding: 14px 44px 16px 16px;
+    border-top: 1px solid var(--color-stone-200, #e7e5e4);
+    background: #fff;
+    border-radius: 0 0 6px 6px;
+  }
+
+  .entity-graph-panel[hidden] {
+    display: none;
+  }
+
+  .entity-graph-panel-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
   }
 
   /* Focal-card documentary-role facet */
@@ -3974,7 +4060,7 @@
     }
 
     .explorer-graph-panel {
-      height: 360px;
+      height: 420px;
     }
   }
 
@@ -4260,6 +4346,12 @@
   .graph-tooltip.is-hover .graph-tooltip-role,
   .graph-tooltip.is-hover .graph-tooltip-ref {
     color: #a8a29e; /* stone-400 */
+  }
+  /* A count below the lines: descriptions, linked documents */
+  .graph-tooltip-meta {
+    font-size: 0.72rem;
+    line-height: 1.35;
+    margin-top: 3px;
   }
   /* A relation of the focal entity, or its relation count */
   .graph-tooltip-relation {

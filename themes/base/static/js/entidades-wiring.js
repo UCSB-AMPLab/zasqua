@@ -5,7 +5,7 @@
  * explorer page: `InfiniteBipartiteExplorer` (the force-graph panel,
  * from infinite-bipartite-explorer.js) and `EntityExplorer` (the
  * filter/results sidebar, from entity-explorer.js). Wires the
- * cross-controller callbacks (focus, role filter, focal clear/visibility,
+ * cross-controller callbacks (focus, document selection, role filter, focal clear/visibility,
  * entity selection, filter changes), the viewport-filter toggle button,
  * the graph empty-state and its example-entity buttons, the zoom-driven
  * debounced re-search, and the live entity-count readout.
@@ -48,13 +48,33 @@
   };
 
   sidebar.onFocalCleared = function() {
-    graph.dismissTooltip && graph.dismissTooltip();
+    graph.clearSelection();
+  };
+
+  graph.onDocumentSelected = function(doc) {
+    sidebar.showDocument(doc);
+  };
+
+  // What the card reads from the graph and does to it
+  sidebar.graphSource = {
+    relations: function() { return graph.relations; },
+    picked: function() { return graph.selection ? graph.selection.picked : null; },
+    docOf: function(ref) { return graph.graphNodes.get(ref); },
+    dateOf: function(doc) { return graph.documentDate(doc); },
+    pickRelation: function(path) { graph.pickRelation(path); },
+    selectDocument: function(ref) { graph.selectDocument(ref); },
+    hiddenEntityCount: function(ref) { return graph.hiddenEntityCount(ref); },
+    expandDocument: function(ref) {
+      var node = graph.graphNodes.get(ref);
+      if (node) graph.expandDocument(node);
+    }
   };
 
   graph.onFocalVisibilityChanged = function(visible) {
     var card = document.getElementById('focal-entity-card');
     if (!card) return;
-    if (visible) {
+    // A document's card is not about the focal entity
+    if (visible || (graph.selection && graph.selection.type === 'document')) {
       card.classList.remove('is-excluded');
     } else {
       card.classList.add('is-excluded');

@@ -2,10 +2,11 @@
  * Relations in the entities explorer
  *
  * relations.js groups an entity's links shard into one line per relation
- * role and other party; the selected-entity card in entity-explorer.js
- * lists up to five of those lines, each name refocusing the graph, and
- * links to the Relaciones section of the entity page beyond five. The
- * graph's hover tooltips (infinite-bipartite-explorer.js) give an
+ * role and other party. The card in entity-explorer.js shows what is
+ * selected in the graph: a person with their relations under the
+ * documents that record them, or a document with its relations and the
+ * button that expands it (the lists themselves are tested in
+ * document-relations.test.js). The graph's hover tooltips (infinite-bipartite-explorer.js) give an
  * entity's relation count from entity-index.json and, on a document, the
  * focal entity's relations recorded in it, at most three, then
  * «y {count} más». The browser files run here under Node, with the few
@@ -20,19 +21,14 @@ import path from 'path';
 
 const JS = path.join(__dirname, '..', 'themes', 'base', 'static', 'js');
 const RELATIONS = fs.readFileSync(path.join(JS, 'relations.js'), 'utf8');
+const PANEL = ['document-relations.js', 'relation-paths.js', 'relation-panel.js'].map(f => fs.readFileSync(path.join(JS, f), 'utf8')).join('\n');
 const EXPLORER = fs.readFileSync(path.join(JS, 'entity-explorer.js'), 'utf8');
 const GRAPH = fs.readFileSync(path.join(JS, 'infinite-bipartite-explorer.js'), 'utf8');
 
-const { relationLines, documentRelationLines, relationLineParts, relationGroupRank } = new Function(
-  `${RELATIONS}\nreturn { relationLines, documentRelationLines, relationLineParts, relationGroupRank };`,
+const { relationLines, documentRelationLines, relationLineParts } = new Function(
+  `${RELATIONS}\nreturn { relationLines, documentRelationLines, relationLineParts };`,
 )();
 
-// The role groups the page receives (vocab roleGroupFilter)
-const GROUPS = [
-  { id: 'spiritual', members: ['rel:godmother'] },
-  { id: 'kinship', members: ['spouse', 'heir', 'rel:spouse', 'rel:heir'] },
-  { id: 'guardianship', members: ['rel:ward'] },
-];
 const LABELS = { tutor: { text: 'Tutor', lang: '' }, curator: { text: 'curator', lang: 'en' } };
 
 const FORMS = {
@@ -82,17 +78,6 @@ describe('relationLines', () => {
     expect(lines).toEqual([{ role: 'spouse', related_to: 'ne-7', related_name: 'ne-7', count: 1 }]);
   });
 
-  it('orders by role group first, as the Relaciones section does, with roles in no group last', () => {
-    const lines = relationLines([
-      rel('d1', 'spouse', 'ne-2', 'Gómez', '1601-01-01'),
-      rel('d2', 'kin', 'ne-8', 'Ocho', '1500-01-01'),
-      rel('d3', 'godmother', 'ne-2', 'Gómez', '1605-01-01'),
-      rel('d4', 'ward', 'ne-3', 'Ana', '1400-01-01'),
-      rel('d5', 'heir', 'ne-4', 'Luis', '1590-01-01'),
-    ], relationGroupRank(GROUPS));
-    expect(lines.map(l => l.role)).toEqual(['godmother', 'heir', 'spouse', 'ward', 'kin']);
-  });
-
   it('marks a line whose other party has no page', () => {
     const [line] = relationLines([rel('d1', 'spouse', 'ne-2', 'Juana'), { ...rel('d2', 'spouse', 'ne-2', 'Juana'), related_no_page: true }]);
     expect(line).toEqual({ role: 'spouse', related_to: 'ne-2', related_name: 'Juana', count: 2, no_page: true });
@@ -121,7 +106,7 @@ describe('relationLineParts', () => {
   });
 });
 
-// A minimal element: what renderFocalRelations sets and reads.
+// A minimal element: what the card sets and reads.
 function el(tag) {
   return {
     tag, className: '', textContent: '', innerHTML: '', children: [], listeners: {}, dataset: {}, style: {},
@@ -130,6 +115,7 @@ function el(tag) {
     insertAdjacentHTML(where, html) { this.children[where === 'afterbegin' ? 'unshift' : 'push']({ html, className: '', textContent: '' }); },
     addEventListener(type, fn) { this.listeners[type] = fn; },
     setAttribute() {},
+    querySelector: () => null, querySelectorAll: () => [],
   };
 }
 // The host of the selected-entity card, which highlightEntity fills
@@ -140,60 +126,11 @@ const fakeDocument = {
   getElementById: id => (id === 'focal-entity-card' ? focalCardHost : null),
 };
 
-const EntityExplorer = new Function('document', `${RELATIONS}\n${EXPLORER}\nreturn EntityExplorer;`)(fakeDocument);
-
-function card(shard, gender) {
-  const selected = [];
-  const self = {
-    _i18n: { cardRelations: 'Relaciones', cardRelationsAll: 'Ver todas en la ficha' },
-    _relationForms: FORMS,
-    _fmt: new Intl.NumberFormat('es'),
-    onEntitySelected: code => selected.push(code),
-  };
-  const wrap = EntityExplorer.prototype.renderFocalRelations.call(self, 'ne-1', { gender }, shard);
-  return { wrap, selected };
-}
-
-describe('certainty in the selected-entity card', () => {
-  const row = (reference_code, relation_certainty) => ({ reference_code, role: 'spouse', related_to: 'ne-2', related_name: 'Gómez', relation_certainty });
-  const html = shard => card(shard, 'female').wrap.children.flatMap(c => [c, ...c.children]);
-
-  it('marks a line whose descriptions agree and explains the signs', () => {
-    const parts = html([row('d1', 'doubtful'), row('d2', 'doubtful')]);
-    expect(parts.some(p => p.html && p.html.includes('[?]'))).toBe(true);
-    expect(parts.some(p => p.className === 'cert-key')).toBe(true);
-  });
-
-  it('marks nothing when they differ', () => {
-    const parts = html([row('d1', 'doubtful'), row('d2', null)]);
-    expect(parts.some(p => p.html || p.className === 'cert-key')).toBe(false);
-  });
-});
-
-// The card drawn by highlightEntity, the path the graph's focus callback
-// takes, on a controller with the state the constructor would set
-function highlighted(meta, shard) {
-  focalCardHost = el('div');
-  const self = Object.assign(Object.create(EntityExplorer.prototype), {
-    _i18n: { cardRelations: 'Relaciones', cardRelationsAll: 'Ver todas en la ficha', linkedDocLabel: { one: 'documento', other: 'documentos' } },
-    _relationForms: FORMS,
-    _relationLabels: LABELS,
-    _roleGroups: GROUPS,
-    _roleLabels: {},
-    _roleGroupLabels: {},
-    entityTypeLabels: { person: 'Persona' },
-    _fmt: new Intl.NumberFormat('es'),
-    _pr: new Intl.PluralRules('es'),
-    container: { querySelector: () => null, querySelectorAll: () => [] },
-  });
-  self.highlightEntity('ne-1', meta, shard);
-  const wrap = focalCardHost.children.find(c => c.className === 'selected-entity-relations');
-  return wrap ? wrap.children.filter(c => c.className === 'selected-entity-relation').map(r => r.children.map(c => c.textContent).join('')) : null;
-}
+const EntityExplorer = new Function('document', `${RELATIONS}\n${PANEL}\n${EXPLORER}\nreturn EntityExplorer;`)(fakeDocument);
 
 describe('a result card', () => {
   const doc = { ...fakeDocument, createTextNode: text => ({ textContent: text, children: [] }) };
-  const Explorer = new Function('document', `${RELATIONS}\n${EXPLORER}\nreturn EntityExplorer;`)(doc);
+  const Explorer = new Function('document', `${RELATIONS}\n${PANEL}\n${EXPLORER}\nreturn EntityExplorer;`)(doc);
   const flat = n => (n.textContent || '') + (n.children || []).map(flat).join('');
   const render = meta => flat(Explorer.prototype.renderResultCard.call({
     _i18n: { thinLabel: 'Ficha breve', resultDocCount: {} }, entityTypeLabels: { person: 'Persona' },
@@ -206,69 +143,78 @@ describe('a result card', () => {
   });
 });
 
-describe('the selected-entity card', () => {
-  it('names a person without a page in plain text', () => {
-    const { wrap, selected } = card([
-      { ...rel('d1', 'spouse', 'ne-2', 'Juana'), related_no_page: true },
-      rel('d2', 'heir', 'ne-3', 'Ana', '1590-01-01'),
-    ], 'male');
-    const names = wrap.children.filter(c => c.className === 'selected-entity-relation').map(r => r.children[1]);
-    expect(names.map(n => [n.tag, n.textContent])).toEqual([['span', 'Juana'], ['button', 'Ana']]);
-    expect(names[0].listeners.click).toBeUndefined();
-    names[1].listeners.click();
-    expect(selected).toEqual(['ne-3']);
-  });
+const flat = n => (n.textContent || '') + (n.children || []).map(flat).join('');
+const find = (n, cls) => (n.children || []).flatMap(c => [...(c.className === cls ? [c] : []), ...find(c, cls)]);
 
-  it('is drawn by highlightEntity in the order of the role groups, with the gender from the metadata', () => {
-    const shard = [
-      rel('d1', 'spouse', 'ne-2', 'Gómez de Cifuentes', '1601-01-01'),
-      rel('d2', 'godmother', 'ne-2', 'Gómez de Cifuentes', '1605-01-01'),
-      { reference_code: 'd3', role: 'plaintiff' },
-    ];
-    expect(highlighted({ label: 'María', entity_type: 'person', gender: 'female', linked_count: 3 }, shard))
-      .toEqual(['Madrina de Gómez de Cifuentes · 1', 'Esposa de Gómez de Cifuentes · 1']);
-  });
+describe('the card of what is selected in the graph', () => {
+  const FILE = {
+    people: { 'ne-1': { name: 'María', gender: 'female' }, 'ne-2': { name: 'Gómez', gender: 'male' }, 'ne-3': { name: 'Ana' } },
+    documents: { d1: [{ from: 'ne-1', to: 'ne-2', role: 'spouse', group: 'kinship' }, { from: 'ne-3', to: 'ne-2', role: 'curator' }] },
+  };
+  const { indexDocumentRelations, relationPathKey } = new Function(`${PANEL}\nreturn { indexDocumentRelations, relationPathKey };`)();
+  const DOC = { reference_code: 'd1', title: 'Testamento' };
 
-  it('reads a relation role without forms as its standalone label, in its language', () => {
+  function panel({ data = indexDocumentRelations(FILE), hidden = 0 } = {}) {
     focalCardHost = el('div');
-    expect(highlighted({ label: 'María', entity_type: 'person' }, [rel('d1', 'curator', 'ne-2', 'Gómez')])).toEqual(['Curator Gómez · 1']);
-    const row = focalCardHost.children.find(c => c.className === 'selected-entity-relations').children[1];
-    expect(row.children[0].lang).toBe('en');
+    const calls = [];
+    const self = Object.assign(Object.create(EntityExplorer.prototype), {
+      _i18n: {
+        cardRelations: 'Relaciones', linkedDocLabel: { one: 'documento', other: 'documentos' }, expand: 'Desplegar', loading: 'Cargando',
+        relationCount: { one: '{count} relación registrada', other: '{count} relaciones registradas' },
+        connectedTo: { one: 'Conectado con {count} entidad más', other: 'Conectado con {count} entidades más' },
+      },
+      _relationForms: FORMS, _relationLabels: LABELS, _roleLabels: {}, _roleGroupLabels: {}, _roleGroups: [],
+      entityTypeLabels: { person: 'Persona' },
+      _fmt: new Intl.NumberFormat('es'), _pr: new Intl.PluralRules('es'),
+      container: { querySelector: () => null, querySelectorAll: () => [] },
+      onFocalCleared: () => calls.push('cleared'),
+      graphSource: {
+        relations: () => data, picked: () => null, docOf: () => DOC, dateOf: () => '1584',
+        pickRelation: p => calls.push(['path', p]), selectDocument: d => calls.push(['document', d]),
+        hiddenEntityCount: () => hidden, expandDocument: d => calls.push(['expand', d]),
+      },
+    });
+    return { self, calls, card: () => focalCardHost };
+  }
+
+  it('lists a person\'s relations under their document, reads each path and the document in the graph', () => {
+    const { self, calls, card } = panel();
+    self.highlightEntity('ne-1', { label: 'María', entity_type: 'person', linked_count: 1 }, [rel('d1', 'spouse', 'ne-2', 'Gómez')]);
+    const [row] = find(card(), 'relation-panel-row');
+    expect(flat(row)).toBe('Esposa de Gómez');
+    row.listeners.click();
+    const [doc] = find(card(), 'relation-panel-document');
+    expect(flat(doc)).toBe('1584 · Testamento');
+    doc.listeners.click();
+    expect(calls).toEqual([['path', relationPathKey({ doc: 'd1', from: 'ne-1', to: 'ne-2' })], ['document', 'd1']]);
   });
 
-  it('is drawn when the graph has no metadata for the entity', () => {
-    expect(highlighted(null, [rel('d1', 'spouse', 'ne-2', 'Gómez')])).toEqual(['Cónyuge de Gómez · 1']);
+  it('leaves the relations out before the graph has them and for someone without any', () => {
+    for (const options of [{ data: null }, { data: indexDocumentRelations(null) }]) {
+      const { self, card } = panel(options);
+      self.highlightEntity('ne-1', null, [rel('d1', 'spouse', 'ne-2', 'Gómez')]);
+      expect(find(card(), 'relation-panel')).toEqual([]);
+    }
   });
 
-  it('lists the relations, each name refocusing the graph on the other party', () => {
-    const { wrap, selected } = card([rel('d1', 'spouse', 'ne-2', 'Gómez de Cifuentes'), rel('d2', 'spouse', 'ne-2', 'Gómez de Cifuentes')], 'female');
-    expect(wrap.className).toBe('selected-entity-relations');
-    expect(wrap.children[0].textContent).toBe('Relaciones');
-    const row = wrap.children[1];
-    expect(row.children.map(c => c.textContent)).toEqual(['Esposa de ', 'Gómez de Cifuentes', ' · 2']);
-    row.children[1].listeners.click();
-    expect(selected).toEqual(['ne-2']);
-    expect(wrap.children).toHaveLength(2);
+  it('shows a document with its date, code, relations and the entities left to expand', () => {
+    const { self, calls, card } = panel({ hidden: 3 });
+    self.showDocument(DOC);
+    expect(find(card(), 'selected-document-title')[0]).toMatchObject({ textContent: 'Testamento', href: '/d1/' });
+    expect(find(card(), 'selected-document-meta')[0].textContent).toBe('1584 · d1 · 2 relaciones registradas');
+    const rows = find(card(), 'relation-panel-row');
+    expect(rows.map(flat)).toEqual(['María, esposa de Gómez', 'Ana, curator Gómez']);
+    const [more] = find(card(), 'selected-document-expand');
+    expect(flat(more)).toBe('Conectado con 3 entidades más Desplegar');
+    find(more, 'graph-tooltip-btn')[0].listeners.click();
+    find(card(), 'selected-entity-close')[0].listeners.click();
+    expect(calls).toEqual([['expand', 'd1'], 'cleared']);
   });
 
-  it('uses the unrecorded form without a gender and marks a phrase in another language', () => {
-    const { wrap } = card([rel('d1', 'spouse', 'ne-2', 'Gómez'), rel('d1', 'ward', 'ne-3', 'Ana', '1500-01-01')], '');
-    expect(wrap.children[1].children[0]).toMatchObject({ textContent: 'Ward of ', lang: 'en' });
-    expect(wrap.children[2].children[0].textContent).toBe('Cónyuge de ');
-  });
-
-  it('shows five lines and then links to the Relaciones section of the page', () => {
-    const shard = Array.from({ length: 7 }, (_, i) => rel(`d${i}`, 'heir', `ne-${10 + i}`, `Persona ${i}`, `16${10 + i}-01-01`));
-    const { wrap } = card(shard, 'male');
-    const rows = wrap.children.filter(c => c.className === 'selected-entity-relation');
-    expect(rows).toHaveLength(5);
-    expect(rows[0].children[1].textContent).toBe('Persona 0');
-    const all = wrap.children[wrap.children.length - 1];
-    expect(all).toMatchObject({ className: 'selected-entity-relations-all', href: '/ne-1/#relaciones', textContent: 'Ver todas en la ficha' });
-  });
-
-  it('is left out when the entity has no relations', () => {
-    expect(card([{ reference_code: 'd1', role: 'plaintiff' }], 'female').wrap).toBeNull();
+  it('offers nothing to expand once everyone in the document is there', () => {
+    const { self, card } = panel();
+    self.showDocument(DOC);
+    expect(find(card(), 'selected-document-expand')).toEqual([]);
   });
 });
 
@@ -276,9 +222,11 @@ describe('the selected-entity card', () => {
 function graph(i18n, env = {}) {
   const win = {};
   const doc = { documentElement: { lang: 'es' }, getElementById: () => null };
-  const fetchStub = env.fetch || (() => Promise.reject(new Error('no network in this test')));
+  const offline = () => Promise.reject(new Error('no network in this test'));
+  // The relations are not what these tests time
+  const fetchStub = url => (url === '/data/document-relations.json' || !env.fetch ? offline() : env.fetch(url));
   const historyStub = env.history || { pushState() {} };
-  new Function('window', 'document', 'fetch', 'history', `${RELATIONS}\n${GRAPH}`)(win, doc, fetchStub, historyStub);
+  new Function('window', 'document', 'fetch', 'history', `${RELATIONS}\n${PANEL}\n${GRAPH}`)(win, doc, fetchStub, historyStub);
   const g = new win.InfiniteBipartiteExplorer({ dataset: { i18n: JSON.stringify(i18n), relationForms: JSON.stringify(FORMS) } });
   g.tooltipEl = { innerHTML: '', style: {}, classList: { add() {}, remove() {} } };
   g.positionTooltip = () => {};
@@ -289,6 +237,7 @@ const GRAPH_I18N = {
   linkedDocs: { one: '{count} documento vinculado', other: '{count} documentos vinculados' },
   relationCount: { one: '{count} relación registrada', other: '{count} relaciones registradas' },
   moreRelations: 'y {count} más',
+  certainty: { doubtful: 'Lectura dudosa' },
 };
 
 describe('the graph tooltips', () => {
@@ -356,6 +305,17 @@ describe('the graph controller', () => {
     g.shardCache.set('ne-1', [rel('d1', 'spouse', 'ne-2', 'Gómez')]);
     g.showDocumentHoverTooltip({ reference_code: 'd1', title: 'Juicio' });
     expect(g.tooltipEl.innerHTML).toContain('>Juana, cónyuge de Gómez<');
+  });
+
+  it('gives a document tooltip the sign of a doubtful relation, and no label for a link without a role', () => {
+    const g = graph(GRAPH_I18N, {});
+    g.focalEntityCode = 'ne-1';
+    g.entityMeta.set('ne-1', { label: 'María', gender: 'female' });
+    g.shardCache.set('ne-1', [{ ...rel('d1', 'spouse', 'ne-2', 'Gómez'), relation_certainty: 'doubtful' }]);
+    g.focalDocRoles.set('d1', new Set([null, undefined]));
+    g.showDocumentHoverTooltip({ reference_code: 'd1', title: 'Juicio' });
+    expect(g.tooltipEl.innerHTML).toMatch(/María, esposa de Gómez<abbr[^>]*title="Lectura dudosa"[^>]*>\[\?\]/);
+    expect(g.tooltipEl.innerHTML).not.toMatch(/undefined|null|graph-tooltip-role/);
   });
 
   it('gives a document tooltip a role without forms by its standalone label, marked with its language', () => {
@@ -441,7 +401,7 @@ describe('the graph controller', () => {
     const missing = [];
     let drawn = null;
     g.onEntityMissing = code => missing.push(code);
-    g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn || { nodes: [], links: [] }; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {} };
+    g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn || { nodes: [], links: [] }; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {}, linkCurvature() {} };
     const first = g.loadEntity('ne-thin');
     queue[0].fail();
     expect(await first).toBe(false);
@@ -460,21 +420,23 @@ describe('the graph controller', () => {
     expect(missing).toEqual(['ne-thin', 'ne-thin']);
   });
 
-  it('expands a document without the codes the index leaves out, and leaves the card to a pending refocus', async () => {
-    const { g, focused } = racing(new Map([['ne-A', { entity_code: 'ne-A' }], ['ne-B', { entity_code: 'ne-B', display_name: 'B' }]]));
+  it('expands a document without the codes the index leaves out, and offers it again only while it is selected', async () => {
+    const { g } = racing(new Map([['ne-A', { entity_code: 'ne-A' }], ['ne-B', { entity_code: 'ne-B', display_name: 'B' }]]));
     const added = [];
     g.addNodesToGraph = (nodes, edges) => added.push([nodes.map(n => n.id), edges.map(e => e.target)]);
     const doc = { id: 'd1', type: 'document', reference_code: 'd1' };
     g.graphNodes.set('ne-A', { id: 'ne-A' });
     g.graphNodes.set('d1', doc);
     g.docEntitiesMap.set('d1', ['ne-A', 'ne-B', 'ne-none']);
-    g.focalEntityCode = g._drawnFocal = 'ne-A';
+    g.nodeNeighbours.set('d1', new Set(['ne-A', 'ne-B']));
+    const shown = [];
+    g.onDocumentSelected = d => shown.push(d.id);
     await g.expandDocument(doc);
     expect(added).toEqual([[['ne-B'], ['ne-B']]]);
-    expect(focused.map(f => f.code)).toEqual(['ne-A']);
-    g.focalEntityCode = 'ne-B';
+    expect(shown).toEqual([]);
+    g.selection = { type: 'document', id: 'd1' };
     await g.expandDocument(doc);
-    expect(focused).toHaveLength(1);
+    expect(shown).toEqual(['d1']);
   });
 
   it('counts the shard\'s descriptions and keeps the code as label when the index fails to load', async () => {
@@ -550,6 +512,7 @@ describe('the graph controller', () => {
     g.shardCache.set('ne-A', []);
     g.graphNodes.set('ne-A', {});
     const a = g.refocusOn('ne-A');
+    await new Promise(r => setTimeout(r, 0));
     queue.forEach(q => q.fail());
     await Promise.all([a, b]);
     expect(pruned).toEqual(['ne-A']);

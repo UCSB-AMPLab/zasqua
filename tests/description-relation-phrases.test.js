@@ -257,11 +257,15 @@ describe('entity page, Relaciones section', () => {
     expect(labels).toHaveLength(2);
     for (const l of labels) expect(l.ward).toEqual({ text: 'pupila o pupilo', lang: '' });
     const blobs = [...explorer.matchAll(/data-i18n='([^']*)'/g)].map(m => JSON.parse(m[1]));
-    expect(blobs.find(b => b.cardRelations)).toMatchObject({ cardRelations: 'Relaciones', cardRelationsAll: 'Ver todas en la ficha' });
-    expect(blobs.find(b => b.relationCount)).toMatchObject({
+    expect(blobs.find(b => b.cardRelations)).toMatchObject({
+      cardRelations: 'Relaciones', expand: 'Desplegar',
+      relationCount: { one: '{count} relación registrada', other: '{count} relaciones registradas' },
+    });
+    expect(blobs.find(b => b.moreRelations)).toMatchObject({
       relationCount: { one: '{count} relación registrada', other: '{count} relaciones registradas' },
       moreRelations: 'y {count} más',
     });
+    expect(blobs.find(b => b.moreRelations).certainty.doubtful).toBe('Lectura dudosa');
     // The phrase helpers load before the controllers that use them
     const order = ['relations.js', 'infinite-bipartite-explorer.js', 'entity-explorer.js'].map(f => explorer.indexOf(`/js/${f}`));
     expect(order.every(i => i > 0)).toBe(true);
@@ -276,6 +280,25 @@ describe('entity page, Relaciones section', () => {
     // Juana: four lines, however many links and descriptions record them
     expect(k1.relation_count).toBe(4);
     expect(index.find(r => r.entity_code === 'ne-smoke-p1')).not.toHaveProperty('relation_count');
+  });
+
+  it('gives both graphs the relations by document and the scripts that read them', () => {
+    const { people, documents } = JSON.parse(fs.readFileSync(path.join(dir, 'public', 'data', 'document-relations.json'), 'utf8'));
+    const marriages = Object.values(documents).flat().filter(r => r.role === 'spouse' && r.from === 'ne-smoke-k1' && r.to === 'ne-smoke-k2');
+    expect(marriages.length).toBeGreaterThan(1);
+    expect(marriages[0].group).toBe('kinship');
+    expect(people['ne-smoke-k1']).toEqual({ name: 'María de Monsalve', gender: 'female' });
+    const page = readPage(dir, 'ne-smoke-k1');
+    const explorer = readPage(dir, 'entidades');
+    for (const [html, controller] of [[page, 'entity.js'], [explorer, 'infinite-bipartite-explorer.js']]) {
+      const order = ['relations.js', 'document-relations.js', 'relation-paths.js', 'relation-panel.js', controller].map(f => html.indexOf(`/js/${f}`));
+      expect(order[0]).toBeGreaterThan(0);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(html).toMatch(/data-relation-labels='/);
+    }
+    expect(page).toMatch(/id="?entity-graph-panel/);
+    const strings = [...page.matchAll(/data-i18n='([^']*)'/g)].map(m => JSON.parse(m[1])).find(b => b.cardRelations);
+    expect(strings).toMatchObject({ cardRelations: 'Relaciones', deselect: 'Deseleccionar entidad' });
   });
 
   it('writes the other party\'s name into the shard the timeline reads', () => {
