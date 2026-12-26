@@ -1,47 +1,281 @@
 /**
  * Entity and Place Link Enrichment
  *
- * This module deals with turning the compact reverse-lookup files
- * produced by `precompute-links.js` into template-ready link records.
- * The reverse-lookup file for entities maps a description's reference
- * code to an array of `{ code, display_name, entity_type, roles: [] }`
- * entries — already denormalised with display names, but the `roles`
- * are still English slugs (`"sender"`, `"creator"`). Templates need
- * Colombian Spanish labels ("Remitente", "Productor"). This module
- * applies the translation using a `roles` map passed in by the caller
- * (the role-label vocabulary in `scripts/enrichment/ui-data.js`) and
- * renames the `code` field to `entity_code` to match the contract
- * expected by the tests.
+ * This module deals with turning the reverse-lookup files produced by
+ * `precompute-links.js` into the records the description page renders.
+ * For entities, the lookup maps a description's reference code to its
+ * people in export order, each with every one of their links to the
+ * description. The page shows one row per person (design option A), so
+ * this module gathers each person's links into one record and decides
+ * what the row shows; the template labels the roles and orders the rows,
+ * because the labels and the role groups come from the vocabulary Hugo
+ * resolves in the site language.
  *
- * `enrichEntityLinks` returns an array of `{ entity_code, display_name,
- * entity_type, roles, role_label }` records. `role_label` is the
- * translated label for the first role in the slug list — the public
- * template shows a single role label per chip, even when the entity
- * plays multiple roles in the same document. The `roles` slug array is
- * preserved so future UI work can expand to show all of them without
- * re-running enrichment.
+ * What a row shows, per person:
  *
- * `enrichPlaceLinks` does no role translation (places don't carry
- * roles) — it passes the records through unchanged.
+ *   - `links`: every link, in export order, with its role and, for a
+ *     relation, `related_to`, `relation_certainty` and the relation
+ *     role's `group`, plus `attribution_certainty`. A link with `related_to` is a relation
+ *     whatever its role code, since some codes are both document roles
+ *     and relation roles.
+ *   - `as_recorded`: the names as written that differ from the display
+ *     name, then the roles as written that do not repeat the role, each
+ *     once. A name as written differs when it differs after folding (rule
+ *     b); a role as written repeats the role when, folded, it equals the
+ *     role's code or one of its labels in any language, document-role
+ *     labels for a document role and relation-role forms for a relation
+ *     (rule ii).
+ *   - `honorifics` and `notes`: each distinct value once.
+ *   - `attributes`: a map from attribute key to its distinct values, for
+ *     the attributes vocabulary.json declares, without those it hides on a
+ *     row that carries a relation in a given group (`hide_when_group`).
+ *   - `sequence`: the lowest non-zero `sequence` among the links, or null;
+ *     `index`: the person's position in export order.
+ *   - `bare`: one link, no relation, and nothing else to show. `folded`:
+ *     bare, among more than FOLD_THRESHOLD bare rows with the same role;
+ *     the page lists those in a closed fold instead of as rows.
  *
- * @version v1.0.0
+ * Folding is for comparison only, never for display: whitespace is
+ * collapsed and the string lowercased, and for text in Latin script the
+ * accents are removed (Unicode NFD without combining marks). Text with
+ * letters in any other script keeps its marks, since in many scripts a
+ * combining mark is part of the letter.
+ *
+ * `roleTermsFrom(vocabulary, rolesByLang)` builds the per-role terms rule
+ * ii compares against; `linkDisplayContext` gathers it with the declared
+ * attributes and the relation groups.
+ * `enrichPlaceLinks` passes place links through unchanged.
+ *
+ * @version v1.8.0
  */
 
 'use strict';
 
-function enrichEntityLinks(referenceCode, descEntityLookup, rolesMap) {
-  const raw = descEntityLookup[referenceCode] || [];
-  return raw.map(entry => {
-    const primarySlug = (entry.roles && entry.roles[0]) || null;
-    const role_label = primarySlug ? (rolesMap[primarySlug] || primarySlug) : '';
-    return {
-      entity_code: entry.code,
-      display_name: entry.display_name,
-      entity_type: entry.entity_type,
-      roles: entry.roles || [],
-      role_label,
+// More bare rows than this with the same role go into the fold.
+const FOLD_THRESHOLD = 12;
+
+const NON_LATIN_LETTER = /(?![\p{Script=Latin}])\p{L}/u;
+
+function foldForComparison(value) {
+  if (value === null || value === undefined) return '';
+  const text = String(value).trim().replace(/\s+/g, ' ');
+  if (NON_LATIN_LETTER.test(text)) return text.normalize('NFC').toLowerCase();
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/**
+ * The folded code and labels of every role, for rule ii, kept apart for
+ * document roles and relation roles: a link is compared only with the
+ * labels of its own kind, so a document role «Cónyuge» keeps the source
+ * word «esposa», which is a relation label.
+ *
+ * Document roles: the code and the labels the site can show. When the
+ * export's `entity_roles` gives the code a label in any language, those
+ * labels replace the bundled ones in every language (a language without
+ * one shows another language's, as lang-field.html does), so only the
+ * export's labels are compared. Otherwise the labels in the vocabulary
+ * files Hugo reads for each language are. Relation roles: the code and
+ * every form (female, male, unrecorded, alone) in every language of the
+ * export's `relation_roles`.
+ *
+ * @param {object|null} vocabulary — the export's vocabulary.json, or null
+ * @param {object} [rolesByLang] — language → the `roles` map (code →
+ *   label) of the vocabulary file Hugo reads for it
+ * @returns {{document: Map<string, Set<string>>, relation: Map<string, Set<string>>}}
+ */
+function roleTermsFrom(vocabulary, rolesByLang = {}) {
+  const make = () => {
+    const terms = new Map();
+    const add = (code, term) => {
+      if (!code) return;
+      const key = String(code).toLowerCase();
+      if (!terms.has(key)) terms.set(key, new Set([foldForComparison(key)]));
+      const folded = foldForComparison(term);
+      if (folded) terms.get(key).add(folded);
     };
+    return { terms, add };
+  };
+  const doc = make();
+  const rel = make();
+
+  const exportLabels = new Map();
+  for (const entry of (vocabulary && vocabulary.entity_roles) || []) {
+    if (!entry || !entry.code) continue;
+    const label = entry.label && typeof entry.label === 'object' ? entry.label : {};
+    exportLabels.set(String(entry.code).toLowerCase(), label);
+  }
+  const codes = new Set(exportLabels.keys());
+  for (const map of Object.values(rolesByLang)) {
+    for (const code of Object.keys(map || {})) codes.add(String(code).toLowerCase());
+  }
+  const bundledLabel = (lang, code) => {
+    const map = rolesByLang[lang] || {};
+    const key = Object.keys(map).find(k => k.toLowerCase() === code);
+    return key === undefined ? '' : map[key];
+  };
+  for (const code of codes) {
+    doc.add(code, '');
+    const fromExport = Object.values(exportLabels.get(code) || {})
+      .filter(v => v !== null && v !== undefined && String(v).trim() !== '');
+    if (fromExport.length) {
+      for (const label of fromExport) doc.add(code, label);
+    } else {
+      for (const lang of Object.keys(rolesByLang)) doc.add(code, bundledLabel(lang, code));
+    }
+  }
+
+  for (const entry of (vocabulary && vocabulary.relation_roles) || []) {
+    if (!entry || !entry.code) continue;
+    rel.add(entry.code, '');
+    for (const byLang of Object.values(entry.label || {})) {
+      if (byLang && typeof byLang === 'object') {
+        for (const form of Object.values(byLang)) rel.add(entry.code, form);
+      } else {
+        rel.add(entry.code, byLang);
+      }
+    }
+  }
+  return { document: doc.terms, relation: rel.terms };
+}
+
+/**
+ * The settings the per-person records depend on, read from the export's
+ * vocabulary.json.
+ *
+ * @param {object|null} vocabulary
+ * @param {object} [rolesByLang] — see roleTermsFrom
+ * @returns {{roleTerms: object, declaredAttributes: Set, hiddenWhenGroup: Map, relationGroups: Map}}
+ */
+function linkDisplayContext(vocabulary, rolesByLang = {}) {
+  const declaredAttributes = new Set();
+  const hiddenWhenGroup = new Map();
+  for (const a of (vocabulary && vocabulary.link_attributes) || []) {
+    // An attribute the page can show: a key and a label in some language.
+    if (!a || !a.key || !hasText(a.label)) continue;
+    declaredAttributes.add(String(a.key));
+    if (a.hide_when_group) hiddenWhenGroup.set(String(a.key), String(a.hide_when_group).toLowerCase());
+  }
+  const relationGroups = new Map();
+  for (const r of (vocabulary && vocabulary.relation_roles) || []) {
+    if (r && r.code && r.group) relationGroups.set(String(r.code).toLowerCase(), String(r.group).toLowerCase());
+  }
+  return { roleTerms: roleTermsFrom(vocabulary, rolesByLang), declaredAttributes, hiddenWhenGroup, relationGroups };
+}
+
+// Whether a plain or bilingual label has text in some language.
+function hasText(label) {
+  if (label === null || label === undefined) return false;
+  if (typeof label === 'object') return Object.values(label).some(hasText);
+  return String(label).trim() !== '';
+}
+
+function pushOnce(list, value) {
+  if (!list.includes(value)) list.push(value);
+}
+
+function personRecord(entry, index, ctx) {
+  const links = entry.links || [];
+  const displayFolded = foldForComparison(entry.display_name);
+  const names = [];
+  const rolesAsWritten = [];
+  const honorifics = [];
+  const notes = [];
+  // No prototype, so that any declared key, `__proto__` included, is an
+  // ordinary own property.
+  const attributes = Object.create(null);
+  const roles = [];
+  const relationGroups = new Set();
+  let sequence = null;
+
+  const outLinks = links.map(link => {
+    const role = String(link.role || '').toLowerCase();
+    if (role) pushOnce(roles, role);
+    const out = { role };
+    if (link.related_to) {
+      out.related_to = link.related_to;
+      const group = ctx.relationGroups.get(role);
+      if (group) {
+        out.group = group;
+        relationGroups.add(group);
+      }
+    }
+    if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
+    if (link.attribution_certainty) out.attribution_certainty = link.attribution_certainty;
+
+    const name = link.name_as_recorded ? String(link.name_as_recorded).trim() : '';
+    if (name && foldForComparison(name) !== displayFolded) pushOnce(names, name);
+    const roleRaw = link.role_raw ? String(link.role_raw).trim() : '';
+    if (roleRaw) {
+      const kind = link.related_to ? ctx.roleTerms.relation : ctx.roleTerms.document;
+      const terms = kind.get(role) || new Set([foldForComparison(role)]);
+      if (!terms.has(foldForComparison(roleRaw))) pushOnce(rolesAsWritten, roleRaw);
+    }
+    if (link.honorific) pushOnce(honorifics, String(link.honorific).trim());
+    if (link.role_note) pushOnce(notes, String(link.role_note).trim());
+    for (const [key, value] of Object.entries(link.attributes || {})) {
+      if (!ctx.declaredAttributes.has(key)) continue;
+      if (value === null || value === undefined || String(value).trim() === '') continue;
+      if (!Object.prototype.hasOwnProperty.call(attributes, key)) attributes[key] = [];
+      pushOnce(attributes[key], String(value).trim());
+    }
+    if (typeof link.sequence === 'number' && link.sequence !== 0) {
+      sequence = sequence === null ? link.sequence : Math.min(sequence, link.sequence);
+    }
+    return out;
   });
+
+  for (const [key, group] of ctx.hiddenWhenGroup) {
+    if (relationGroups.has(group)) delete attributes[key];
+  }
+
+  const as_recorded = [...names, ...rolesAsWritten];
+  const bare = outLinks.length === 1
+    && !outLinks[0].related_to
+    && !outLinks[0].relation_certainty
+    && !outLinks[0].attribution_certainty
+    && as_recorded.length === 0
+    && honorifics.length === 0
+    && notes.length === 0
+    && Object.keys(attributes).length === 0;
+
+  return {
+    entity_code: entry.code,
+    display_name: entry.display_name,
+    entity_type: entry.entity_type,
+    roles,
+    links: outLinks,
+    as_recorded,
+    honorifics,
+    notes,
+    attributes,
+    sequence,
+    index,
+    bare,
+    folded: false,
+  };
+}
+
+/**
+ * One record per person linked to a description.
+ *
+ * @param {string} referenceCode
+ * @param {object} descEntityLookup — desc-entity-lookup.json
+ * @param {object} ctx — from linkDisplayContext()
+ * @returns {object[]}
+ */
+function enrichEntityLinks(referenceCode, descEntityLookup, ctx) {
+  const raw = descEntityLookup[referenceCode] || [];
+  const people = raw.map((entry, index) => personRecord(entry, index, ctx));
+  const bareByRole = new Map();
+  for (const p of people) {
+    if (!p.bare) continue;
+    const role = p.links[0].role;
+    bareByRole.set(role, (bareByRole.get(role) || 0) + 1);
+  }
+  for (const p of people) {
+    if (p.bare && bareByRole.get(p.links[0].role) > FOLD_THRESHOLD) p.folded = true;
+  }
+  return people;
 }
 
 function enrichPlaceLinks(referenceCode, descPlaceLookup) {
@@ -52,4 +286,13 @@ function enrichPlaceLinks(referenceCode, descPlaceLookup) {
   }));
 }
 
-module.exports = { enrichEntityLinks, enrichPlaceLinks };
+module.exports = {
+  FOLD_THRESHOLD,
+  foldForComparison,
+  roleTermsFrom,
+  linkDisplayContext,
+  enrichEntityLinks,
+  enrichPlaceLinks,
+};
+
+// Version: v1.8.0

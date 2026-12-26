@@ -1171,6 +1171,112 @@
     margin-bottom: 1rem;
   }
 
+  /* Description page, "Personas y entidades relacionadas": one row per
+     person with every link (_partials/entity-links.html). Values from the
+     1.8.0 design mockups. */
+  .entity-link-row {
+    margin-bottom: 1rem;
+    line-height: 1.45;
+  }
+
+  a.entity-link-name {
+    font-weight: 500;
+    @apply text-stone-900;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
+  a.entity-link-name:hover {
+    color: var(--color-primary-light);
+  }
+
+  .entity-link-roles {
+    font-size: 0.875rem;
+    @apply text-stone-700;
+  }
+
+  .entity-link-role {
+    font-style: italic;
+    @apply text-stone-500;
+  }
+
+  .entity-link-roles .sep,
+  .entity-link-meta .sep,
+  .entity-link-more > summary .sep {
+    @apply text-stone-300;
+    margin: 0 0.35rem;
+  }
+
+  .entity-link-asrecorded,
+  .entity-link-meta,
+  .entity-link-note {
+    font-size: 0.8125rem;
+    @apply text-stone-500;
+    margin-top: 0.15rem;
+  }
+
+  .entity-link-asrecorded q {
+    quotes: "\00AB" "\00BB";
+    @apply text-stone-700;
+  }
+
+  .entity-link-note {
+    font-style: italic;
+  }
+
+  /* One line per declared link attribute: the deployment's label, then the
+     values as written. */
+  .entity-link-attrs {
+    margin-top: 0.15rem;
+  }
+
+  .entity-link-attr {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    @apply text-stone-700;
+  }
+
+  .entity-link-attr-label {
+    @apply text-stone-500;
+    margin-right: 0.35rem;
+  }
+
+  /* Bare rows beyond the threshold, listed by name in a closed fold. */
+  .entity-link-more > summary {
+    cursor: pointer;
+    font-size: 0.875rem;
+    color: var(--color-primary);
+    list-style: none;
+    padding: 0.25rem 0;
+  }
+
+  .entity-link-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .entity-link-more > summary:hover {
+    color: var(--color-primary-light);
+  }
+
+  .entity-link-more > summary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .entity-link-inline-list {
+    font-size: 0.875rem;
+    @apply text-stone-700;
+    line-height: 1.7;
+  }
+
+  .entity-link-inline-list a {
+    @apply text-stone-900;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
   .detail-label {
     font-weight: 600;
     @apply text-stone-900;
@@ -4255,4 +4361,4 @@
   border-top-color: rgba(28, 25, 23, 0.95);
 }
 
-/* Version: v1.6.0 */
+/* Version: v1.8.0 */

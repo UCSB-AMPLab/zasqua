@@ -7,9 +7,9 @@
  * and places. Those links are stored in large JSON files as flat lists, but at
  * page-render time the site needs a fast reverse index: "given an entity code,
  * which descriptions link to it?" and "given a description reference, which
- * entities and places are mentioned, with what roles?". This script produces
- * those reverse indexes and writes per-code shards to disk so the Eleventy
- * build (later Hugo build) can pick them up without re-deriving on each run.
+ * entities and places are mentioned, and through which links?". This script produces
+ * those reverse indexes and writes per-code shards to disk so the Hugo
+ * build can pick them up without re-deriving on each run.
  *
  * Pipeline context: runs as Stage 1 of `build.sh`, before the static-site
  * build. Reads the contract exports under `exports/` and
@@ -63,7 +63,7 @@
  * if the manifest was toggled between runs. Now both sides agree: the lookup
  * file is absent if and only if its module is disabled.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 const fs = require('fs');
@@ -75,6 +75,31 @@ const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
 const DEV_MODE = process.env.DEV_MODE === 'true';
 const DEV_LIMIT = parseInt(process.env.DEV_LIMIT || '500', 10);
+
+// The link fields the description page can show (design: the link model
+// agreed with Fisqua). Empty strings, nulls, empty maps and a zero sequence
+// are left out to keep desc-entity-lookup.json small, and so are a role as
+// written identical to the role code and a name as written identical to
+// the display name, which the page would hide anyway.
+const LINK_DISPLAY_FIELDS = [
+  'role_raw', 'name_as_recorded', 'honorific', 'role_note', 'attributes',
+  'related_to', 'relation_certainty', 'attribution_certainty',
+];
+
+function compactLink(link, displayName) {
+  const out = { role: link.role ? String(link.role) : '' };
+  for (const field of LINK_DISPLAY_FIELDS) {
+    const v = link[field];
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'string' && v.trim() === '') continue;
+    if (field === 'role_raw' && String(v).trim().toLowerCase() === out.role.toLowerCase()) continue;
+    if (field === 'name_as_recorded' && String(v).trim() === displayName) continue;
+    if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) continue;
+    out[field] = v;
+  }
+  if (typeof link.sequence === 'number' && link.sequence !== 0) out.sequence = link.sequence;
+  return out;
+}
 
 /**
  * Run the guarded main logic with an explicit instance root.
@@ -396,7 +421,12 @@ async function runGuardedMain(instanceRoot) {
   // exports/ directory. Now both sides agree: file absent ↔ module disabled.
   // -------------------------------------------------------------------------
 
-  // 5a. Entity enriched reverse lookup — only when entities module is enabled
+  // 5a. Entity enriched reverse lookup — only when entities module is enabled.
+  // Each description maps to its people in export order, and each person
+  // keeps every one of their links to the description (a person can hold
+  // several roles in one document). A link carries its role and only the
+  // display fields that hold a value; scripts/enrichment/link-enrichment.js
+  // decides what the description page shows.
   let descToEntitiesSize = 0;
   if (manifest.modules.entities) {
     const entityByCode = new Map(entities.map(e => [e.entity_code, e]));
@@ -413,15 +443,11 @@ async function runGuardedMain(instanceRoot) {
           code,
           display_name: ent ? ent.display_name : code,
           entity_type: ent ? ent.entity_type : 'person',
-          roles: [],
+          links: [],
         });
       }
-      if (link.role) {
-        const entry = entMap.get(code);
-        if (!entry.roles.includes(link.role)) {
-          entry.roles.push(link.role);
-        }
-      }
+      const person = entMap.get(code);
+      person.links.push(compactLink(link, person.display_name));
     }
 
     const descEntityLookup = {};
@@ -487,7 +513,7 @@ async function runGuardedMain(instanceRoot) {
 
 module.exports = { runGuardedMain };
 
-// Version: v1.7.0
+// Version: v1.8.0
 
 if (require.main === module) {
   runGuardedMain().catch(err => {

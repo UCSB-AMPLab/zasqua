@@ -6,8 +6,8 @@
  * exports and the Hugo static-site build. It reads the contract files
  * under `exports/`, attaches every piece of computed context
  * each Hugo template will need (breadcrumb chains, pre-formatted dates,
- * inline repository objects, translated role labels, linked-document
- * counts), and writes three denormalised JSON files to `assets/hugo-
+ * inline repository objects, each description's people with the details
+ * their rows show, linked-document counts), and writes three denormalised JSON files to `assets/hugo-
  * data/` — one for descriptions, one for entities, one for places.
  *
  * Dates and counts are formatted in the site's interface language, the
@@ -18,7 +18,7 @@
  * (where all the existing logic already lives) saves minutes per build
  * at the Zasqua scale (192K pages).
  * It also means every byte of date formatting, cycle protection, and
- * role translation is covered by the vitest suite — not buried in Go
+ * link shaping is covered by the vitest suite — not buried in Go
  * templates where it would be untestable in isolation.
  *
  * Pipeline context:
@@ -114,7 +114,7 @@
  * the script throws an actionable Error naming the module and the missing
  * path rather than letting a raw ENOENT stack escape.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 'use strict';
@@ -125,7 +125,9 @@ const path = require('path');
 const { formatDateNarrative } = require('./enrichment/date-format.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
-const { enrichEntityLinks, enrichPlaceLinks } = require('./enrichment/link-enrichment.js');
+const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext } = require('./enrichment/link-enrichment.js');
+const { loadYaml } = require('../lib/yaml');
+const { siteSetting } = require('../lib/hugo-config');
 const { loadManifest } = require('../lib/manifest.js');
 const { siteLanguage } = require('../lib/site-language.js');
 const { readMetsConfig } = require('./generate-mets.js');
@@ -139,6 +141,42 @@ const DEV_LIMIT = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : null;
 function readJSON(relPath) {
   const full = path.join(DATA_DIR, relPath);
   return JSON.parse(fs.readFileSync(full, 'utf8'));
+}
+
+/**
+ * The `roles` map Hugo reads for each language, from data/vocab/<lang>.yaml.
+ * Hugo takes a data file from the project's own data/ first, then from the
+ * themes in the order hugo.toml's `theme` lists them; "base" is the
+ * engine's own theme. The description page hides a role as written that
+ * repeats one of these labels (rule ii).
+ */
+function vocabRolesByLang(instanceRoot) {
+  let themes = siteSetting(instanceRoot, 'theme', []);
+  if (typeof themes === 'string') themes = [themes];
+  if (!Array.isArray(themes)) themes = [];
+  const dirs = [path.join(instanceRoot, 'data', 'vocab')];
+  for (const name of themes) {
+    if (typeof name !== 'string') continue;
+    dirs.push(name === 'base'
+      ? path.join(__dirname, '..', 'themes', 'base', 'data', 'vocab')
+      : path.join(instanceRoot, 'themes', name, 'data', 'vocab'));
+  }
+  if (!themes.includes('base')) dirs.push(path.join(__dirname, '..', 'themes', 'base', 'data', 'vocab'));
+  const byLang = {};
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const file of fs.readdirSync(dir)) {
+      const m = file.match(/^([^.]+)\.ya?ml$/i);
+      if (!m || m[1].toLowerCase() === 'role-groups' || byLang[m[1]]) continue;
+      try {
+        const data = loadYaml(fs.readFileSync(path.join(dir, file), 'utf8'));
+        if (data && data.roles && typeof data.roles === 'object') byLang[m[1]] = data.roles;
+      } catch (err) {
+        console.warn(`[generate-content] WARN: could not read ${path.join(dir, file)} (${err.message}); its role labels are not compared`);
+      }
+    }
+  }
+  return byLang;
 }
 
 /**
@@ -231,13 +269,13 @@ function deriveMetsUrl(desc, metsBaseUrl) {
   return desc.mets_url || (slug ? `/mets/${slug}.xml` : '');
 }
 
-function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, rolesMap, metsBaseUrl, locale) {
+function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale) {
   return descriptions.map(desc => ({
     ...desc,
     ancestor_chain: buildAncestorChain(desc, byRefCode),
     repository: reposByCode.get(desc.repository_code) || null,
     date_formatted: formatDateNarrative(desc.date_expression, locale),
-    entity_links: enrichEntityLinks(desc.reference_code, descEntityLookup, rolesMap),
+    entity_links: enrichEntityLinks(desc.reference_code, descEntityLookup, linkCtx),
     place_links: enrichPlaceLinks(desc.reference_code, descPlaceLookup),
     mets_url: deriveMetsUrl(desc, metsBaseUrl),
   }));
@@ -404,8 +442,9 @@ async function main() {
   const descEntityLookup = readOptionalModule('entities', 'desc-entity-lookup.json', {});
   const descPlaceLookup = readOptionalModule('places', 'desc-place-lookup.json', {});
 
-  const ui = require(path.join(__dirname, 'enrichment', 'ui-data.js'));
-  const rolesMap = ui.roles || {};
+  const vocabularyPath = path.join(DATA_DIR, 'vocabulary.json');
+  const vocabulary = fs.existsSync(vocabularyPath) ? JSON.parse(fs.readFileSync(vocabularyPath, 'utf8')) : null;
+  const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(INSTANCE_ROOT));
 
   const byRefCode = new Map();
   for (const d of descriptions) byRefCode.set(d.reference_code, d);
@@ -443,7 +482,7 @@ async function main() {
   const placeSlice = DEV_LIMIT ? places.slice(0, DEV_LIMIT) : places;
 
   const descStart = Date.now();
-  const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, rolesMap, metsBaseUrl, locale);
+  const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale);
   for (const d of enrichedDescs) setExternalIds(d, externalResources);
   // Shard by a fixed record count. One unified descriptions.json at the
   // full scale would weigh ~610 MB — over V8's 512 MiB max-string limit,
@@ -524,4 +563,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.7.0
+// Version: v1.8.0

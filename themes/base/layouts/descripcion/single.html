@@ -41,7 +41,7 @@
   and the publisher record; each falls back or is omitted when its field is
   empty, so a 1.0 export without them builds as before.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -142,19 +142,7 @@
         {{ if $currentSection }}</div>{{ end }}
 
         {{/* Section: Personas y entidades — cross-standard, not a profile field */}}
-        {{ if and .Params.entity_links (gt (len .Params.entity_links) 0) }}
-          <div class="detail-section">
-            <h3>{{ i18n "description.entitiesHeader" }}</h3>
-            {{ range .Params.entity_links }}
-              <div class="detail-field">
-                <a href="/{{ .entity_code }}/">{{ .display_name }}</a>
-                {{ with .role_label }}
-                 &mdash; <em class="text-stone-400">{{ . }}</em>
-                {{ end }}
-              </div>
-            {{ end }}
-          </div>
-        {{ end }}
+        {{ with .Params.entity_links }}{{ partial "entity-links.html" . }}{{ end }}
 
         {{/* Section: Lugares — cross-standard, not a profile field */}}
         {{ if and .Params.place_links (gt (len .Params.place_links) 0) }}
@@ -464,4 +452,4 @@
     <script src="/js/tree.js"></script>
   {{ end }}
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

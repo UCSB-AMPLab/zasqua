@@ -15,7 +15,7 @@
 # Copy discipline: idiomatic US English, no contractions. Agentless passive
 # is acceptable for institutional statements where the actor is irrelevant.
 #
-# Version: v1.7.0
+# Version: v1.8.0
 
 [nav]
 home = "Home"
@@ -115,6 +115,7 @@ rulesConventionsLabel = "Rules or conventions"
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
 # entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Related persons and entities"
+asRecorded = "As written in the document:"
 placesHeader = "Places"
 externalIdsHeader = "External identifiers"
 metsLabel = "METS metadata"
@@ -143,6 +144,10 @@ tifyCollapse = "Collapse"
 tifyFullscreen = "Full screen"
 tifyExitFullscreen = "Exit full screen"
 tifyThumbnails = "Thumbnails"
+
+[description.entitiesMore]
+one = "{count} more person or entity"
+other = "{count} more people and entities"
 
 [entity]
 noFunctionsRecorded = "No functions recorded"
@@ -470,4 +475,4 @@ other = "Associated with {count} documents"
 one = "{count} entity"
 other = "{count} entities"
 
-# Version: v1.7.0
+# Version: v1.8.0

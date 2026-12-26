@@ -1,0 +1,145 @@
+{{/*
+  Zasqua description page — people and entities linked to a description
+
+  Renders the "Personas y entidades relacionadas" section: one row per
+  person, holding every one of their links to the description. The
+  records come from scripts/enrichment/link-enrichment.js, which has
+  already chosen what each row shows; this partial labels the roles and
+  orders the rows.
+
+  Input: the description page's `entity_links` (a list of person records).
+
+  Each row: the name, linked to the entity page; a line with the person's
+  roles in italics, separated by middle dots, each labelled from the
+  vocabulary in the site language (the code itself when the vocabulary
+  has no label), each role code once. A relation link (one with
+  `related_to`) shows its relation role's standalone label from
+  vocabulary.json `relation_roles`, or its code when there is none; the relation
+  phrase that names the other person is not built here; the names and roles as written in the document, when
+  the enrichment kept any; the honorifics; one line per declared link
+  attribute with a value, in the vocabulary's order, the deployment's
+  label then the values as written; and the notes.
+
+  Order: by the earliest role group among the person's links, in the
+  order of the vocabulary's role groups, a relation link counting in its
+  relation role's group (roles in no group come last); then by the lowest
+  `sequence` (rows without one after rows with one); then by export
+  order.
+
+  Fold: rows marked `folded` (bare rows, more than the enrichment's
+  threshold with the same role) are listed, per role, in a closed
+  <details> as a comma-separated list of linked names, after the rows.
+  Its summary gives the count and the role.
+
+  Version: v1.8.0
+*/}}
+{{ $people := . }}
+{{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
+
+{{/* Rank of each document role and of each group id: the position of
+     the group in roleGroupOrder. A relation link carries its relation
+     role's group from the export, and is ranked by that group. */}}
+{{ $groupRank := dict }}
+{{ $idRank := dict }}
+{{ range $i, $g := $vocab.roleGroupOrder }}
+  {{ $idRank = merge $idRank (dict $g.id $i) }}
+  {{ range $g.members }}
+    {{ if not (isset $groupRank .) }}{{ $groupRank = merge $groupRank (dict . $i) }}{{ end }}
+  {{ end }}
+{{ end }}
+{{ $noGroup := len $vocab.roleGroupOrder }}
+
+{{ $rows := slice }}
+{{ $folded := dict }}
+{{ $foldOrder := slice }}
+{{ range $people }}
+  {{ $rank := $noGroup }}
+  {{ range .links }}
+    {{ $r := $noGroup }}
+    {{ if and .related_to .group (isset $idRank .group) }}{{ $r = index $idRank .group }}
+    {{ else if and (not .related_to) (isset $groupRank .role) }}{{ $r = index $groupRank .role }}{{ end }}
+    {{ if lt $r $rank }}{{ $rank = $r }}{{ end }}
+  {{ end }}
+  {{/* Rows with a sequence come before rows without one */}}
+  {{ $hasSeq := 1 }}
+  {{ $seq := 0 }}
+  {{ if ne .sequence nil }}{{ $hasSeq = 0 }}{{ $seq = add (int .sequence) 100000000000000 }}{{ end }}
+  {{ $key := printf "%05d|%d|%016d|%09d" $rank $hasSeq $seq (int .index) }}
+  {{ if .folded }}
+    {{ $role := (index .links 0).role }}
+    {{ if not (in $foldOrder $role) }}{{ $foldOrder = $foldOrder | append $role }}{{ end }}
+    {{ $folded = merge $folded (dict $role ((index $folded $role | default slice) | append (dict "key" $key "p" .))) }}
+  {{ else }}
+    {{ $rows = $rows | append (dict "key" $key "p" .) }}
+  {{ end }}
+{{ end }}
+
+<div class="detail-section">
+  <h3>{{ i18n "description.entitiesHeader" }}</h3>
+  {{ range sort $rows "key" }}
+    {{ $p := .p }}
+    <div class="entity-link-row">
+      <a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>
+      {{/* One entry per document role code and per relation role code */}}
+      {{ $seen := slice }}
+      {{ $labels := slice }}
+      {{ range $p.links }}
+        {{ $kind := cond (ne .related_to nil) "r" "d" }}
+        {{ $id := printf "%s:%s" $kind .role }}
+        {{ if and .role (not (in $seen $id)) }}
+          {{ $seen = $seen | append $id }}
+          {{ $label := dict "text" (index $vocab.roles .role | default .role) "lang" "" }}
+          {{ if eq $kind "r" }}{{ $label = index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}{{ end }}
+          {{ $labels = $labels | append $label }}
+        {{ end }}
+      {{ end }}
+      {{ with $labels }}
+        <div class="entity-link-roles">
+          {{- range $i, $l := . -}}
+            {{ if $i }}<span class="sep" aria-hidden="true">·</span>{{ end }}<span class="entity-link-role"{{ with $l.lang }} lang="{{ . }}"{{ end }}>{{ $l.text }}</span>
+          {{- end -}}
+        </div>
+      {{ end }}
+      {{ with $p.as_recorded }}
+        <div class="entity-link-asrecorded">{{ i18n "description.asRecorded" }}
+          {{- range $i, $s := . }}{{ if $i }},{{ end }} <q>{{ $s }}</q>{{ end -}}
+        </div>
+      {{ end }}
+      {{ with $p.honorifics }}
+        <div class="entity-link-meta">
+          {{- range $i, $h := . -}}
+            {{ if $i }}<span class="sep" aria-hidden="true">·</span>{{ end }}{{ $h }}
+          {{- end -}}
+        </div>
+      {{ end }}
+      {{ $attrs := $p.attributes | default dict }}
+      {{ $shown := slice }}
+      {{ range $a := $vocab.linkAttributes }}
+        {{ with index $attrs $a.key }}{{ $shown = $shown | append (dict "label" $a.label "lang" $a.lang "values" .) }}{{ end }}
+      {{ end }}
+      {{ with $shown }}
+        <div class="entity-link-attrs">
+          {{ range . }}
+            <div class="entity-link-attr"><span class="entity-link-attr-label"{{ with .lang }} lang="{{ . }}"{{ end }}>{{ .label }}</span>{{ delimit .values "; " }}</div>
+          {{ end }}
+        </div>
+      {{ end }}
+      {{ range $p.notes }}
+        <div class="entity-link-note">{{ . }}</div>
+      {{ end }}
+    </div>
+  {{ end }}
+
+  {{ range $role := $foldOrder }}
+    {{ $list := sort (index $folded $role) "key" }}
+    {{ $n := len $list }}
+    <details class="entity-link-more">
+      <summary>{{ replace (i18n "description.entitiesMore" $n) "{count}" (lang.FormatNumber 0 $n) }}<span class="sep" aria-hidden="true">·</span><span class="entity-link-role">{{ index $vocab.roles $role | default $role }}</span></summary>
+      <p class="entity-link-inline-list">
+        {{- range $i, $e := $list }}{{ if $i }}, {{ end }}<a href="/{{ $e.p.entity_code }}/">{{ $e.p.display_name }}</a>{{ end -}}
+      </p>
+    </details>
+  {{ end }}
+</div>
+
+{{/* Version: v1.8.0 */}}

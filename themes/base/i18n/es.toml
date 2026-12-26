@@ -15,7 +15,7 @@
 # entity types, place types) are not in this bundle — they live in the data
 # files under data/.
 #
-# Version: v1.7.0
+# Version: v1.8.0
 
 [nav]
 home = "Inicio"
@@ -115,6 +115,7 @@ rulesConventionsLabel = "Reglas o normas"
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
 # entitiesHeader, placesHeader, externalIdsHeader, childrenHeader are cross-standard — they stay here.
 entitiesHeader = "Personas y entidades relacionadas"
+asRecorded = "Como figura en el documento:"
 placesHeader = "Lugares"
 externalIdsHeader = "Identificadores externos"
 metsLabel = "Metadatos METS"
@@ -143,6 +144,10 @@ tifyCollapse = "Contraer"
 tifyFullscreen = "Pantalla completa"
 tifyExitFullscreen = "Cerrar pantalla completa"
 tifyThumbnails = "Miniaturas"
+
+[description.entitiesMore]
+one = "{count} persona o entidad más"
+other = "{count} personas y entidades más"
 
 [entity]
 noFunctionsRecorded = "Sin cargos registrados"
@@ -473,4 +478,4 @@ other = "Asociado a {count} documentos"
 one = "{count} entidad"
 other = "{count} entidades"
 
-# Version: v1.7.0
+# Version: v1.8.0
