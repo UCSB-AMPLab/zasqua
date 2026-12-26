@@ -213,6 +213,12 @@ en:
       render: plain
       show: true
       required: false
+    - key: publication_note
+      label: "[STUB] Publication note"
+      section: related
+      render: plain
+      show: true
+      required: false
     - key: notes
       label: "[STUB] Notes"
       section: notes
@@ -396,6 +402,12 @@ es:
       render: plain
       show: true
       required: false
+    - key: publication_note
+      label: "[STUB] Nota de publicaciones"
+      section: related
+      render: plain
+      show: true
+      required: false
     - key: notes
       label: "[STUB] Notas"
       section: notes
@@ -409,4 +421,4 @@ es:
       show: true
       required: false
 
-# Version: v1.6.0
+# Version: v1.8.0

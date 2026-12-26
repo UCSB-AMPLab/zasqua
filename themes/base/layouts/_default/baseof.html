@@ -39,9 +39,11 @@
   is linked on every page because the templates draw their icons with it.
 
   theme-colors.js is loaded before the page scripts so the graph and map
-  scripts can read the theme's color tokens.
+  scripts can read the theme's color tokens; date-certainty.js, with the
+  forms the date-certainty-forms partial writes, so the scripts that print
+  a description's date can mark it as approximate or uncertain.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 <!DOCTYPE html>
 <html lang="{{ site.Language.Locale }}">
@@ -85,7 +87,9 @@
   {{ partial "footer.html" . }}
 
   {{ partial "tree-strings.html" . }}
+  {{ partial "date-certainty-forms.html" . }}
   <script src="/js/theme-colors.js"></script>
+  <script src="/js/date-certainty.js"></script>
   <script src="/js/header.js"></script>
   {{ block "scripts" . }}{{ end }}
 
@@ -96,4 +100,4 @@
   {{ end }}
 </body>
 </html>
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

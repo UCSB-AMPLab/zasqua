@@ -192,6 +192,8 @@ function deriveChildren(descriptions) {
       children_level: desc.children_level !== undefined ? desc.children_level : null,
       has_digital: desc.has_digital || false,
     };
+    // The tree marks the date as approximate or uncertain with it.
+    if (desc.date_certainty) child.date_certainty = desc.date_certainty;
     if (Object.prototype.hasOwnProperty.call(desc, 'local_identifier')) {
       child.local_identifier = desc.local_identifier;
     }
@@ -283,4 +285,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

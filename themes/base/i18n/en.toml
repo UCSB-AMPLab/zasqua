@@ -110,6 +110,12 @@ descriptionDateValue = "This description was last updated on {date}."
 archivistNoteLabel = "Archivist's note"
 rulesConventionsLabel = "Rules or conventions"
 
+# A date in the description that the source gives as approximate ("ca.") or
+# uncertain ("?"): {date} is the formatted date.
+[dateCertainty]
+approximate = "ca. {date}"
+uncertain = "{date} [?]"
+
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.

@@ -247,7 +247,7 @@ function renderTimelineEntry(link, isLast, hideTrack) {
 
   html += '<div class="timeline-card">';
   if (link.date_expression) {
-    html += '<div class="timeline-date">' + escapeHtml(formatDate(link.date_expression)) + '</div>';
+    html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(link.date_expression), link.date_certainty)) + '</div>';
   }
   if (link.role) {
     var roleLabel = (typeof placeRoleLabels !== 'undefined' ? placeRoleLabels[roleCode(link.role)] : null) || link.role;
@@ -263,6 +263,12 @@ function renderTimelineEntry(link, isLast, hideTrack) {
 
 // Dates on the place timeline read as they do on the record and entity
 // pages: in the page's language, through narrativeDate below.
+// Marks a description's date as approximate or uncertain
+// (date-certainty.js); the date is returned unchanged without it.
+function markDate(text, certainty) {
+  return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+}
+
 function formatDate(dateStr) {
   return narrativeDate(dateStr, locale);
 }
@@ -427,4 +433,4 @@ function escapeHtml(str) {
   }
 })();
 
-// Version: v1.7.1
+// Version: v1.8.0

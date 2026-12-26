@@ -175,6 +175,9 @@ async function runGuardedMain(instanceRoot) {
         // "1500-1602", "-1587") which is not chronological. `|| null` is
         // defensive for older exports that predate the backend change.
         date_start: link.date_start || null,
+        // "approximate" or "uncertain", copied from the description by the
+        // export; the timelines mark the date with it.
+        ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
       });
@@ -330,6 +333,9 @@ async function runGuardedMain(instanceRoot) {
         title: link.title,
         date_expression: link.date_expression,
         date_start: link.date_start || null,
+        // "approximate" or "uncertain", copied from the description by the
+        // export; the timelines mark the date with it.
+        ...(link.date_certainty ? { date_certainty: link.date_certainty } : {}),
         repository_code: link.repository_code,
         role: link.role,
       });

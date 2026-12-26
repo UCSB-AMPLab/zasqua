@@ -619,6 +619,7 @@ document.addEventListener('DOMContentLoaded', async function() {
           type: 'document',
           label: link.title,
           date: link.date_expression || '',
+          date_certainty: link.date_certainty || '',
           role: link.role || '',
           expandable: null,  // null = unchecked, true/false after lookup
           color: graphColors.document
@@ -676,7 +677,7 @@ document.addEventListener('DOMContentLoaded', async function() {
           return '<strong>' + escapeHtml(node.label) + '</strong>';
         }
         var label = '<strong>' + escapeHtml(node.label) + '</strong>';
-        if (node.date) label = formatDate(node.date) + '<br>' + label;
+        if (node.date) label = escapeHtml(markDate(formatDate(node.date), node.date_certainty)) + '<br>' + label;
         return label;
       })
       .nodeVal(function(node) { return node.type === 'entity' ? 2 : 0.3; })
@@ -872,7 +873,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     var html = '';
     if (node.date) {
-      html += '<div class="graph-tooltip-date">' + formatDate(node.date) + '</div>';
+      html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date), node.date_certainty)) + '</div>';
     }
     if (node.role) {
       html += '<div class="graph-tooltip-role">' + escapeHtml(_entityRoleLabels[roleCode(node.role)] || node.role) + '</div>';
@@ -1140,7 +1141,7 @@ function renderTimelineEntry(link, isLast) {
   // Card with date, role badge, title, ref
   html += '<div class="timeline-card">';
   if (link.date_expression) {
-    html += '<div class="timeline-date">' + escapeHtml(formatDate(link.date_expression)) + '</div>';
+    html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(link.date_expression), link.date_certainty)) + '</div>';
   }
   if (link.role) {
     var roleLabel = _entityRoleLabels[roleCode(link.role)] || link.role;
@@ -1158,6 +1159,12 @@ function renderTimelineEntry(link, isLast) {
 // the site's [ui] language setting.
 function _pageLocale() {
   return (document.documentElement && document.documentElement.lang) || undefined;
+}
+
+// Marks a description's date as approximate or uncertain
+// (date-certainty.js); the date is returned unchanged without it.
+function markDate(text, certainty) {
+  return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
 }
 
 function formatDate(dateStr) {
@@ -1208,4 +1215,4 @@ function escapeHtml(str) {
             .replace(/"/g, '&quot;');
 }
 
-// Version: v1.6.0
+// Version: v1.8.0

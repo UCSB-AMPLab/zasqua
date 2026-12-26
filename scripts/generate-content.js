@@ -461,7 +461,15 @@ async function main() {
   const rootsByRepo = deriveRootDescriptions(descriptions);
   const enrichedRepositories = repositories.map(r => {
     if (Array.isArray(r.root_descriptions) && r.root_descriptions.length > 0) {
-      return setExternalIds({ ...r }, externalResources); // deployer-supplied roots — respect them
+      // Deployer-supplied roots are respected; a root without a
+      // date_certainty of its own takes its description's, so the tree
+      // marks its date as the description page does.
+      const roots = r.root_descriptions.map(root => {
+        if (!root || typeof root !== 'object' || root.date_certainty) return root;
+        const desc = byRefCode.get(root.reference_code);
+        return desc && desc.date_certainty ? { ...root, date_certainty: desc.date_certainty } : root;
+      });
+      return setExternalIds({ ...r, root_descriptions: roots }, externalResources);
     }
     return setExternalIds({ ...r, root_descriptions: rootsByRepo.get(r.code) || [] }, externalResources);
   });

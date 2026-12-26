@@ -50,6 +50,9 @@
 {{ $profile := partial "resolve-profile.html" . }}
 {{ $levelLabel := index $profile.levels .Params.description_level }}
 {{ if not $levelLabel }}{{ $levelLabel = .Params.description_level }}{{ end }}
+{{/* The date with its certainty mark ("ca. …", "… [?]"), for the header,
+     the date field and the citation. */}}
+{{ $dateShown := partial "date-mark.html" (dict "text" .Params.date_formatted "certainty" .Params.date_certainty) }}
 
 {{/* Breadcrumb */}}
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -70,7 +73,7 @@
     <h1 class="detail-title font-sans font-semibold text-stone-900">{{ .Title }}</h1>
     <div class="detail-meta text-sm text-stone-500">
       <span class="level-badge">{{ $levelLabel }}</span>
-      {{ with .Params.date_formatted }} &middot; {{ . }}{{ end }}
+      {{ with $dateShown }} &middot; {{ . }}{{ end }}
       &middot; <span class="detail-value-mono">{{ .Params.reference_code }}</span>
     </div>
   </div>
@@ -117,6 +120,7 @@
           {{ if not (in (slice "description" "bibliographic") .section) }}{{ continue }}{{ end }}
 
           {{ $value := index $page.Params .key }}
+          {{ if eq .key "date_formatted" }}{{ $value = $dateShown }}{{ end }}
           {{/* Skip empty non-required fields */}}
           {{ if and (not .required) (not $value) }}{{ continue }}{{ end }}
 
@@ -258,6 +262,7 @@
           {{ if not (in (slice "related" "notes") .section) }}{{ continue }}{{ end }}
 
           {{ $value := index $page.Params .key }}
+          {{ if eq .key "date_formatted" }}{{ $value = $dateShown }}{{ end }}
           {{ if and (not .required) (not $value) }}{{ continue }}{{ end }}
 
           {{ if ne .section $currentSection2 }}
@@ -323,7 +328,7 @@
         {{ if $citeTpl.text }}
           {{ $citeRepo := "" }}
           {{ with $repo }}{{ if reflect.IsMap . }}{{ $citeRepo = (or (index . "display_title") (index . "name") "") }}{{ end }}{{ end }}
-          {{ $citeDate := .Params.date_formatted | default .Params.date_expression | default "" }}
+          {{ $citeDate := partial "date-mark.html" (dict "text" (.Params.date_formatted | default .Params.date_expression | default "") "certainty" .Params.date_certainty) }}
           {{ $cite := partial "citation.html" (dict "text" $citeTpl.text "vals" (dict
             "title" .Title
             "date" $citeDate

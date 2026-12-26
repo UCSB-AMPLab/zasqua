@@ -43,7 +43,7 @@
   contract 1.x, from the legacy <key>_id fields) for the resources in the
   site's list. The page template turns it into links.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 
 {{ $shards := resources.Match "hugo-data/descriptions/*.json" }}
@@ -77,6 +77,7 @@
         "date_formatted" .date_formatted
         "date_expression" .date_expression
         "date_start" .date_start
+        "date_certainty" .date_certainty
         "entity_links" .entity_links
         "place_links" .place_links
         "description_level" .description_level
@@ -98,6 +99,7 @@
         "location_of_originals" .location_of_originals
         "location_of_copies" .location_of_copies
         "related_materials" .related_materials
+        "publication_note" .publication_note
         "finding_aids" .finding_aids
         "notes" .notes
         "archivist_note" .archivist_note

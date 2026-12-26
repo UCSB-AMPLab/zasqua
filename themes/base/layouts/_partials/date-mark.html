@@ -1,0 +1,29 @@
+{{/*
+  A date with its certainty mark — _partials/date-mark.html
+
+  Returns the date text inside the i18n form for the description's
+  `date_certainty`: "ca. {date}" for "approximate" and "{date} [?]" for
+  "uncertain" in the engine's bundles. Empty text, an empty certainty,
+  any other value, or a date that already carries the sign (a free-text
+  "ca. 1750", "1750?") returns the text unchanged. date-certainty.js applies
+  the same forms in the browser.
+
+  Input: a dict with
+    text      — the formatted date
+    certainty — the description's date_certainty (may be nil)
+
+  Version: v1.8.0
+*/}}
+{{ $text := .text | default "" }}
+{{ $out := $text }}
+{{/* A free-text date that already carries the sign keeps it once: a
+     leading "ca.", "c." or "circa" for approximate, a "?" for uncertain. */}}
+{{ $marked := false }}
+{{ if eq .certainty "approximate" }}{{ $marked = findRE `(?i)^\s*(ca\.|c\.(\s|\d)|circa\b|ca(\s|\d|$))` $text 1 }}{{ end }}
+{{ if eq .certainty "uncertain" }}{{ $marked = strings.Contains $text "?" }}{{ end }}
+{{ if and $text (not $marked) (in (slice "approximate" "uncertain") .certainty) }}
+  {{ $form := i18n (printf "dateCertainty.%s" .certainty) }}
+  {{ if strings.Contains $form "{date}" }}{{ $out = replace $form "{date}" $text }}{{ end }}
+{{ end }}
+{{ return $out }}
+{{/* Version: v1.8.0 */}}

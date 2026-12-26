@@ -628,6 +628,8 @@ const FIELD_MAP = {
         description_level: r.description_level || '',
         // Pre-computed Spanish narrative.
         date_formatted: r.date_formatted || '',
+        // "approximate" or "uncertain"; search.js marks the date with it.
+        date_certainty: typeof r.date_certainty === 'string' ? r.date_certainty : '',
         // Retained for future sidebar localisation (not read by search.js today).
         digital_status: r.has_digital ? 'hosted' : 'none',
       };
@@ -1061,4 +1063,4 @@ module.exports = {
   suppressSingleValuedFacets,
 };
 
-// Version: v1.7.0
+// Version: v1.8.0

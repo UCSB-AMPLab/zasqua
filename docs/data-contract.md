@@ -1,5 +1,5 @@
 <!--
-  Zasqua Data Contract v1.2 — Field Reference
+  Zasqua Data Contract v1.3 — Field Reference
 
   This document is the human-readable companion to the JSON Schema files
   in schemas/. It describes every field in the contract files that
@@ -11,14 +11,14 @@
   If you add or change a field, update the corresponding schemas/*.schema.json
   first, then update this document to match.
 
-  Contract version: 1.2 (independent of engine package version)
+  Contract version: 1.3 (independent of engine package version)
 
-  Version: v1.7.0
+  Version: v1.8.0
 -->
 
-# Zasqua Data Contract v1.2
+# Zasqua Data Contract v1.3
 
-**Zasqua data contract v1.2** is the specification for the JSON files
+**Zasqua data contract v1.3** is the specification for the JSON files
 that a Zasqua instance consumes: six record files and two optional files
 that describe the publisher and the vocabulary. Every importer, cataloguing system, and
 data-preparation tool that feeds Zasqua must produce files conforming to
@@ -29,7 +29,7 @@ this contract. The contract is versioned independently of the
 
 | Item | Version |
 |------|---------|
-| Data contract | **1.2** |
+| Data contract | **1.3** |
 | Schema files | `schemas/*.schema.json` |
 | Engine package | independent (see `package.json`) |
 
@@ -38,6 +38,24 @@ increment** (e.g. 1.0 → 2.0) marks a breaking change: removing a required
 field, changing a required field's type, or renaming a required field.
 Adding new optional fields or relaxing constraints is a non-breaking change
 within the same major version.
+
+### Changes in 1.3
+
+Every file that conforms to 1.2 conforms to 1.3, unless a record already
+carried a field of its own with one of the names below and a value the 1.3
+schema rejects.
+
+- `publication_note` on descriptions: publications about or based on the
+  unit of description (ISAD(G) 3.5.4), shown in the Related materials
+  section.
+- `date_certainty` on descriptions, and copied onto each record of
+  `entity_links.json` and `place_links.json`: `approximate` or
+  `uncertain`. The site marks the date "ca. …" or "… [?]" wherever it shows
+  it.
+- `date_start` on place links, as entity links already carried it.
+- The link fields the description page reads: `name_as_recorded`,
+  `honorific`, `role_note`, `sequence` and `attributes` on entity links,
+  and `link_attributes` in `vocabulary.json`.
 
 ### Changes in 1.2
 
@@ -80,13 +98,13 @@ The canonical schema `$id` — the logical identifier and contract-version
 namespace embedded inside each schema file — is:
 
 ```
-https://ucsb-amplab.github.io/zasqua/schemas/v1.2/<file>.schema.json
+https://ucsb-amplab.github.io/zasqua/schemas/v1.3/<file>.schema.json
 ```
 
-This is not an on-disk filesystem path. The `v1.2` segment in the URL is
+This is not an on-disk filesystem path. The `v1.3` segment in the URL is
 the `$id` identifier for the contract version, not a directory on disk.
 The schema files live at `schemas/*.schema.json` in the engine repository
-(flat directory, no `v1.2/` subdirectory).
+(flat directory, no `v1.3/` subdirectory).
 
 ## The Six Contract Files
 
@@ -136,6 +154,7 @@ published page.
 | `country` | string | No | Country code or name; used as a search facet. |
 | `date_expression` | string | No | Free-text date or date range per ISAD(G) 3.1.3 (e.g. `1573 .. 1574`). |
 | `date_start` | string or null | No | ISO date string representing the start of the date range (e.g. `1573-01-01`); `null` when no date is known. Used as the chronological sort key. |
+| `date_certainty` | string or null | No | How certain the date is: `approximate` when the source gives it as circa, `uncertain` when the source questions it. Null or an empty string when the date is as stated. The site shows an approximate date as "ca. 12 de marzo de 1750" and an uncertain one as "12 de marzo de 1750 [?]" (the forms are the i18n keys `dateCertainty.approximate` and `dateCertainty.uncertain`), on the description page, in the citation, in search results and in the collection tree. Other values get no mark; `zasqua validate` warns about them. |
 | `children_level` | string or null | No | The description level that most of this description's published children have, as a key from the standards profiles (for example `file`, `item`, `subseries`, `collection`); `null` when it has no children. The collection tree uses it to name what the count under a container counts ("12 files"). When absent or null, the tree uses the most common `description_level` among the children it has loaded. |
 | `has_children` | boolean | No | Whether the description has child descriptions in the hierarchy. |
 | `has_digital` | boolean | No | Whether digitized images are available for this description. |
@@ -148,6 +167,7 @@ published page.
 | `location_of_originals` | string | No | Existence and location of originals per ISAD(G) 3.5.1. |
 | `location_of_copies` | string | No | Existence and location of copies per ISAD(G) 3.5.2. |
 | `related_materials` | string or null | No | Related units of description per ISAD(G) 3.5.3. |
+| `publication_note` | string or null | No | Publications about or based on the unit of description per ISAD(G) 3.5.4. Shown in the Related materials section, after related materials. Null or an empty string shows nothing. |
 | `finding_aids` | string | No | Finding aids per ISAD(G) 3.4.5. |
 | `notes` | string | No | General notes per ISAD(G) 3.6.1. |
 | `iiif_manifest_url` | string | No | URL of the IIIF Presentation manifest for the digitized material. Enables the deep-zoom viewer when the `iiif` module is active. |
@@ -269,8 +289,15 @@ One row per entity appearance in a description. Many rows may share the same
 | `role` | string | Yes | Role of the entity in the description (e.g. `plaintiff`, `notary`). Must match a key in the instance's role vocabulary. |
 | `title` | string | No | Cached title of the description; used in entity detail page list cards without a separate fetch. |
 | `date_expression` | string | No | Cached date expression from the description; displayed on list cards. |
+| `date_start` | string or null | No | Cached `date_start` from the description; sorts the entity page's timeline. |
+| `date_certainty` | string or null | No | Cached `date_certainty` from the description; marks the date in the timeline and the graph tooltips. Without it the date has no mark. |
 | `repository_code` | string | No | Cached repository code from the description; displayed as a badge on list cards. |
-| `role_raw` | string | No | Original unprocessed role text from the source document; preserved for traceability. |
+| `role_raw` | string | No | The role as the description writes it. The description page shows it when, ignoring case and accents, it does not repeat the role's code or one of its labels. |
+| `name_as_recorded` | string | No | The name as the description writes it. The description page shows it when it differs from the entity's display name, ignoring case and, in Latin script, accents. |
+| `honorific` | string | No | An honorific the description gives the person ("don", "doña", "capitán"). |
+| `role_note` | string | No | A note on the person's part in the description. |
+| `sequence` | integer | No | The person's position among the description's links; 0 when unordered. On the description page, rows are ordered by role group, then by sequence (rows with one first, lowest first), then in file order. |
+| `attributes` | object | No | Attributes of the person in this description, keyed by the keys `vocabulary.json` declares in `link_attributes`, each value a string or null. Keys it does not declare are not shown. |
 
 ---
 
@@ -328,6 +355,8 @@ One row per place mention in a description.
 | `reference_code` | string | Yes | Foreign key to `descriptions.reference_code` (e.g. `co-ahrb-aht-009-d001`). |
 | `title` | string | No | Cached title of the description; used in place detail page list cards. |
 | `date_expression` | string | No | Cached date expression from the description; displayed on list cards. |
+| `date_start` | string or null | No | Cached `date_start` from the description; sorts the place page's timeline. |
+| `date_certainty` | string or null | No | Cached `date_certainty` from the description; marks the date in the timeline. Without it the date has no mark. |
 | `repository_code` | string | No | Cached repository code; displayed as a badge on list cards. |
 | `role` | string | No | Optional role of the place in the description (mapped to the place role vocabulary). |
 
@@ -381,6 +410,7 @@ value is still labelled wherever a record uses it.
 | `role_groups` | `code` | `order` (integer): position of the group on entity pages. |
 | `entity_roles` | `code` | `group`: the `code` of a role group, or null. Roles without a group are listed after the grouped ones. |
 | `place_roles` | `code` | — |
+| `link_attributes` | `key` | `order` (number or null): position among a person's attributes on the description page (attributes without one follow, in file order); `hide_when_group` (a relation role group, or null): the attribute is not shown on a row that carries a relation in that group. The description page shows an attribute only when this array declares its key. |
 | `authority_sources` | `key` | `url_template` (a URL with `{id}`, or null for a resource the site records without linking), `uri_template` (optional: the linked-data URI with `{id}`, when it differs from `url_template`), `id_pattern` (optional: a regular expression a whole identifier must match before the EAC-CPF and Linked Places records link it), `applies_to` (array of record kinds: `entity`, `place`, `description`, `repository`). See [External identifiers](#external-identifiers). |
 
 The engine uses these labels in place of its bundled ones, entry by entry.

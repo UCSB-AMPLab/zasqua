@@ -16,11 +16,11 @@
  * Five behavior groups:
  *
  *   1. "isadg.yaml completeness" — asserts isadg.yaml exists, parses, and
- *      its es.fields array matches the parity baseline (22 field entries in
+ *      its es.fields array matches the parity baseline (23 field entries in
  *      the exact order the single-description page renders them).
  *
  *   2. "isadg.yaml en↔es field key-parity" — asserts en.fields and es.fields
- *      have identical key sets (same 22 keys, possibly different labels).
+ *      have identical key sets (same 23 keys, possibly different labels).
  *
  *   3. "isadg.yaml es parity baseline" — asserts every field label and level
  *      label in isadg.yaml.es matches the snapshot extracted verbatim from the
@@ -87,6 +87,7 @@ const ISADG_ES_FIELD_PARITY_BASELINE = {
   location_of_originals:    'Localización de los originales',
   location_of_copies:       'Existencia y localización de copias',
   related_materials:        'Materiales relacionados',
+  publication_note:         'Nota de publicaciones',
   notes:                    'Notas',
   finding_aids:             'Instrumentos de consulta',
 };
@@ -98,7 +99,7 @@ const ISADG_FIELD_ORDER = [
   'arrangement', 'publication_title', 'series_statement', 'uniform_title',
   'section_title', 'edition_statement', 'imprint', 'pages', 'access_conditions',
   'reproduction_conditions', 'language', 'location_of_originals', 'location_of_copies',
-  'related_materials', 'notes', 'finding_aids',
+  'related_materials', 'publication_note', 'notes', 'finding_aids',
 ];
 
 // Section headers verbatim from the earlier es.toml [description] table
@@ -191,15 +192,15 @@ describe('isadg.yaml completeness — file exists and parses', () => {
     ).toBeDefined();
   });
 
-  it('isadg.yaml es.fields is an array of exactly 22 entries', () => {
+  it('isadg.yaml es.fields is an array of exactly 23 entries', () => {
     const { data, error } = loadYaml(isadgPath);
     expect(error).toBeNull();
     const fields = data?.es?.fields;
     expect(Array.isArray(fields), 'es.fields must be an array').toBe(true);
     expect(
       fields?.length,
-      `es.fields must have exactly 22 entries (got ${fields?.length})`
-    ).toBe(22);
+      `es.fields must have exactly 23 entries (got ${fields?.length})`
+    ).toBe(23);
   });
 
   it('isadg.yaml es.fields key order matches ISADG_FIELD_ORDER exactly', () => {
@@ -262,15 +263,15 @@ describe('isadg.yaml en↔es field key-parity', () => {
     expect(enKeys).toEqual(esKeys);
   });
 
-  it('isadg.yaml en.fields has exactly 22 entries', () => {
+  it('isadg.yaml en.fields has exactly 23 entries', () => {
     const { data, error } = loadYaml(isadgPath);
     expect(error).toBeNull();
     const fields = data?.en?.fields;
     expect(Array.isArray(fields), 'en.fields must be an array').toBe(true);
     expect(
       fields?.length,
-      `en.fields must have exactly 22 entries (got ${fields?.length})`
-    ).toBe(22);
+      `en.fields must have exactly 23 entries (got ${fields?.length})`
+    ).toBe(23);
   });
 });
 
@@ -451,4 +452,4 @@ describe('vocab files — required sections present', () => {
   });
 });
 
-// Version: v1.7.0
+// Version: v1.8.0

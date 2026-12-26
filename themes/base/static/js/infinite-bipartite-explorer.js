@@ -514,7 +514,7 @@
 
     var html = '';
     if (node.date_expression) {
-      html += '<div class="graph-tooltip-date">' + escapeHtml(formatDate(node.date_expression)) + '</div>';
+      html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date_expression), node.date_certainty)) + '</div>';
     }
     var rolesSet = this.focalDocRoles.get(node.reference_code);
     var self = this;
@@ -635,7 +635,7 @@
     //   is retained for code shape but resolves synchronously)
     var html = '';
     if (node.date_expression) {
-      html += '<div class="graph-tooltip-date">' + escapeHtml(formatDate(node.date_expression)) + '</div>';
+      html += '<div class="graph-tooltip-date">' + escapeHtml(markDate(formatDate(node.date_expression), node.date_certainty)) + '</div>';
     }
     var rolesSet = this.focalDocRoles.get(node.reference_code);
     if (rolesSet && rolesSet.size > 0) {
@@ -790,6 +790,7 @@
           type: 'document',
           title: entry.title,
           date_expression: entry.date_expression,
+          date_certainty: entry.date_certainty || '',
           reference_code: ref,
           repository_code: entry.repository_code,
           expandable: undefined,  // resolved synchronously from doc-entities sidecar
@@ -1123,6 +1124,12 @@
   // Date formatter — the page's language is the one in <html lang>, which
   // Hugo writes from the site's [ui] language setting.
   // -----------------------------------------------------------------------
+
+  // Marks a description's date as approximate or uncertain
+  // (date-certainty.js); the date is returned unchanged without it.
+  function markDate(text, certainty) {
+    return window.zasquaMarkDate ? window.zasquaMarkDate(text, certainty) : text;
+  }
 
   function formatDate(dateStr) {
     return narrativeDate(dateStr, (document.documentElement && document.documentElement.lang) || undefined);
