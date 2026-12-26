@@ -1,0 +1,14 @@
+{{/*
+  One description under a relation line — _partials/entity-relation-doc.html
+  The year with its certainty mark (date-mark.html), the linked title and
+  the reference code. A description without a year shows the title alone.
+  The link drops "?" and "#" from the code, as the description's page
+  path does; the code is shown as recorded. A description without a page
+  in this build (`has_page` false, under DEV_LIMIT) shows its title
+  unlinked.
+  Input: a doc from a relation line (year, date_certainty, title,
+  reference_code)
+  Version: v1.8.0
+*/}}
+<li>{{ with .year }}{{ partial "date-mark.html" (dict "text" . "certainty" $.date_certainty) }} · {{ end }}{{ if .has_page }}<a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title | default .reference_code }}</a>{{ else }}{{ .title | default .reference_code }}{{ end }}<span class="ref">{{ .reference_code }}</span></li>
+{{/* Version: v1.8.0 */}}

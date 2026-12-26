@@ -1,0 +1,74 @@
+{{/*
+  Relations section of the entity page — _partials/entity-relations.html
+  Lists a person's relations across descriptions: one line per relation
+  role and other party, under the heading of its role group, with the
+  descriptions that record it. generate-content.js gives the page
+  `.Params.relations` (enrichment/entity-relations.js): each line carries
+  role, group, related_to, related_name, related_has_page, count and docs
+  (year, date_certainty, title, reference_code), lines by first date and
+  docs by date. Here the lines are grouped in vocab.roleGroupOrder, with
+  groups the order does not name after it and lines without a group
+  last, and each line reads as a phrase: the relation role's label form
+  for the person's gender, the connector and the other party's name,
+  linked to their page when they have one (relation-phrase.html), with
+  the first letter capitalised because the phrase begins the line. A
+  relation role without forms shows its standalone label, or its code,
+  and the name after it. A line with more than five descriptions lists
+  three and puts the rest in a closed fold, «Ver las {count}
+  descripciones». Nothing is printed for a person without relations.
+  Input: the entity page
+  Version: v1.8.0
+*/}}
+{{ with .Params.relations }}
+{{ $lines := . }}
+{{ $p := $.Params }}
+{{ $vocab := partialCached "vocab.html" $ site.Language.Lang }}
+{{ $groups := slice }}
+{{ range $vocab.roleGroupOrder }}{{ $groups = $groups | append .id }}{{ end }}
+{{ range $lines }}{{ if and .group (not (in $groups .group)) }}{{ $groups = $groups | append .group }}{{ end }}{{ end }}
+{{ $groups = $groups | append "" }}
+<section id="relaciones" class="detail-section">
+  <h3 class="font-semibold text-stone-400">{{ i18n "entity.sections.relations" }}</h3>
+  {{ range $g := $groups }}
+    {{ $inGroup := where $lines "group" $g }}
+    {{ if not $g }}{{ $inGroup = slice }}{{ range $lines }}{{ if not .group }}{{ $inGroup = $inGroup | append . }}{{ end }}{{ end }}{{ end }}
+    {{ with $inGroup }}
+      {{ with $g }}{{ with index $vocab.roleGroups . }}<div class="entity-relation-group">{{ . }}</div>{{ end }}{{ end }}
+      <ul class="entity-relations">
+        {{ range . }}
+          {{ $phrase := partial "relation-phrase.html" (dict "vocab" $vocab "role" .role "gender" $p.gender "name" .related_name) }}
+          {{ $lang := "" }}
+          {{ $form := "" }}
+          {{ $connector := "" }}
+          {{ $name := .related_name }}
+          {{ with $phrase }}
+            {{ $lang = .lang }}{{ $form = .form }}{{ $connector = .connector }}{{ $name = .name }}
+          {{ else }}
+            {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
+            {{ $lang = $l.lang }}{{ $form = $l.text }}
+          {{ end }}
+          <li class="entity-relation">
+            <div class="entity-relation-phrase"><span{{ with $lang }} lang="{{ . }}"{{ end }}>{{ strings.FirstUpper $form }}{{ with $connector }} {{ . }}{{ end }} {{ if .related_has_page }}<a href="/{{ .related_to }}/">{{ $name }}</a>{{ else }}{{ $name }}{{ end }}</span><span class="entity-relation-count">{{ replace (i18n "entity.relationDocs" .count) "{count}" (lang.FormatNumber 0 .count) }}</span></div>
+            {{ $docs := .docs }}
+            {{ $shown := $docs }}
+            {{ $rest := slice }}
+            {{ if gt (len $docs) 5 }}{{ $shown = first 3 $docs }}{{ $rest = after 3 $docs }}{{ end }}
+            <ul class="entity-relation-docs">
+              {{ range $shown }}{{ partial "entity-relation-doc.html" . }}{{ end }}
+            </ul>
+            {{ with $rest }}
+              <details class="entity-relation-more">
+                <summary>{{ replace (i18n "entity.relationDocsAll" (len $docs)) "{count}" (lang.FormatNumber 0 (len $docs)) }}</summary>
+                <ul class="entity-relation-docs">
+                  {{ range . }}{{ partial "entity-relation-doc.html" . }}{{ end }}
+                </ul>
+              </details>
+            {{ end }}
+          </li>
+        {{ end }}
+      </ul>
+    {{ end }}
+  {{ end }}
+</section>
+{{ end }}
+{{/* Version: v1.8.0 */}}

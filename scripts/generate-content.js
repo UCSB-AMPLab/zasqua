@@ -29,6 +29,7 @@
  * Inputs (all under exports/):
  *   descriptions.json, entities.json, places.json, repositories.json
  *   desc-entity-lookup.json, desc-place-lookup.json
+ *   entity-relations.json (each person's relation lines)
  *   entity-links/{code}.json (one file per entity, length = _linked_count)
  *   place-links/{code}.json  (same for places)
  *
@@ -47,7 +48,10 @@
  *                        so templates and tests can locate any record's
  *                        shard in O(1).
  *   entities.json     — display_name, date_formatted range, _linked_count,
- *                        and pass-through ISAAR CPF fields.
+ *                        `relations` for a person with relations (lines
+ *                        by role and other party, from
+ *                        enrichment/entity-relations.js), and
+ *                        pass-through ISAAR CPF fields.
  *   places.json       — display_name, _linked_count, pass-through fields.
  *   repositories.json — every repository record passed through, plus an
  *                        auto-derived root_descriptions array (the top-level
@@ -123,6 +127,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { formatDateNarrative } = require('./enrichment/date-format.js');
+const { attachRelations } = require('./enrichment/entity-relations.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
 const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext } = require('./enrichment/link-enrichment.js');
@@ -372,13 +377,20 @@ function setExternalIds(record, resources) {
   return record;
 }
 
-function enrichEntities(entities, countByCode, locale) {
-  return entities.map(entity => ({
-    ...entity,
-    display_name: entityDisplayName(entity),
-    date_formatted: formatDateNarrative(entity.dates_of_existence, locale) || entity.dates_of_existence || '',
-    _linked_count: countByCode.get(entity.entity_code) || 0,
-  }));
+function enrichEntities(entities, countByCode, locale, relationsByCode = {}, relationCtx = null) {
+  return entities.map(entity => {
+    const out = {
+      ...entity,
+      display_name: entityDisplayName(entity),
+      date_formatted: formatDateNarrative(entity.dates_of_existence, locale) || entity.dates_of_existence || '',
+      _linked_count: countByCode.get(entity.entity_code) || 0,
+    };
+    // `relations` is the engine's: an export field of that name is replaced.
+    delete out.relations;
+    const lines = relationCtx && relationsByCode[entity.entity_code];
+    if (lines && lines.length) out.relations = attachRelations(lines, relationCtx);
+    return out;
+  });
 }
 
 function enrichPlaces(places, countById) {
@@ -535,7 +547,18 @@ async function main() {
 
   const entStart = Date.now();
   const entityCounts = loadLinkedCounts('entity-index.json', 'entity_code');
-  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale);
+  // Written by precompute-links; absent when the entities module is off.
+  const relationsPath = path.join(DATA_DIR, 'entity-relations.json');
+  const relationsByCode = manifest.modules.entities && fs.existsSync(relationsPath)
+    ? JSON.parse(fs.readFileSync(relationsPath, 'utf8')) : {};
+  const relationCtx = {
+    relationGroups: linkCtx.relationGroups,
+    entityByCode: new Map(entities.map(e => [e.entity_code, { display_name: entityDisplayName(e) }])),
+    pageCodes: new Set(entitySlice.map(e => e.entity_code)),
+    descByCode: byRefCode,
+    descPageCodes: new Set(descSlice.map(d => d.reference_code)),
+  };
+  const enrichedEntities = enrichEntities(entitySlice, entityCounts, locale, relationsByCode, relationCtx);
   for (const e of enrichedEntities) setExternalIds(e, externalResources);
   writeJSON('entities.json', enrichedEntities);
   console.log(`[generate-content] entities: ${fmt(enrichedEntities.length)} enriched in ${((Date.now() - entStart) / 1000).toFixed(1)}s`);

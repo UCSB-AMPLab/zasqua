@@ -91,7 +91,7 @@
       {{ $seen := slice }}
       {{ $labels := slice }}
       {{ $phrases := slice }}
-      {{ range $p.links }}
+      {{ range $link := $p.links }}
         {{ if not .role }}{{ continue }}{{ end }}
         {{ if eq .related_to nil }}
           {{ $id := printf "d:%s" .role }}
@@ -103,18 +103,8 @@
           {{ $id := printf "r:%q:%q" .role .related_to }}
           {{ if not (in $seen $id) }}
             {{ $seen = $seen | append $id }}
-            {{ $forms := index $vocab.relationForms .role }}
-            {{ if and $forms .related_name }}
-              {{ $form := $forms.unrecorded }}
-              {{ with $p.gender }}{{ with index $forms.byGender . }}{{ $form = . }}{{ end }}{{ end }}
-              {{ $phraseLang := $forms.lang | default site.Language.Lang }}
-              {{ $connector := $forms.connector }}
-              {{ $name := .related_name }}
-              {{/* Spanish contracts "de El" to "del" */}}
-              {{ if and (eq (index (split (lower $phraseLang) "-") 0) "es") (eq $connector "de") (hasPrefix $name "El ") }}
-                {{ $connector = "del" }}{{ $name = strings.TrimPrefix "El " $name }}
-              {{ end }}
-              {{ $phrases = $phrases | append (dict "form" $form "connector" $connector "name" $name "code" .related_to "lang" $forms.lang) }}
+            {{ with partial "relation-phrase.html" (dict "vocab" $vocab "role" .role "gender" $p.gender "name" .related_name) }}
+              {{ $phrases = $phrases | append (merge . (dict "code" $link.related_to)) }}
             {{ else }}
               {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
               {{ $phrases = $phrases | append (dict "form" $l.text "lang" $l.lang) }}

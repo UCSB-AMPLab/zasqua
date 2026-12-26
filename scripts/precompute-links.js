@@ -27,6 +27,8 @@
  *     Pagefind descriptions round-trips that stretched to 20–45 s on
  *     large-focal (Bolívar-class) graphs over CDN latency)
  *   exports/{entity-index,place-index,desc-entity-lookup,desc-place-lookup}.json
+ *   exports/entity-relations.json (each person's relation lines, read by
+ *     generate-content for the entity page)
  *
  * Each place in place-index.json carries `has_authority`: whether it has an
  * identifier for any resource in the site's list of external resources that
@@ -70,6 +72,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
+const { collectEntityRelations } = require('./enrichment/entity-relations.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -467,6 +470,9 @@ async function runGuardedMain(instanceRoot) {
 
     const descEntityLookupPath = path.join(dataDir, 'desc-entity-lookup.json');
     fs.writeFileSync(descEntityLookupPath, JSON.stringify(descEntityLookup));
+    // Each person's relations across descriptions, for the Relaciones
+    // section of the entity page (enrichment/entity-relations.js).
+    fs.writeFileSync(path.join(dataDir, 'entity-relations.json'), JSON.stringify(collectEntityRelations(entityLinks)));
     descToEntitiesSize = descToEntities.size;
     console.log(`[precompute-links] Wrote enriched desc-entity-lookup.json with ${descToEntities.size} keys`);
   } else {

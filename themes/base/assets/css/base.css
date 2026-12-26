@@ -1216,6 +1216,25 @@
     color: var(--color-primary-light);
   }
 
+  /* Relaciones section of the entity page: one line per relation and other
+     party, the attesting descriptions under it, grouped by role group. */
+  .entity-relations { list-style: none; margin: 0; padding: 0; }
+  .entity-relation { padding: 0.6rem 0; border-bottom: 1px solid var(--color-stone-100); }
+  .entity-relation:first-child { padding-top: 0; }
+  .entity-relation-phrase { font-size: 0.9375rem; color: var(--color-stone-900); }
+  .entity-relation-phrase a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); text-underline-offset: 2px; }
+  .entity-relation-phrase a:hover { color: var(--color-primary-light); }
+  .entity-relation-docs { margin: 0.25rem 0 0; padding: 0; list-style: none; font-size: 0.8125rem; }
+  .entity-relation-docs li { margin: 0.15rem 0; color: var(--color-stone-500); }
+  .entity-relation-docs a { color: var(--color-primary); text-decoration: none; }
+  .entity-relation-docs a:hover { text-decoration: underline; }
+  .entity-relation-docs .ref { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.72rem; color: var(--color-stone-400); margin-left: 0.3rem; }
+  .entity-relation-count { font-size: 0.75rem; color: var(--color-stone-500); margin-left: 0.35rem; }
+  .entity-relation-group { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-stone-500); margin: 1rem 0 0.4rem; }
+  .entity-relation-group:first-of-type { margin-top: 0; }
+  .entity-relation-more > summary { font-size: 0.8125rem; color: var(--color-primary); cursor: pointer; margin-top: 0.25rem; }
+  .entity-relation-more > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
   .entity-link-roles .sep,
   .entity-link-meta .sep,
   .entity-link-more > summary .sep {

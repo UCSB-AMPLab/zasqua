@@ -146,6 +146,10 @@
           </section>
         {{ end }}
 
+        {{/* Section: Relaciones — one line per relation and other party,
+             with the descriptions that record it (entity-relations.html) */}}
+        {{ partial "entity-relations.html" . }}
+
         {{/* Section: Historia */}}
         {{ with .Params.history }}
           <div class="detail-section">
@@ -319,4 +323,4 @@
   <script src="/js/copy-url.js"></script>
   <script src="/js/entity.js"></script>
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

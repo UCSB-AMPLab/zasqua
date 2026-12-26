@@ -471,6 +471,14 @@ other = "Conectado a {count} entidades más en Zasqua."
 one = "documento vinculado"
 other = "documentos vinculados"
 
+[entity.relationDocs]
+one = "{count} descripción"
+other = "{count} descripciones"
+
+[entity.relationDocsAll]
+one = "Ver las {count} descripciones"
+other = "Ver las {count} descripciones"
+
 [entity.sharedDocsSentence]
 one = "Conectado con {name} por {count} documento."
 other = "Conectado con {name} por {count} documentos."

@@ -468,6 +468,14 @@ other = "Connected to {count} more entities in Zasqua."
 one = "linked document"
 other = "linked documents"
 
+[entity.relationDocs]
+one = "{count} description"
+other = "{count} descriptions"
+
+[entity.relationDocsAll]
+one = "See all {count} descriptions"
+other = "See all {count} descriptions"
+
 [entity.sharedDocsSentence]
 one = "Connected to {name} through {count} document."
 other = "Connected to {name} through {count} documents."

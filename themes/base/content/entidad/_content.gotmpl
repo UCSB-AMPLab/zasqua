@@ -36,7 +36,7 @@
 
   Hugo docs: https://gohugo.io/content-management/content-adapters/
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 
 {{ if hugo.Data.manifest.modules.entities }}
@@ -75,6 +75,10 @@
       "external_ids" .external_ids
       "date_formatted" .date_formatted
       "_linked_count" ._linked_count
+      "relations" .relations
+      "gender" .gender
+      "known_only_from_relation" .known_only_from_relation
+      "qualified_name" .qualified_name
   }}
   {{ $page := dict
       "kind" "page"

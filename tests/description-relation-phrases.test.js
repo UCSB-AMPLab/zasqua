@@ -30,10 +30,12 @@ const SLUG = 'co-smoke-f001';
 function link(entity_code, role, extra = {}) {
   return {
     reference_code: SLUG, title: 'Smoke', repository_code: 'co-smoke', entity_code, role,
-    role_raw: '', name_as_recorded: '', honorific: '', role_note: '', sequence: 0,
+    role_raw: '', name_as_recorded: '', honorific: '', role_note: '', sequence: 0, date_start: '1800-01-01',
     attributes: {}, related_to: null, relation_certainty: null, ...extra,
   };
 }
+
+const EXTRA = [1, 2, 3, 4, 5].map(n => [`co-smoke-x00${n}`, `Pleito ${n}`, `160${n}-01-01`]);
 
 function prepare(dir) {
   const toml = path.join(dir, 'hugo.toml');
@@ -51,7 +53,15 @@ function prepare(dir) {
     // A gender code that is also a key of the forms record.
     { entity_code: 'ne-smoke-k5', display_name: 'Pedro Gil', entity_type: 'person', gender: 'connector' },
   );
+  // An export field named `relations` is replaced by the engine's.
+  entities.find(e => e.entity_code === 'ne-smoke-p1').relations = ['sibling'];
   fs.writeFileSync(path.join(exp, 'entities.json'), JSON.stringify(entities), 'utf8');
+
+  // The extra descriptions get pages, so their links can be checked.
+  const descs = JSON.parse(fs.readFileSync(path.join(exp, 'descriptions.json'), 'utf8'));
+  const base = descs.find(d => d.reference_code === SLUG);
+  for (const [ref, title, date] of EXTRA) descs.push({ ...base, reference_code: ref, title, date_start: date, date_expression: date.slice(0, 4) });
+  fs.writeFileSync(path.join(exp, 'descriptions.json'), JSON.stringify(descs), 'utf8');
 
   fs.writeFileSync(path.join(exp, 'entity_links.json'), JSON.stringify([
     link('ne-smoke-k1', 'spouse', { related_to: 'ne-smoke-k2' }),
@@ -62,6 +72,12 @@ function prepare(dir) {
     link('ne-smoke-k1', 'creator'),
     link('ne-smoke-k1', 'sibling', { related_to: 'ne-smoke-k4' }),
     link('ne-smoke-k5', 'spouse', { related_to: 'ne-smoke-k1' }),
+    // On the entity page: the marriage in five more descriptions (six,
+    // folded), the tie with Juana in four more (five, not folded), and a
+    // godparent tie recorded later but in a group the vocabulary puts first.
+    ...EXTRA.map(([ref, title, date]) => link('ne-smoke-k1', 'spouse', { related_to: 'ne-smoke-k2', reference_code: ref, title, date_start: date })),
+    ...EXTRA.slice(0, 4).map(([ref, title, date]) => link('ne-smoke-k1', 'sibling', { related_to: 'ne-smoke-k4', reference_code: ref, title, date_start: date })),
+    link('ne-smoke-k1', 'godmother', { related_to: 'ne-smoke-k2', reference_code: 'co-smoke-x005', title: 'Pleito 5', date_start: '1605-01-01' }),
     link('ne-smoke-k2', 'spouse', { related_to: 'ne-smoke-k1' }),
     link('ne-smoke-k3', 'sibling', { related_to: 'ne-smoke-k1' }),
     link('ne-smoke-k4', 'enslaved', { related_to: 'ne-smoke-k1' }),
@@ -70,7 +86,10 @@ function prepare(dir) {
 
   fs.writeFileSync(path.join(exp, 'vocabulary.json'), JSON.stringify({
     genders: [{ code: 'female', label: { es: 'Mujer', en: 'Woman' } }, { code: 'male', label: { es: 'Hombre', en: 'Man' } }],
-    role_groups: [{ code: 'kinship', label: { es: 'Parentesco', en: 'Kinship' }, order: 0 }],
+    role_groups: [
+      { code: 'kinship', label: { es: 'Parentesco', en: 'Kinship' }, order: 1 },
+      { code: 'spiritual', label: { es: 'Parentesco espiritual', en: 'Spiritual kinship' }, order: 0 },
+    ],
     relation_roles: [
       { code: 'spouse', group: 'kinship', inverse: 'spouse', connector: { es: 'de', en: 'of' },
         label: { es: { female: 'esposa', male: 'esposo', unrecorded: 'cónyuge' }, en: { female: 'wife', male: 'husband', unrecorded: 'spouse' } } },
@@ -78,25 +97,29 @@ function prepare(dir) {
         label: { es: { female: 'hermana', male: 'hermano', unrecorded: 'hermana o hermano' }, en: { unrecorded: 'sibling' } } },
       { code: 'enslaved', group: 'kinship', inverse: 'enslaver', connector: { es: 'por', en: 'by' },
         label: { es: { female: 'esclavizada', male: 'esclavizado', unrecorded: 'persona esclavizada' }, en: { unrecorded: 'enslaved person' } } },
+      { code: 'godmother', group: 'spiritual', inverse: 'godchild', connector: { es: 'de', en: 'of' },
+        label: { es: { female: 'madrina', male: 'padrino', unrecorded: 'madrina o padrino' } } },
       { code: 'godchild', group: 'kinship', inverse: 'godparent', connector: { es: 'de', en: 'of' },
         label: { en: { unrecorded: 'godchild' } } },
     ],
   }), 'utf8');
 }
 
+let dir;
+beforeAll(() => {
+  dir = buildSmokeInstance(null, { prefix: 'zasqua-relation-phrases-', prepare });
+}, BUILD_TIMEOUT_MS);
+afterAll(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
+
 describe('description page, relation phrases', () => {
-  let dir;
   let section;
 
   beforeAll(() => {
-    dir = buildSmokeInstance(null, { prefix: 'zasqua-relation-phrases-', prepare });
     const html = readPage(dir, SLUG);
     const start = html.indexOf('<h3>Personas y entidades relacionadas</h3>');
     expect(start).toBeGreaterThan(-1);
     section = html.slice(start, html.indexOf('<div class=detail-section>', start));
-  }, BUILD_TIMEOUT_MS);
-
-  afterAll(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
+  });
 
   const text = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const row = code => section.split(/<div class="?entity-link-row"?>/).slice(1).find(r => r.includes(`href=/${code}/>`) && r.indexOf(`/${code}/`) < 80);
@@ -120,6 +143,65 @@ describe('description page, relation phrases', () => {
     const r = roles('ne-smoke-k4');
     expect(text(r)).toBe('persona esclavizada por María de Monsalve · godchild of Gómez de Cifuentes');
     expect(r).toMatch(/<span class="?entity-link-relation"? lang="?en"?>godchild of <a/);
+  });
+});
+
+// Version: v1.8.0
+
+describe('entity page, Relaciones section', () => {
+  const text = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const section = code => {
+    const html = readPage(dir, code);
+    const start = html.indexOf('<section id=relaciones');
+    return start < 0 ? '' : html.slice(start, html.indexOf('</section>', start));
+  };
+
+  it('orders groups by the vocabulary and lines by first date, each phrase capitalised', () => {
+    const s = section('ne-smoke-k1');
+    const groups = [...s.matchAll(/entity-relation-group>([^<]*)</g)].map(m => m[1]);
+    expect(groups).toEqual(['Parentesco espiritual', 'Parentesco']);
+    const phrases = [...s.matchAll(/entity-relation-phrase>([\s\S]*?)<\/div>/g)].map(m => text(m[1]));
+    // The godparent tie (1605) comes first because its group does; in
+    // kinship the marriage and the tie with Juana start in 1601, and the
+    // other party's code breaks the tie.
+    expect(phrases).toEqual([
+      'Madrina de Gómez de Cifuentes 1 descripción',
+      'Esposa de Gómez de Cifuentes 6 descripciones',
+      'Hermana de Juana 5 descripciones',
+      'Hermana del Tuerto 1 descripción',
+    ]);
+    expect(s).toMatch(/Esposa de <a href=\/ne-smoke-k2\/>Gómez de Cifuentes<\/a>/);
+  });
+
+  const lineOf = (s, start) => {
+    const from = s.indexOf(start);
+    const next = s.indexOf('<li class=entity-relation>', from);
+    return s.slice(from, next < 0 ? undefined : next);
+  };
+
+  it('lists three descriptions of six and folds the rest; five are all listed', () => {
+    const s = section('ne-smoke-k1');
+    const marriage = lineOf(s, 'Esposa de');
+    const shown = marriage.split('<details')[0];
+    expect((shown.match(/<li>/g) || []).length).toBe(3);
+    expect(text(shown)).toContain('1601 · Pleito 1 co-smoke-x001 1602 · Pleito 2 co-smoke-x002 1603 · Pleito 3 co-smoke-x003');
+    expect(marriage).toMatch(/<summary>Ver las 6 descripciones<\/summary>/);
+    expect(text(marriage.split('<details')[1])).toContain('1800 · Smoke co-smoke-f001');
+    const juana = lineOf(s, 'Hermana de');
+    expect(juana).not.toContain('<details');
+    expect((juana.match(/<li>/g) || []).length).toBe(5);
+  });
+
+  it('links each description to its page', () => {
+    const s = section('ne-smoke-k1');
+    expect(s).toMatch(/<a href=\/co-smoke-x001\/>Pleito 1<\/a>/);
+    expect(fs.existsSync(path.join(dir, 'public', 'co-smoke-x001', 'index.html'))).toBe(true);
+  });
+
+  it('shows no section for a person without relations', () => {
+    expect(readPage(dir, 'ne-smoke-k4')).toContain('id=relaciones');
+    expect(readPage(dir, 'ne-smoke-p1')).toContain('data-entity-code=ne-smoke-p1');
+    expect(section('ne-smoke-p1')).toBe('');
   });
 });
 
