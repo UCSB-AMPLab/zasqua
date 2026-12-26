@@ -22,7 +22,11 @@
           data-role-groups.
     filterRoleLabels
         — roles, plus "rel:<code>" → the relation role's standalone label
-          (relationRoles), or the code when it has none, for the
+          (relationRoles) followed by its connector and an ellipsis,
+          «Apoderado de…», when the connector is in the label's language,
+          so that a relation reads apart from a document role with the
+          same code; the first letter is capitalised, as each label begins
+          a line. A relation role without a label reads as its code. For the
           data-role-labels of the role filters, the timeline and the
           graphs
     relationRoles
@@ -308,7 +312,14 @@
   {{ with .code }}
     {{ $code := lower (printf "%v" .) }}
     {{ $label := $code }}
-    {{ with index $relationRoles $code }}{{ $label = .text }}{{ end }}
+    {{ with index $relationRoles $code }}
+      {{ $label = .text }}
+      {{ $forms := index $relationForms $code }}
+      {{ if and $forms $forms.connector (eq ($forms.lang | default "") (.lang | default "")) }}
+        {{ $label = printf "%s %s…" .text $forms.connector }}
+      {{ end }}
+      {{ $label = strings.FirstUpper $label }}
+    {{ end }}
     {{ $filterRoleLabels = merge $filterRoleLabels (dict (printf "rel:%s" $code) $label) }}
   {{ end }}
 {{ end }}

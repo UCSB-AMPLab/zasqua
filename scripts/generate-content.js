@@ -131,8 +131,7 @@ const { attachRelations } = require('./enrichment/entity-relations.js');
 const { numberFormat } = require('./enrichment/number-format.js');
 const { buildAncestorChain } = require('./enrichment/ancestor-chain.js');
 const { enrichEntityLinks, enrichPlaceLinks, linkDisplayContext } = require('./enrichment/link-enrichment.js');
-const { loadYaml } = require('../lib/yaml');
-const { siteSetting } = require('../lib/hugo-config');
+const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 const { loadManifest } = require('../lib/manifest.js');
 const { siteLanguage } = require('../lib/site-language.js');
 const { readMetsConfig } = require('./generate-mets.js');
@@ -146,42 +145,6 @@ const DEV_LIMIT = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : null;
 function readJSON(relPath) {
   const full = path.join(DATA_DIR, relPath);
   return JSON.parse(fs.readFileSync(full, 'utf8'));
-}
-
-/**
- * The `roles` map Hugo reads for each language, from data/vocab/<lang>.yaml.
- * Hugo takes a data file from the project's own data/ first, then from the
- * themes in the order hugo.toml's `theme` lists them; "base" is the
- * engine's own theme. The description page hides a role as written that
- * repeats one of these labels (rule ii).
- */
-function vocabRolesByLang(instanceRoot) {
-  let themes = siteSetting(instanceRoot, 'theme', []);
-  if (typeof themes === 'string') themes = [themes];
-  if (!Array.isArray(themes)) themes = [];
-  const dirs = [path.join(instanceRoot, 'data', 'vocab')];
-  for (const name of themes) {
-    if (typeof name !== 'string') continue;
-    dirs.push(name === 'base'
-      ? path.join(__dirname, '..', 'themes', 'base', 'data', 'vocab')
-      : path.join(instanceRoot, 'themes', name, 'data', 'vocab'));
-  }
-  if (!themes.includes('base')) dirs.push(path.join(__dirname, '..', 'themes', 'base', 'data', 'vocab'));
-  const byLang = {};
-  for (const dir of dirs) {
-    if (!fs.existsSync(dir)) continue;
-    for (const file of fs.readdirSync(dir)) {
-      const m = file.match(/^([^.]+)\.ya?ml$/i);
-      if (!m || m[1].toLowerCase() === 'role-groups' || byLang[m[1]]) continue;
-      try {
-        const data = loadYaml(fs.readFileSync(path.join(dir, file), 'utf8'));
-        if (data && data.roles && typeof data.roles === 'object') byLang[m[1]] = data.roles;
-      } catch (err) {
-        console.warn(`[generate-content] WARN: could not read ${path.join(dir, file)} (${err.message}); its role labels are not compared`);
-      }
-    }
-  }
-  return byLang;
 }
 
 /**

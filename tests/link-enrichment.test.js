@@ -21,7 +21,7 @@ import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
 const {
-  FOLD_THRESHOLD, foldForComparison, roleTermsFrom, linkDisplayContext, enrichEntityLinks,
+  FOLD_THRESHOLD, foldForComparison, roleTermsFrom, linkDisplayContext, enrichEntityLinks, shardDisplayFields,
 } = require('../scripts/enrichment/link-enrichment.js');
 
 const VOCAB = {
@@ -205,6 +205,52 @@ describe('enrichEntityLinks', () => {
   });
 });
 
+describe('shardDisplayFields', () => {
+  const ctx = linkDisplayContext(VOCAB, { es: { witness: 'Testigo' } });
+  const names = new Map([['ne-1', 'Sancho Ramírez de Figueredo'], ['ne-2', 'Ana de Lugo']]);
+  const fields = links => shardDisplayFields(links, 'Sancho Ramírez de Figueredo', ctx, names);
+
+  it('applies the description page rules to each link, in order', () => {
+    expect(fields([
+      { reference_code: 'd1', role: 'witness', name_as_recorded: 'SANCHO RAMIREZ DE FIGUEREDO', role_raw: 'testigo' },
+      { reference_code: 'd1', role: 'Plaintiff', name_as_recorded: 'Sancho Ramírez', role_raw: 'demandante y apelante', honorific: ' don ', role_note: 'Pide término.' },
+      { reference_code: 'd2', role: 'witness', attributes: { occupation: 'escribano', undeclared: 'x', condition: ' ' } },
+    ])).toEqual([
+      {},
+      { name_as_recorded: 'Sancho Ramírez', role_raw: 'demandante y apelante', honorific: 'don', role_note: 'Pide término.' },
+      { attributes: { occupation: 'escribano' } },
+    ]);
+  });
+
+  it('names the other party of a relation and keeps its certainty', () => {
+    expect(fields([
+      { reference_code: 'd1', role: 'enslaved', related_to: 'ne-2', relation_certainty: 'doubtful', role_raw: 'esclavizada' },
+      { reference_code: 'd1', role: 'enslaved', related_to: 'ne-9' },
+    ])).toEqual([
+      { related_name: 'Ana de Lugo', relation_certainty: 'doubtful' },
+      {},
+    ]);
+  });
+
+  it('drops an attribute hidden for a group from every link of a description with a relation in it', () => {
+    const out = fields([
+      { reference_code: 'd1', role: 'witness', attributes: { condition: 'esclavizada', occupation: 'lavandera' } },
+      { reference_code: 'd1', role: 'enslaved', related_to: 'ne-2', attributes: { condition: 'esclavizada' } },
+      { reference_code: 'd2', role: 'witness', attributes: { condition: 'libre' } },
+    ]);
+    expect(out[0].attributes).toEqual({ occupation: 'lavandera' });
+    expect(out[1].attributes).toBeUndefined();
+    expect(out[2].attributes).toEqual({ condition: 'libre' });
+  });
+
+  it('treats a blank related_to as no relation', () => {
+    const out = fields([
+      { reference_code: 'd1', role: 'enslaved', related_to: '  ', relation_certainty: 'doubtful', attributes: { condition: 'esclavizada' } },
+    ]);
+    expect(out).toEqual([{ attributes: { condition: 'esclavizada' } }]);
+  });
+});
+
 describe('precompute-links desc-entity-lookup.json', () => {
   it('keeps every link of a person, with only the display fields that hold a value and do not repeat', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-desc-lookup-'));
@@ -237,6 +283,16 @@ describe('precompute-links desc-entity-lookup.json', () => {
       // count the relation apart; a document role carries none.
       const shard = JSON.parse(fs.readFileSync(path.join(exp, 'entity-links', 'ne-1.json'), 'utf8'));
       expect(shard.map(r => [r.role, r.related_to])).toEqual([['plaintiff', undefined], ['witness', undefined], ['sibling', 'ne-2']]);
+      // and what the timeline card shows of each link: the name as written
+      // differs only in an accent, so it is left out; the role as written
+      // repeats the role code; the other party has no record here
+      expect(shard.map(({ role, role_raw, name_as_recorded, related_name, relation_certainty }) =>
+        ({ role, role_raw, name_as_recorded, related_name, relation_certainty }))).toEqual([
+        { role: 'plaintiff', role_raw: undefined, name_as_recorded: undefined, related_name: undefined, relation_certainty: undefined },
+        { role: 'witness', role_raw: 'testigo de vista', name_as_recorded: undefined, related_name: undefined, relation_certainty: undefined },
+        { role: 'sibling', role_raw: undefined, name_as_recorded: undefined, related_name: undefined, relation_certainty: 'derived' },
+      ]);
+      expect(shard[0].attributes).toBeUndefined();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

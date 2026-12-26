@@ -95,6 +95,18 @@
   var MAX_HOPS = 50;
   var DEFAULT_ENTITY = 'ne-69501';
 
+  // The number of descriptions in an entity's links shard, each once however
+  // many of the entity's links it has, as entity-index.json counts them.
+  function distinctDescriptions(shard) {
+    var seen = Object.create(null);
+    var n = 0;
+    for (var i = 0; i < shard.length; i++) {
+      var ref = shard[i] && shard[i].reference_code;
+      if (ref && !seen[ref]) { seen[ref] = true; n++; }
+    }
+    return n;
+  }
+
   // -----------------------------------------------------------------------
   // InfiniteBipartiteExplorer
   // -----------------------------------------------------------------------
@@ -842,7 +854,7 @@
       type: 'entity',
       label: meta.label,
       entity_type: meta.entity_type,
-      linked_count: shard.length
+      linked_count: distinctDescriptions(shard)
     };
 
     var projection = this.buildFocalBipartite(entityCode, capped);
@@ -1288,13 +1300,13 @@
         type: 'entity',
         label: meta.label,
         entity_type: meta.entity_type,
-        linked_count: shard.length
+        linked_count: distinctDescriptions(shard)
       };
       this.addNodesToGraph([entityNodeForRefocus], [], entityCode);
     } else {
       // Update linked_count on existing node
       var existingNode = this.graphNodes.get(entityCode);
-      existingNode.linked_count = shard.length;
+      existingNode.linked_count = distinctDescriptions(shard);
     }
 
     var self = this;
@@ -1317,7 +1329,7 @@
 
     // Fire callback for sidebar sync
     if (this.onEntityFocused) {
-      var entityMeta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person', linked_count: shard.length };
+      var entityMeta = this.entityMeta.get(entityCode) || { label: entityCode, entity_type: 'person', linked_count: distinctDescriptions(shard) };
       this.onEntityFocused(entityCode, entityMeta, shard);
     }
   };

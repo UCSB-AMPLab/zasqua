@@ -49,6 +49,11 @@
  * `roleTermsFrom(vocabulary, rolesByLang)` builds the per-role terms rule
  * ii compares against; `linkDisplayContext` gathers it with the declared
  * attributes and the relation groups.
+ * `visibleLinkFields` applies rules b and ii to one link, and
+ * `shardDisplayFields` applies them to every link of one entity for its
+ * entity-links shard, which the timeline on the entity page reads: there
+ * each link keeps its own fields, and the browser gathers a description's
+ * links into one card.
  * `enrichPlaceLinks` passes place links through unchanged.
  *
  * @version v1.8.0
@@ -178,6 +183,61 @@ function pushOnce(list, value) {
   if (!list.includes(value)) list.push(value);
 }
 
+/**
+ * What a reader can see of one link, after the rules for what repeats:
+ * a name as written that matches the display name once case and accents
+ * are folded is left out (rule b), and so is a role as written that
+ * matches the code or a label of the link's own kind of role (rule ii).
+ * Attributes are the declared keys with a value. The description page
+ * gathers these per person, and the entity-links shards carry them per
+ * link for the timeline.
+ *
+ * @param {object} link — a link from entity_links.json or a lookup entry
+ * @param {string} displayFolded — the person's display name, folded
+ * @param {object} ctx — from linkDisplayContext()
+ * @returns {{role: string, name_as_recorded?: string, role_raw?: string,
+ *   honorific?: string, role_note?: string, attributes?: object,
+ *   group?: string}}
+ */
+// The other party's code, or '' when the link is not a relation; a blank
+// `related_to` is not one, as the lookup and the shards drop it.
+function relatedCode(link) {
+  return typeof link.related_to === 'string' ? link.related_to.trim() : '';
+}
+
+function visibleLinkFields(link, displayFolded, ctx) {
+  const role = String(link.role || '').toLowerCase();
+  const isRelation = relatedCode(link) !== '';
+  const out = { role };
+  const name = link.name_as_recorded ? String(link.name_as_recorded).trim() : '';
+  if (name && foldForComparison(name) !== displayFolded) out.name_as_recorded = name;
+  const roleRaw = link.role_raw ? String(link.role_raw).trim() : '';
+  if (roleRaw) {
+    const kind = isRelation ? ctx.roleTerms.relation : ctx.roleTerms.document;
+    const terms = kind.get(role) || new Set([foldForComparison(role)]);
+    if (!terms.has(foldForComparison(roleRaw))) out.role_raw = roleRaw;
+  }
+  const honorific = link.honorific ? String(link.honorific).trim() : '';
+  if (honorific) out.honorific = honorific;
+  const note = link.role_note ? String(link.role_note).trim() : '';
+  if (note) out.role_note = note;
+  // No prototype, so that any declared key, `__proto__` included, is an
+  // ordinary own property.
+  let attributes = null;
+  for (const [key, value] of Object.entries(link.attributes || {})) {
+    if (!ctx.declaredAttributes.has(key)) continue;
+    if (value === null || value === undefined || String(value).trim() === '') continue;
+    if (!attributes) attributes = Object.create(null);
+    attributes[key] = String(value).trim();
+  }
+  if (attributes) out.attributes = attributes;
+  if (isRelation) {
+    const group = ctx.relationGroups.get(role);
+    if (group) out.group = group;
+  }
+  return out;
+}
+
 function personRecord(entry, index, ctx) {
   const links = entry.links || [];
   const displayFolded = foldForComparison(entry.display_name);
@@ -185,15 +245,14 @@ function personRecord(entry, index, ctx) {
   const rolesAsWritten = [];
   const honorifics = [];
   const notes = [];
-  // No prototype, so that any declared key, `__proto__` included, is an
-  // ordinary own property.
   const attributes = Object.create(null);
   const roles = [];
   const relationGroups = new Set();
   let sequence = null;
 
   const outLinks = links.map(link => {
-    const role = String(link.role || '').toLowerCase();
+    const seen = visibleLinkFields(link, displayFolded, ctx);
+    const role = seen.role;
     if (role) pushOnce(roles, role);
     const out = { role };
     if (link.related_to) {
@@ -202,30 +261,21 @@ function personRecord(entry, index, ctx) {
       const other = ctx.peopleInDescription && ctx.peopleInDescription.get(link.related_to);
       const otherName = other && other.display_name ? String(other.display_name).trim() : '';
       if (otherName) out.related_name = otherName;
-      const group = ctx.relationGroups.get(role);
-      if (group) {
-        out.group = group;
-        relationGroups.add(group);
+      if (seen.group) {
+        out.group = seen.group;
+        relationGroups.add(seen.group);
       }
     }
     if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
     if (link.attribution_certainty) out.attribution_certainty = link.attribution_certainty;
 
-    const name = link.name_as_recorded ? String(link.name_as_recorded).trim() : '';
-    if (name && foldForComparison(name) !== displayFolded) pushOnce(names, name);
-    const roleRaw = link.role_raw ? String(link.role_raw).trim() : '';
-    if (roleRaw) {
-      const kind = link.related_to ? ctx.roleTerms.relation : ctx.roleTerms.document;
-      const terms = kind.get(role) || new Set([foldForComparison(role)]);
-      if (!terms.has(foldForComparison(roleRaw))) pushOnce(rolesAsWritten, roleRaw);
-    }
-    if (link.honorific) pushOnce(honorifics, String(link.honorific).trim());
-    if (link.role_note) pushOnce(notes, String(link.role_note).trim());
-    for (const [key, value] of Object.entries(link.attributes || {})) {
-      if (!ctx.declaredAttributes.has(key)) continue;
-      if (value === null || value === undefined || String(value).trim() === '') continue;
+    if (seen.name_as_recorded) pushOnce(names, seen.name_as_recorded);
+    if (seen.role_raw) pushOnce(rolesAsWritten, seen.role_raw);
+    if (seen.honorific) pushOnce(honorifics, seen.honorific);
+    if (seen.role_note) pushOnce(notes, seen.role_note);
+    for (const key of Object.keys(seen.attributes || {})) {
       if (!Object.prototype.hasOwnProperty.call(attributes, key)) attributes[key] = [];
-      pushOnce(attributes[key], String(value).trim());
+      pushOnce(attributes[key], seen.attributes[key]);
     }
     if (typeof link.sequence === 'number' && link.sequence !== 0) {
       sequence = sequence === null ? link.sequence : Math.min(sequence, link.sequence);
@@ -266,6 +316,49 @@ function personRecord(entry, index, ctx) {
 }
 
 /**
+ * The fields the timeline shows for each of one entity's links, in the
+ * order of `links`, for its entity-links shard: what visibleLinkFields
+ * keeps, the other party's display name for a relation, and the
+ * relation's certainty. An attribute the vocabulary hides when the person
+ * has a relation in a given group is dropped from every link of a
+ * description where one of the entity's relations is in that group, as
+ * the description page drops it from the person's row.
+ *
+ * @param {object[]} links — the entity's links from entity_links.json
+ * @param {string} displayName — the entity's display name
+ * @param {object} ctx — from linkDisplayContext()
+ * @param {Map<string, string>} nameByCode — entity code → display name
+ * @returns {object[]} one object per link, without `role`
+ */
+function shardDisplayFields(links, displayName, ctx, nameByCode) {
+  const displayFolded = foldForComparison(displayName);
+  const seen = links.map(link => visibleLinkFields(link, displayFolded, ctx));
+  const groupsByDoc = new Map();
+  links.forEach((link, i) => {
+    if (!seen[i].group) return;
+    if (!groupsByDoc.has(link.reference_code)) groupsByDoc.set(link.reference_code, new Set());
+    groupsByDoc.get(link.reference_code).add(seen[i].group);
+  });
+  return links.map((link, i) => {
+    const { role, group, ...out } = seen[i];
+    const groups = groupsByDoc.get(link.reference_code);
+    if (out.attributes && groups) {
+      for (const [key, hiddenFor] of ctx.hiddenWhenGroup) {
+        if (groups.has(hiddenFor)) delete out.attributes[key];
+      }
+      if (Object.keys(out.attributes).length === 0) delete out.attributes;
+    }
+    const other = relatedCode(link);
+    if (other) {
+      const name = nameByCode.get(other);
+      if (name && String(name).trim()) out.related_name = String(name).trim();
+      if (link.relation_certainty) out.relation_certainty = link.relation_certainty;
+    }
+    return out;
+  });
+}
+
+/**
  * One record per person linked to a description.
  *
  * @param {string} referenceCode
@@ -299,6 +392,8 @@ function enrichPlaceLinks(referenceCode, descPlaceLookup) {
 }
 
 module.exports = {
+  shardDisplayFields,
+  visibleLinkFields,
   FOLD_THRESHOLD,
   foldForComparison,
   roleTermsFrom,

@@ -106,6 +106,7 @@ function prepare(dir) {
       { code: 'godchild', group: 'kinship', inverse: 'godparent', connector: { es: 'de', en: 'of' },
         label: { en: { unrecorded: 'godchild' } } },
     ],
+    link_attributes: [{ key: 'age', label: { es: 'Edad', en: 'Age' }, order: 1 }],
   }), 'utf8');
 }
 
@@ -214,13 +215,41 @@ describe('entity page, Relaciones section', () => {
     expect(byId.kinship).toEqual(['spouse', 'heir', 'rel:spouse', 'rel:sibling', 'rel:enslaved', 'rel:godchild']);
     expect(byId.spiritual).toEqual(['rel:godmother']);
     const labels = JSON.parse(html.match(/data-role-labels='([^']*)'/)[1]);
-    expect(labels['rel:spouse']).toBe('cónyuge');
+    // A relation reads as its phrase without a name, apart from the
+    // document role with the same code
+    expect(labels['rel:spouse']).toBe('Cónyuge de…');
     expect(labels.spouse).toBe('Cónyuge');
+    expect(labels['rel:ward']).toBe('Pupila o pupilo de…');
+    // Label and connector from the same language
+    expect(labels['rel:godchild']).toBe('Godchild of…');
     // A relation role without a standalone label is labelled with its code
     expect(labels['rel:kin']).toBe('kin');
-    // The explorer's graph receives the same labels
+    // The explorer's sidebar and graph receive the same labels
     const explorer = readPage(dir, 'entidades');
-    for (const m of explorer.matchAll(/data-role-labels='([^']*)'/g)) expect(JSON.parse(m[1])['rel:spouse']).toBe('cónyuge');
+    const explorerLabels = [...explorer.matchAll(/data-role-labels='([^']*)'/g)].map(m => JSON.parse(m[1]));
+    expect(explorerLabels.length).toBeGreaterThanOrEqual(2);
+    for (const l of explorerLabels) expect(l['rel:spouse']).toBe('Cónyuge de…');
+  });
+
+  it('gives the timeline card its vocabulary, the gender and its strings', () => {
+    const html = readPage(dir, 'ne-smoke-k1');
+    const forms = JSON.parse(html.match(/data-relation-forms='([^']*)'/)[1]);
+    expect(forms.spouse).toMatchObject({ unrecorded: 'cónyuge', connector: 'de' });
+    expect(forms.spouse.byGender.female).toBe('esposa');
+    // The minifier drops the quotes around a value without spaces or quotes
+    const attrs = html.match(/data-link-attributes=(?:'([^']*)'|([^\s>]+))/);
+    expect(JSON.parse(attrs[1] || attrs[2])).toEqual([{ key: 'age', label: 'Edad', lang: '' }]);
+    expect(html).toMatch(/data-gender="?female"?[ >]/);
+    const i18n = JSON.parse(html.match(/data-i18n='([^']*)'/)[1]);
+    expect(i18n.timelineMore).toBe('Más datos');
+    expect(i18n.asRecorded).toBe('Como figura en el documento:');
+    expect(readPage(dir, 'ne-smoke-k4')).not.toMatch(/data-gender=/);
+  });
+
+  it('writes the other party\'s name into the shard the timeline reads', () => {
+    const shard = JSON.parse(fs.readFileSync(path.join(dir, 'public', 'data', 'entity-links', 'ne-smoke-k1.json'), 'utf8'));
+    const spouse = shard.find(r => r.role === 'spouse' && r.related_to === 'ne-smoke-k2');
+    expect(spouse.related_name).toBe('Gómez de Cifuentes');
   });
 
   it('shows no section for a person without relations', () => {

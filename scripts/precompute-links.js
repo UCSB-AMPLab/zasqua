@@ -19,8 +19,13 @@
  *
  * Reads:
  *   exports/{entities,places,entity_links,place_links}.json
+ *   exports/vocabulary.json (optional) and the role labels in data/vocab/
  * Writes:
  *   exports/entity-links/{code}.json, exports/place-links/{code}.json
+ *     (an entity's shard has one row per link, with what the timeline shows
+ *     of it: the role, the other party and their display name for a
+ *     relation, and the name and role as written, honorific, attributes
+ *     and note that the description page's rules keep)
  *   exports/doc-entities/{code}.json (per-focal ref_code → [entity_codes] map,
  *     consumed by static/js/infinite-bipartite-explorer.js and static/js/entity.js
  *     for O(1) doc-node expandability resolution; replaces the per-doc
@@ -73,6 +78,8 @@ const path = require('path');
 const { loadManifest } = require('../lib/manifest.js');
 const { loadExternalResources, hasExternalId } = require('../lib/external-resources.js');
 const { collectEntityRelations } = require('./enrichment/entity-relations.js');
+const { linkDisplayContext, shardDisplayFields } = require('./enrichment/link-enrichment.js');
+const { vocabRolesByLang } = require('../lib/vocab-roles.js');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
@@ -137,6 +144,8 @@ async function runGuardedMain(instanceRoot) {
   let entityLinks = [];
   let entities = [];
   let byEntity = new Map();
+  // The links of each entity as the export gives them, for the shard fields
+  const rawByEntity = new Map();
   let refToEntities = new Map();
   let entityRoles = new Map();
   let entityShardCount = 0;
@@ -156,6 +165,17 @@ async function runGuardedMain(instanceRoot) {
       );
     }
 
+    const entitiesPath = path.join(dataDir, 'entities.json');
+    if (!fs.existsSync(entitiesPath)) {
+      throw new Error(
+        `[entities] module enabled in manifest but ${entitiesPath} not found — ` +
+        'run zasqua validate to check your exports'
+      );
+    }
+    console.log(`[precompute-links] Reading ${entitiesPath}`);
+    entities = JSON.parse(fs.readFileSync(entitiesPath, 'utf8'));
+    console.log(`[precompute-links] entities.json: ${entities.length} records`);
+
     console.log(`[precompute-links] Reading ${entityLinksPath}`);
     const entityLinksRaw = fs.readFileSync(entityLinksPath, 'utf8');
     entityLinks = JSON.parse(entityLinksRaw);
@@ -167,7 +187,9 @@ async function runGuardedMain(instanceRoot) {
       const code = link.entity_code;
       if (!byEntity.has(code)) {
         byEntity.set(code, []);
+        rawByEntity.set(code, []);
       }
+      rawByEntity.get(code).push(link);
       byEntity.get(code).push({
         reference_code: link.reference_code,
         title: link.title,
@@ -201,9 +223,18 @@ async function runGuardedMain(instanceRoot) {
     const entityCodes = Array.from(byEntity.keys());
     entityCodesToWrite = devMode ? entityCodes.slice(0, devLimit) : entityCodes;
 
+    // What the timeline shows of each link beyond the description: the
+    // rules for what repeats are the description page's.
+    const vocabularyPath = path.join(dataDir, 'vocabulary.json');
+    const vocabulary = fs.existsSync(vocabularyPath) ? JSON.parse(fs.readFileSync(vocabularyPath, 'utf8')) : null;
+    const linkCtx = linkDisplayContext(vocabulary, vocabRolesByLang(root));
+    const nameByCode = new Map(entities.map(e => [e.entity_code, e.display_name]));
+
     for (const code of entityCodesToWrite) {
       const shardPath = path.join(entityShardsDir, `${code}.json`);
-      fs.writeFileSync(shardPath, JSON.stringify(byEntity.get(code)));
+      const rows = byEntity.get(code);
+      const extra = shardDisplayFields(rawByEntity.get(code), nameByCode.get(code) || '', linkCtx, nameByCode);
+      fs.writeFileSync(shardPath, JSON.stringify(rows.map((row, i) => ({ ...row, ...extra[i] }))));
       entityShardCount++;
       if (entityShardCount % 10000 === 0) {
         console.log(`[precompute-links] Wrote ${entityShardCount} entity-links shards...`);
@@ -262,19 +293,6 @@ async function runGuardedMain(instanceRoot) {
     }
     console.log(`[precompute-links] Computed roles for ${entityRoles.size} entities`);
 
-    const entitiesPath = path.join(dataDir, 'entities.json');
-    if (!fs.existsSync(entitiesPath)) {
-      throw new Error(
-        `[entities] module enabled in manifest but ${entitiesPath} not found — ` +
-        'run zasqua validate to check your exports'
-      );
-    }
-
-    console.log(`[precompute-links] Reading ${entitiesPath}`);
-    const entitiesRaw = fs.readFileSync(entitiesPath, 'utf8');
-    entities = JSON.parse(entitiesRaw);
-    console.log(`[precompute-links] entities.json: ${entities.length} records`);
-
     entityIndex = entities.map(e => ({
       entity_code: e.entity_code,
       display_name: e.display_name,
@@ -283,7 +301,8 @@ async function runGuardedMain(instanceRoot) {
       date_earliest: e.date_earliest,
       date_latest: e.date_latest,
       primary_function: e.primary_function,
-      linked_description_count: (byEntity.get(e.entity_code) || []).length,
+      // Descriptions, each once however many of the entity's links it has
+      linked_description_count: new Set((byEntity.get(e.entity_code) || []).map(r => r.reference_code)).size,
       roles: Array.from(entityRoles.get(e.entity_code) || []),
     }));
 

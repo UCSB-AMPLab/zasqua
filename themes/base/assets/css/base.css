@@ -3998,6 +3998,27 @@
     margin-top: 4px;
   }
 
+  /* One card per description: a badge per role, the relation phrases, the
+     name as written, and the rest in the «Más datos» fold. */
+  .timeline-role-badge + .timeline-role-badge { margin-left: 4px; }
+  .timeline-relation { font-size: 0.8rem; color: var(--color-stone-700); margin: 0 0 4px; }
+  .timeline-relation a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); }
+  .timeline-asrecorded { font-size: 0.75rem; color: var(--color-stone-500); margin-top: 4px; }
+  .timeline-asrecorded q { quotes: "«" "»"; color: var(--color-stone-700); }
+  .timeline-meta { font-size: 0.75rem; color: var(--color-stone-600); margin-top: 4px; }
+  .timeline-meta .sep { color: var(--color-stone-300); margin: 0 0.3rem; }
+  .timeline-attrs { margin-top: 0.15rem; }
+  .timeline-attr { font-size: 0.75rem; line-height: 1.4; color: var(--color-stone-700); margin-top: 2px; }
+  .timeline-attr-label { color: var(--color-stone-500); margin-right: 0.35rem; }
+  .timeline-note { font-size: 0.75rem; color: var(--color-stone-500); font-style: italic; margin-top: 3px; }
+  .timeline-details { margin-top: 6px; font-size: 0.75rem; }
+  .timeline-details > summary { cursor: pointer; color: var(--color-stone-500); list-style: none; display: inline-flex; align-items: center; gap: 2px; }
+  .timeline-details > summary::-webkit-details-marker { display: none; }
+  .timeline-details > summary .material-symbols-outlined { font-size: 16px; transition: transform 0.2s; }
+  .timeline-details[open] > summary .material-symbols-outlined { transform: rotate(180deg); }
+  .timeline-details > summary:hover { color: var(--color-primary-light); }
+  .timeline-details > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
   .timeline-no-date {
     font-size: 0.72rem;
     @apply text-stone-400;

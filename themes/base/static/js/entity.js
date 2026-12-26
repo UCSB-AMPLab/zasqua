@@ -53,6 +53,12 @@ var _entityRoleLabels = Object.create(null);       // role code → display labe
 var _entityRoleGroupLabels = Object.create(null);  // group id → display label
 var _entityTypeLabels = Object.create(null);       // entity_type code → display label
 var _entityI18n = {};             // app-label blob
+// The timeline card's vocabulary: relation code → {byGender, unrecorded,
+// connector, lang} for the relation phrase; the declared link attributes
+// as [{key, label, lang}] in display order; the entity's gender code.
+var _entityRelationForms = Object.create(null);
+var _entityLinkAttributes = [];
+var _entityGender = '';
 
 // Role groups, in display order, with the role codes each holds (display
 // labels come from _entityRoleGroupLabels, keyed by these group IDs).
@@ -159,6 +165,140 @@ function countRoles(links) {
 }
 // role-counts:end
 
+// timeline-card:start
+// The timeline draws one card per description, holding the entity's links
+// to it in shard order; the first link gives the date and the title. With
+// a role filter on, a card is drawn when one of its links passes it, and
+// then shows every link, so the card reads the same under any filter.
+function timelineCards(links, activeRoles) {
+  var byRef = new Map();
+  var order = [];
+  for (var i = 0; i < links.length; i++) {
+    var ref = links[i] && links[i].reference_code;
+    if (!ref) continue;
+    if (!byRef.has(ref)) { byRef.set(ref, []); order.push(ref); }
+    byRef.get(ref).push(links[i]);
+  }
+  var filtering = activeRoles && activeRoles.size > 0;
+  var cards = [];
+  for (var j = 0; j < order.length; j++) {
+    var cardLinks = byRef.get(order[j]);
+    if (filtering && !cardLinks.some(function (l) { return activeRoles.has(roleKey(l) || 'unknown'); })) continue;
+    cards.push({ reference_code: order[j], first: cardDescription(cardLinks), links: cardLinks });
+  }
+  return cards;
+}
+
+// The description's fields for a card, each from the first of its links
+// that has it: the export copies them onto every link, but each is
+// optional.
+var CARD_FIELDS = ['title', 'date_expression', 'date_start', 'date_certainty'];
+function cardDescription(cardLinks) {
+  var out = { reference_code: cardLinks[0].reference_code };
+  CARD_FIELDS.forEach(function (field) {
+    for (var i = 0; i < cardLinks.length; i++) {
+      var v = cardLinks[i][field];
+      if (v !== null && v !== undefined && String(v).trim() !== '') { out[field] = v; return; }
+    }
+  });
+  return out;
+}
+
+// A number that sorts ISO dates in time order, years before the common
+// era included ("-0100" before "-0044"); null when date_start is not a
+// date.
+function dateSortKey(dateStart) {
+  var m = typeof dateStart === 'string' && dateStart.match(/^(-?)(\d+)(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
+  if (!m) return null;
+  var year = Number(m[2]) * (m[1] ? -1 : 1);
+  return year * 10000 + Number(m[3] || 0) * 100 + Number(m[4] || 0);
+}
+
+// The number of distinct descriptions among an entity's links.
+function descriptionCount(links) {
+  var seen = Object.create(null);
+  var n = 0;
+  for (var i = 0; i < links.length; i++) {
+    var ref = links[i] && links[i].reference_code;
+    if (ref && !seen[ref]) { seen[ref] = true; n++; }
+  }
+  return n;
+}
+
+function hasOwn(obj, key) {
+  return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+// The parts of "{form} {connector} {name}", as relation-phrase.html builds
+// them for the description page: the form for the entity's gender, else
+// the `unrecorded` form; form and connector from one language (`lang`,
+// '' when it is the site's); in Spanish "de El" contracted to "del". Null
+// when the role has no forms or there is no name, and the card then shows
+// only the role's badge.
+function relationPhraseParts(forms, role, gender, name, siteLang) {
+  var f = hasOwn(forms, role) ? forms[role] : null;
+  if (!f || !name) return null;
+  var form = f.unrecorded || '';
+  if (gender && f.byGender && hasOwn(f.byGender, gender) && f.byGender[gender]) form = f.byGender[gender];
+  if (!form) return null;
+  var lang = f.lang || '';
+  var connector = f.connector || '';
+  var phraseLang = String(lang || siteLang || '').toLowerCase().split('-')[0];
+  if (phraseLang === 'es' && connector === 'de' && name.indexOf('El ') === 0) {
+    connector = 'del';
+    name = name.slice(3);
+  }
+  return { form: form, connector: connector, name: name, lang: lang };
+}
+
+function firstUpper(text) {
+  var chars = Array.from(String(text || ''));
+  if (!chars.length) return '';
+  return chars[0].toUpperCase() + chars.slice(1).join('');
+}
+
+// What a card shows, gathered from its links, each value once: the role
+// keys for the badges, one relation phrase per role and other party, the
+// names as written (on the card), and in the fold the honorifics, the
+// attribute values by key, the roles as written and the notes. The shard
+// leaves out what repeats the display name or the role.
+function timelineCardFields(card, forms, gender, siteLang) {
+  var out = { keys: [], phrases: [], names: [], honorifics: [], attributes: Object.create(null), rolesAsWritten: [], notes: [] };
+  var seenPhrase = Object.create(null);
+  var push = function (list, value) {
+    var v = value === null || value === undefined ? '' : String(value).trim();
+    if (v && list.indexOf(v) === -1) list.push(v);
+  };
+  card.links.forEach(function (link) {
+    var key = roleKey(link);
+    if (key && out.keys.indexOf(key) === -1) out.keys.push(key);
+    if (link.related_to && link.related_name) {
+      var id = roleCode(link.role) + '\u0000' + link.related_to;
+      if (!seenPhrase[id]) {
+        var parts = relationPhraseParts(forms, roleCode(link.role), gender, link.related_name, siteLang);
+        if (parts) {
+          seenPhrase[id] = true;
+          parts.code = link.related_to;
+          out.phrases.push(parts);
+        }
+      }
+    }
+    push(out.names, link.name_as_recorded);
+    push(out.honorifics, link.honorific);
+    push(out.rolesAsWritten, link.role_raw);
+    push(out.notes, link.role_note);
+    var attrs = link.attributes;
+    if (attrs && typeof attrs === 'object') {
+      Object.keys(attrs).forEach(function (k) {
+        if (!hasOwn(out.attributes, k)) out.attributes[k] = [];
+        push(out.attributes[k], attrs[k]);
+      });
+    }
+  });
+  return out;
+}
+// timeline-card:end
+
 // Read the render-time vocabulary + app-label blob off #entity-intro.
 // Called once on DOMContentLoaded before any render runs.
 function _initEntityVocab() {
@@ -168,6 +308,18 @@ function _initEntityVocab() {
   _entityRoleGroupLabels = parseLabelMap(introEl.dataset.roleGroupLabels);
   _entityTypeLabels = parseLabelMap(introEl.dataset.entityTypeLabels);
   try { _entityI18n = JSON.parse(introEl.dataset.i18n || '{}'); } catch (e) {}
+  try {
+    var forms = JSON.parse(introEl.dataset.relationForms || '{}');
+    if (forms && typeof forms === 'object' && !Array.isArray(forms)) {
+      _entityRelationForms = Object.create(null);
+      Object.keys(forms).forEach(function (k) { _entityRelationForms[k] = forms[k]; });
+    }
+  } catch (e) {}
+  try {
+    var attrs = JSON.parse(introEl.dataset.linkAttributes || '[]');
+    if (Array.isArray(attrs)) _entityLinkAttributes = attrs.filter(function (a) { return a && a.key && a.label; });
+  } catch (e) {}
+  _entityGender = introEl.dataset.gender || '';
   if (introEl.dataset.roleGroups) {
     try {
       var groups = JSON.parse(introEl.dataset.roleGroups);
@@ -275,7 +427,9 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     var entityType = (introEl.dataset.entityType || '').toLowerCase();
     var code = introEl.dataset.entityCode;
-    var count = allLinks.length;
+    // One description with several of the entity's links counts once,
+    // as the timeline draws it once
+    var count = descriptionCount(allLinks);
 
     // Build intro sentence: focalIntro is a {one, other} pair carrying
     // {type} and {count}; the plural helper picks the form and fills the count
@@ -1097,40 +1251,44 @@ document.addEventListener('DOMContentLoaded', async function() {
 
 // --- Timeline rendering ---
 
-function renderTimeline(container, links, activeRoles) {
-  var filtered = activeRoles && activeRoles.size > 0
-    ? links.filter(function(l) { return activeRoles.has(roleKey(l) || 'unknown'); })
-    : links;
+// timeline-render:start
 
-  if (!filtered || filtered.length === 0) {
+function renderTimeline(container, links, activeRoles) {
+  var cards = timelineCards(links || [], activeRoles);
+
+  if (cards.length === 0) {
     container.innerHTML = '<p class="text-stone-500 text-sm" style="padding:16px 0">' + escapeHtml(_entityI18n.timelineFilteredEmpty || '') + '</p>';
     return;
   }
 
-  // Three-bucket chronological sort (2026-04-20 fix):
-  //   1. date_start (ISO YYYY-MM-DD from backend) — true chronological order.
-  //   2. date_expression only — freeform Spanish string sort as a fallback
-  //      for records whose backend export predates the date_start field.
-  //   3. Sin fecha — no usable date on either field.
+  // Three-bucket chronological sort, on each card's description:
+  //   1. date_start (ISO YYYY-MM-DD, signed for years before the common
+  //      era) — true chronological order; Array.prototype.sort is stable,
+  //      so cards with one date keep the shard's order.
+  //   2. date_expression only — sorted as text, for exports without
+  //      date_start.
+  //   3. No usable date on either field.
   // Display still uses date_expression; only the sort key changes.
   var datedByStart = [];
   var datedByExprOnly = [];
   var undated = [];
-  for (var i = 0; i < filtered.length; i++) {
-    if (filtered[i].date_start) {
-      datedByStart.push(filtered[i]);
-    } else if (filtered[i].date_expression) {
-      datedByExprOnly.push(filtered[i]);
+  for (var i = 0; i < cards.length; i++) {
+    var first = cards[i].first;
+    first.sortKey = dateSortKey(first.date_start);
+    if (first.sortKey !== null) {
+      datedByStart.push(cards[i]);
+    } else if (first.date_expression) {
+      datedByExprOnly.push(cards[i]);
     } else {
-      undated.push(filtered[i]);
+      undated.push(cards[i]);
     }
   }
 
   datedByStart.sort(function(a, b) {
-    return a.date_start.localeCompare(b.date_start);
+    return a.first.sortKey - b.first.sortKey;
   });
   datedByExprOnly.sort(function(a, b) {
-    return a.date_expression.localeCompare(b.date_expression);
+    return a.first.date_expression.localeCompare(b.first.date_expression);
   });
 
   var all = datedByStart.concat(datedByExprOnly, undated.length > 0 ? [null] : [], undated);
@@ -1147,8 +1305,16 @@ function renderTimeline(container, links, activeRoles) {
   container.innerHTML = html;
 }
 
-function renderTimelineEntry(link, isLast) {
-  var slug = link.reference_code.replace(/[?#]/g, '');
+// A line of values as written, each in «» quotes, after the label.
+function asRecordedLine(values) {
+  return '<div class="timeline-asrecorded">' + escapeHtml(_entityI18n.asRecorded || '') +
+    values.map(function (v, i) { return (i ? ',' : '') + ' <q>' + escapeHtml(v) + '</q>'; }).join('') + '</div>';
+}
+
+function renderTimelineEntry(card, isLast) {
+  var first = card.first;
+  var slug = card.reference_code.replace(/[?#]/g, '');
+  var f = timelineCardFields(card, _entityRelationForms, _entityGender, _pageLocale());
   var html = '<div class="timeline-entry' + (isLast ? ' timeline-entry-last' : '') + '">';
 
   // Left dot + vertical line
@@ -1157,23 +1323,51 @@ function renderTimelineEntry(link, isLast) {
   if (!isLast) html += '<div class="timeline-line"></div>';
   html += '</div>';
 
-  // Card with date, role badge, title, ref
+  // Card: date, a badge per role, the relation phrases, title, the name
+  // as written, the fold, ref
   html += '<div class="timeline-card">';
-  if (link.date_expression) {
-    html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(link.date_expression), link.date_certainty)) + '</div>';
+  if (first.date_expression) {
+    html += '<div class="timeline-date">' + escapeHtml(markDate(formatDate(first.date_expression), first.date_certainty)) + '</div>';
   }
-  if (link.role) {
+  f.keys.forEach(function (key) {
     // A relation reads with its relation label, under its rel: key
-    var roleLabel = roleKeyLabel(_entityRoleLabels, roleKey(link)) || link.role;
-    html += '<span class="timeline-role-badge">' + escapeHtml(roleLabel) + '</span>';
+    html += '<span class="timeline-role-badge">' + escapeHtml(roleKeyLabel(_entityRoleLabels, key)) + '</span>';
+  });
+  f.phrases.forEach(function (p) {
+    html += '<p class="timeline-relation"' + (p.lang ? ' lang="' + escapeHtml(p.lang) + '"' : '') + '>' +
+      escapeHtml(firstUpper(p.form)) + (p.connector ? ' ' + escapeHtml(p.connector) : '') +
+      ' <a href="/' + escapeHtml(String(p.code).replace(/[?#]/g, '')) + '/">' + escapeHtml(p.name) + '</a></p>';
+  });
+  // A description without a title is linked by its reference code
+  html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(first.title || card.reference_code) + '</a>';
+  if (f.names.length) html += asRecordedLine(f.names);
+
+  var fold = '';
+  if (f.honorifics.length) {
+    fold += '<div class="timeline-meta">' + f.honorifics.map(escapeHtml).join('<span class="sep" aria-hidden="true">·</span>') + '</div>';
   }
-  html += '<a href="/' + slug + '/" class="timeline-title">' + escapeHtml(link.title) + '</a>';
-  html += '<div class="timeline-ref">' + escapeHtml(link.reference_code) + '</div>';
+  var attrLines = '';
+  _entityLinkAttributes.forEach(function (a) {
+    var values = hasOwn(f.attributes, a.key) ? f.attributes[a.key] : null;
+    if (!values || !values.length) return;
+    attrLines += '<div class="timeline-attr"><span class="timeline-attr-label"' + (a.lang ? ' lang="' + escapeHtml(a.lang) + '"' : '') + '>' +
+      escapeHtml(a.label) + '</span>' + escapeHtml(values.join('; ')) + '</div>';
+  });
+  if (attrLines) fold += '<div class="timeline-attrs">' + attrLines + '</div>';
+  if (f.rolesAsWritten.length) fold += asRecordedLine(f.rolesAsWritten);
+  f.notes.forEach(function (n) { fold += '<div class="timeline-note">' + escapeHtml(n) + '</div>'; });
+  if (fold) {
+    html += '<details class="timeline-details"><summary>' + escapeHtml(_entityI18n.timelineMore || '') +
+      ' <span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>' + fold + '</details>';
+  }
+
+  html += '<div class="timeline-ref">' + escapeHtml(card.reference_code) + '</div>';
   html += '</div>';
 
   html += '</div>';
   return html;
 }
+// timeline-render:end
 
 // The page's language is the one in <html lang>, which Hugo writes from
 // the site's [ui] language setting.
@@ -1228,8 +1422,8 @@ function narrativeDate(dateStr, locale) {
 // narrative-date:end
 
 function escapeHtml(str) {
-  if (!str) return '';
-  return str.replace(/&/g, '&amp;')
+  if (str === null || str === undefined || str === '') return '';
+  return String(str).replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');

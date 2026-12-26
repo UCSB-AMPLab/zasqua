@@ -37,14 +37,17 @@
   data-role-group-labels (vocab.roleGroups, accordion headers keyed by the
   English group IDs entity.js uses), and data-role-groups
   (vocab.roleGroupFilter, the ordered groups with their document roles and
-  their relation roles as "rel:<code>").
+  their relation roles as "rel:<code>"). The timeline card also reads
+  data-relation-forms (vocab.relationForms, for the relation phrase),
+  data-link-attributes (vocab.linkAttributes, the attribute labels in
+  order) and data-gender (the entity's gender code, when recorded).
   Vocab source: _partials/vocab.html, which applies the export's
   vocabulary.json to themes/base/data/vocab/{lang}.yaml. The JSON
   attributes are single-quoted and their labels can come from the export,
   so each escapes the apostrophe as \u0027 after jsonify.
   The data-i18n blob supplies every graph/timeline/tooltip string entity.js
-  reads (graphEmpty, timelineFilteredEmpty, noDateLabel, shardError,
-  openInExplorer, dateConnector, plus the focalIntro / connectedOtherDocs /
+  reads (graphEmpty, timelineFilteredEmpty, timelineMore, asRecorded,
+  noDateLabel, shardError, openInExplorer, dateConnector, plus the focalIntro / connectedOtherDocs /
   sharedDocsSentence / connectedToSite {one,other} plural sub-tables) —
   blob-only, no Spanish fallback. Spanish lives only in es.toml;
   en.toml mirrors.
@@ -255,6 +258,9 @@
              {{ printf `data-role-labels='%s'` (replace (jsonify $vocab.filterRoleLabels) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-role-group-labels='%s'` (replace (jsonify $vocab.roleGroups) "'" `\u0027`) | safeHTMLAttr }}
              {{ printf `data-role-groups='%s'` (replace (jsonify $vocab.roleGroupFilter) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-relation-forms='%s'` (replace (jsonify ($vocab.relationForms | default dict)) "'" `\u0027`) | safeHTMLAttr }}
+             {{ printf `data-link-attributes='%s'` (replace (jsonify ($vocab.linkAttributes | default slice)) "'" `\u0027`) | safeHTMLAttr }}
+             {{ with .Params.gender }}data-gender="{{ . }}"{{ end }}
              {{ printf `data-i18n='%s'` (jsonify (dict
                "focalIntro"       (dict "one" (i18n "entity.focal.intro" 1) "other" (i18n "entity.focal.intro" 2))
                "viewTimeline"     (i18n "entity.focal.viewTimeline")
@@ -270,6 +276,8 @@
                "loading"          (i18n "graph.loading")
                "graphEmpty"       (i18n "entity.graphEmpty")
                "timelineFilteredEmpty" (i18n "entity.timelineFilteredEmpty")
+               "timelineMore"     (i18n "entity.timelineMore")
+               "asRecorded"       (i18n "description.asRecorded")
                "noDateLabel"      (i18n "entity.noDateLabel")
                "shardError"       (i18n "entity.shardError")
                "openInExplorer"   (i18n "entity.openInExplorer")
