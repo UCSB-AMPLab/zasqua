@@ -1762,7 +1762,7 @@ class EntityExplorer {
     const cardEl = document.getElementById('focal-entity-card');
     if (!cardEl || !doc) return;
     const shown = cardEl.querySelector('.selected-document-title');
-    const same = !!shown && shown.getAttribute('href') === `/${doc.reference_code}/`;
+    const same = !!shown && shown.getAttribute('href') === `/${doc.reference_code.replace(/[?#]/g, '')}/`;
     redrawPanel(cardEl, same, () => this._drawDocumentCard(cardEl, doc));
   }
 
@@ -1777,7 +1777,7 @@ class EntityExplorer {
     header.className = 'selected-entity-header';
     const title = document.createElement('a');
     title.className = 'selected-document-title';
-    title.href = `/${ref}/`;
+    title.href = `/${ref.replace(/[?#]/g, '')}/`;
     title.target = '_blank';
     title.rel = 'noopener';
     title.textContent = doc.title || ref;

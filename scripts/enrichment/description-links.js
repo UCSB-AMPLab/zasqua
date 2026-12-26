@@ -41,7 +41,7 @@ function relatedDescriptions(pairs, byRefCode, pageCodes) {
   for (const [code, others] of codesOf) {
     related.set(code, [...others].sort().map(other => ({
       reference_code: other,
-      title: byRefCode.get(other).title || other,
+      title: String(byRefCode.get(other).title || '').trim() || other,
     })));
   }
   return related;

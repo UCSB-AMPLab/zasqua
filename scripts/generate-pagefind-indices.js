@@ -73,7 +73,7 @@
  * (or process.cwd() as a fallback) rather than from the script's own
  * location.
  *
- * @version v1.7.0
+ * @version v1.8.0
  */
 
 'use strict';
@@ -532,7 +532,8 @@ const FIELD_MAP = {
   // not yet carry a field this map expected, the closest available analog is
   // substituted rather than a value synthesised.
   descriptions: {
-    url: r => `/${r.reference_code}/`,
+    // The page's address leaves out ? and # (content/descripcion/_content.gotmpl)
+    url: r => `/${r.reference_code.replace(/[?#]/g, '')}/`,
     // Full OCR retained. Title and reference_code are prepended
     // so users searching for a series name (e.g. "Correspondence") or a
     // reference code rank those hits first — HTML-scan picked these up

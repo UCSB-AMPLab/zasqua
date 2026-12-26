@@ -60,7 +60,7 @@
     <a href="/">{{ i18n "breadcrumb.home" }}</a>
     {{ range .Params.ancestor_chain }}
       <span class="breadcrumb-separator">&rsaquo;</span>
-      <a href="/{{ .reference_code }}/">{{ .title }}</a>
+      <a href="/{{ replaceRE `[?#]` "" .reference_code }}/">{{ .title }}</a>
     {{ end }}
     <span class="breadcrumb-separator">&rsaquo;</span>
     <span>{{ .Title }}</span>

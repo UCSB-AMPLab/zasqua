@@ -751,6 +751,22 @@ describe('validateInputs — former codes that are also live codes', () => {
     ]);
   });
 
+  it('compares reference codes as they stand in an address, without ? and #', () => {
+    const { warnings } = run({
+      'descriptions.json': [
+        makeDesc({ reference_code: 'co-former-1#a' }),
+        makeDesc({ id: 2, reference_code: 'co-former-1a' }),
+        makeDesc({ id: 3, reference_code: 'co-ahrb-003', former_reference_codes: ['co-former-1?a'] }),
+      ],
+      // the site keeps both characters in the address of an entity
+      'entities.json': [makeEntity({ entity_code: 'ne-former1' }), makeEntity({ id: 2, entity_code: 'ne-former#1' })],
+    });
+    expect(warnings).toEqual([
+      "validate module=descriptions status=warn warning=\"descriptions.json reference_code 'co-former-1#a' and 'co-former-1a' have the same address, /co-former-1a/; only one of the two pages is built\"",
+      "validate module=descriptions status=warn warning=\"descriptions.json former_reference_codes 'co-former-1?a' of 'co-ahrb-003' is the reference_code of another record; that address shows the other record, not a redirect\"",
+    ]);
+  });
+
   it('checks entities and places only when their modules are enabled', () => {
     const { warnings } = run(
       { 'entities.json': [makeEntity({ former_codes: ['ne-abc12'] })] },

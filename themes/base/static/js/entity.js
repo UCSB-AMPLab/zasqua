@@ -1248,7 +1248,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (roles.length) {
       html += '<div class="graph-tooltip-role">' + escapeHtml(roles.map(function (k) { return roleKeyLabel(_entityRoleLabels, k); }).join(', ')) + '</div>';
     }
-    html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.id) + '/">' + escapeHtml(node.label) + '</a></div>';
+    html += '<div class="graph-tooltip-name"><a href="/' + escapeHtml(node.id.replace(/[?#]/g, '')) + '/">' + escapeHtml(node.label) + '</a></div>';
     html += '<div class="graph-tooltip-ref">' + escapeHtml(node.id) + '</div>';
 
     return html;

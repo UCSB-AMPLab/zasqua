@@ -11,6 +11,8 @@
  *     related materials text, also when there is no text, and a title with
  *     markup is escaped;
  *   - a page without links shows no such list;
+ *   - a page whose code has ? or # is built at the address its links use:
+ *     those of related descriptions, breadcrumbs and search results;
  *   - the validator accepts an export without the file, rejects a
  *     malformed pair, warns about an unknown code without failing, and
  *     checks the file against its schema in strict mode.
@@ -26,6 +28,7 @@ import { createRequire } from 'module';
 import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
 
 const require = createRequire(import.meta.url);
+const { FIELD_MAP } = require('../scripts/generate-pagefind-indices.js');
 const { relatedDescriptions } = require('../scripts/enrichment/description-links.js');
 const { validateInputs, validateSchemas } = require('../lib/validator.js');
 
@@ -46,7 +49,7 @@ describe('relatedDescriptions', () => {
   });
 
   it('gives a description without a title its reference code', () => {
-    const related = relatedDescriptions([{ a: 'a', b: 'b' }], new Map([['a', { title: '' }], ['b', { title: 'B' }]]), pages);
+    const related = relatedDescriptions([{ a: 'a', b: 'b' }], new Map([['a', { title: '   ' }], ['b', { title: 'B' }]]), pages);
     expect(related.get('b')).toEqual([{ reference_code: 'a', title: 'a' }]);
   });
 
@@ -76,6 +79,7 @@ describe('related descriptions on the page', () => {
         records.push({ ...f2, id: 97, reference_code: 'co-smoke-f003', title: 'Tercer <b>fondo</b>' });
         records.push({ ...f2, id: 96, reference_code: 'co-smoke-f004', title: 'Fondo sin vínculos' });
         records.push({ ...f2, id: 95, reference_code: 'co-smoke-f005#a?', title: 'Código con signos' });
+        records.push({ ...f2, id: 94, reference_code: 'co-smoke-f006', title: 'Unidad inferior', description_level: 'series', parent_id: 95, parent_reference_code: 'co-smoke-f005#a?' });
         fs.writeFileSync(file, JSON.stringify(records), 'utf8');
         fs.writeFileSync(path.join(exp, 'description_links.json'), JSON.stringify([
           { a: 'co-smoke-f001', b: 'co-smoke-f002' },
@@ -109,6 +113,9 @@ describe('related descriptions on the page', () => {
       // The address of a page has no ? or #
       ['/co-smoke-f005a/', 'Código con signos', 'co-smoke-f005#a?'],
     ]);
+    expect(readPage(dir, 'co-smoke-f005a')).toContain('Código con signos');
+    expect(readPage(dir, 'co-smoke-f006')).toMatch(/<a href="?\/co-smoke-f005a\/"?>Código con signos/);
+    expect(FIELD_MAP.descriptions.url({ reference_code: 'co-smoke-f005#a?' })).toBe('/co-smoke-f005a/');
   });
 
   it('puts the links and the text under one label, the links first', () => {

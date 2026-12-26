@@ -125,8 +125,9 @@
     }}
     {{/* Set lastmod only when modified_at is present — avoids epoch zero-time */}}
     {{ with .modified_at }}{{ $page = merge $page (dict "dates" (dict "lastmod" (time.AsTime .))) }}{{ end }}
-    {{/* Flat short-code URL override: /{reference_code}/ not /descripcion/{reference_code}/ */}}
-    {{ $page = merge $page (dict "url" (printf "/%s/" .reference_code)) }}
+    {{/* Flat short-code URL override: /{reference_code}/ not /descripcion/{reference_code}/,
+         without ? and #, which every link to the page leaves out */}}
+    {{ $page = merge $page (dict "url" (printf "/%s/" (replaceRE `[?#]` "" .reference_code))) }}
     {{ $.AddPage $page }}
   {{ end }}
 {{ end }}
