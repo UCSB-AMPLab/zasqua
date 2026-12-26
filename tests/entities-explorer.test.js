@@ -1,0 +1,241 @@
+/**
+ * Entities Explorer: Filters, History, Tooltips and Counts
+ *
+ * The sidebar (entity-explorer.js) and the graph
+ * (infinite-bipartite-explorer.js) share the filters and the address of
+ * the page. This test checks that:
+ *
+ *   - the graph receives the filters on every search, also when they have
+ *     just been cleared or give too many results to list;
+ *   - a search overtaken by a later one renders nothing;
+ *   - a node hidden by the filters has no area for the pointer;
+ *   - a decade in the address is the same decade when read again;
+ *   - the address keeps the entity in the graph when a filter changes, and
+ *     the filters when an entity is chosen;
+ *   - Back to an entry without an entity empties the graph, and an entity
+ *     still loading then draws nothing;
+ *   - a tooltip is placed above its node, or below it when there is no
+ *     room above, and within the sides of the graph;
+ *   - the number of entities and places in the introductions is counted at
+ *     build time, zero included, and places by the rule of the index.
+ *
+ * The browser files run under Node with what they use of the page stubbed.
+ *
+ * Version: v1.8.0
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
+
+const JS = path.join(__dirname, '..', 'themes', 'base', 'static', 'js');
+const read = f => fs.readFileSync(path.join(JS, f), 'utf8');
+const SHARED = ['relations.js', 'document-relations.js', 'relation-paths.js', 'relation-panel.js'].map(read).join('\n');
+
+function sidebar(address, state) {
+  const pushed = [];
+  const window = { location: { search: address } };
+  const EntityExplorer = new Function('window', 'document', 'history',
+    `${SHARED}\n${read('entity-explorer.js')}\nreturn EntityExplorer;`,
+  )(window, { documentElement: { lang: 'en' }, getElementById: () => null }, { pushState: (s, t, url) => pushed.push(url) });
+  const self = Object.create(EntityExplorer.prototype);
+  const received = [];
+  Object.assign(self, {
+    pagefind: { search: async () => ({ results: [] }) },
+    state: { q: '', entity_type: [], primary_function: [], sort: '', page: 1, dateFilter: null, ...state },
+    onFilterChanged: f => received.push([[...f.entityTypes], f.searchQuery]),
+    getTotalEntityCount: () => 0,
+    estimateFilterCount: () => 20000,
+    buildPivotScopedFilters: () => ({}),
+    _buildScopedFacetCounts: () => ({}),
+    showLoading() {}, renderSearchResults() {}, renderSidebarFacets() {}, showError() { throw new Error('search failed'); },
+  });
+  return { self, received, pushed };
+}
+
+function graph({ search = '', fetchStub = () => Promise.reject(new Error('offline')) } = {}) {
+  const pushed = [];
+  const window = {};
+  new Function('window', 'document', 'fetch', 'history', 'location', `${SHARED}\n${read('infinite-bipartite-explorer.js')}`)(
+    window, { documentElement: { lang: 'en' }, getElementById: () => null }, fetchStub,
+    { pushState: (s, t, url) => pushed.push(url) }, { search });
+  const g = new window.InfiniteBipartiteExplorer({ dataset: { i18n: '{}' }, clientWidth: 800 });
+  g.tooltipEl = { innerHTML: '', style: {}, offsetWidth: 200, offsetHeight: 90, classList: { add() {}, remove() {} } };
+  let drawn = { nodes: [], links: [] };
+  g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {}, linkCurvature() {} };
+  return { g, pushed };
+}
+
+describe('the filters reach the graph', () => {
+  it('when the last one is cleared', async () => {
+    const { self, received } = sidebar('', {});
+    await self.search();
+    expect(received).toEqual([[[], '']]);
+  });
+
+  it('when they give too many results to list', async () => {
+    const { self, received } = sidebar('', { entity_type: ['person'] });
+    await self.search();
+    expect(received).toEqual([[['person'], '']]);
+  });
+});
+
+describe('a search overtaken by a later one', () => {
+  it('renders nothing, whether listed or too many to list', async () => {
+    for (const estimate of [20000, 5]) {
+      const { self } = sidebar('', { entity_type: ['person'] });
+      const rendered = [];
+      let answer;
+      self.estimateFilterCount = () => estimate;
+      self.pagefind.search = () => new Promise(r => { answer = r; });
+      self.renderSearchResults = d => rendered.push(d.browsePromptMode || 'list');
+      const first = self.search();
+      await new Promise(r => setTimeout(r, 5));
+      self.state.entity_type = [];
+      await self.search();
+      answer({ results: [] });
+      await first;
+      await new Promise(r => setTimeout(r, 5));
+      expect(rendered[rendered.length - 1]).toBe('landing');
+      expect(rendered).not.toContain('overload');
+      expect(rendered).not.toContain('list');
+    }
+  });
+});
+
+describe('a node hidden by the filters', () => {
+  it('has no area for the pointer', () => {
+    const { g } = graph();
+    let arcs = 0;
+    const ctx = { beginPath() {}, arc() { arcs++; }, fill() {} };
+    g.drawNodeHitArea({ type: 'document', x: 0, y: 0, _visible: false }, '#000', ctx, 1);
+    expect(arcs).toBe(0);
+    g.drawNodeHitArea({ type: 'document', x: 0, y: 0, _visible: true }, '#000', ctx, 1);
+    expect(arcs).toBe(1);
+  });
+});
+
+describe('the address', () => {
+  it('names a decade by its first year, whichever years have records', () => {
+    const { self, pushed } = sidebar('', { dateFilter: { level: 'decade', label: '1580s', years: ['1584', '1587'] } });
+    self.updateUrl();
+    expect(pushed).toEqual(['/entidades/?fecha_nivel=decade&fecha_valor=1580']);
+    const again = sidebar('?fecha_nivel=decade&fecha_valor=1584', {}).self;
+    again.parseUrlParams();
+    expect(again.state.dateFilter.label).toBe('1580s');
+    expect([again.state.dateFilter.years[0], again.state.dateFilter.years[9]]).toEqual(['1580', '1589']);
+  });
+
+  it('keeps the entity when a filter changes', () => {
+    const { self, pushed } = sidebar('?entidad=ne-1&tipo=family', { entity_type: ['person'] });
+    self.updateUrl();
+    self.state.entity_type = [];
+    self.updateUrl();
+    expect(pushed).toEqual(['/entidades/?entidad=ne-1&tipo=person', '/entidades/?entidad=ne-1']);
+  });
+
+  it('keeps the filters when an entity is chosen', async () => {
+    const { g, pushed } = graph({ search: '?tipo=person&entidad=ne-1' });
+    g.entityIndexMap = new Map([['ne-2', { entity_code: 'ne-2', display_name: 'B', entity_type: 'person' }]]);
+    g.shardCache.set('ne-2', []);
+    g.loadDocEntitiesShard = () => Promise.resolve();
+    await g.refocusOn('ne-2');
+    expect(pushed).toEqual(['?tipo=person&entidad=ne-2']);
+  });
+});
+
+describe('Back to an entry without an entity', () => {
+  it('empties the graph and tells the page', () => {
+    const { g } = graph({ search: '?tipo=person' });
+    let emptied = 0;
+    g.onEmptied = () => { emptied++; };
+    g.graphNodes.set('ne-1', { id: 'ne-1', type: 'entity' });
+    g.focalEntityCode = 'ne-1';
+    g._onPopState({ state: null });
+    expect([emptied, g.graphNodes.size, g.focalEntityCode]).toEqual([1, 0, null]);
+  });
+
+  it('overtakes an entity still loading', async () => {
+    let answer;
+    const { g, pushed } = graph({ fetchStub: url => (url.includes('entity-links') ? new Promise(r => { answer = r; }) : Promise.reject(new Error('offline'))) });
+    g.entityIndexMap = new Map([['ne-1', { entity_code: 'ne-1', display_name: 'A', entity_type: 'person' }]]);
+    g.loadDocEntitiesShard = () => Promise.resolve();
+    const loading = g.refocusOn('ne-1');
+    g._onPopState({ state: null });
+    answer({ ok: true, json: () => Promise.resolve([]) });
+    await loading;
+    expect([g.graphNodes.size, pushed]).toEqual([0, []]);
+  });
+});
+
+describe('the tooltip', () => {
+  const placed = (x, y) => {
+    const { g } = graph();
+    g.graphInstance = { graph2ScreenCoords: (a, b) => ({ x: a, y: b }) };
+    g.positionTooltip({ x, y });
+    const { left, top, transform } = g.tooltipEl.style;
+    return [left, top, transform];
+  };
+
+  it('is above the node where there is room', () => {
+    expect(placed(400, 300)).toEqual(['412px', '292px', 'translate(-50%, -100%)']);
+    expect(placed(400, 98)).toEqual(['412px', '90px', 'translate(-50%, -100%)']);
+  });
+
+  it('is below the node near the top', () => {
+    expect(placed(400, 97)).toEqual(['412px', '117px', 'translate(-50%, 0)']);
+  });
+
+  it('stays within the sides', () => {
+    expect(placed(5, 300)[0]).toBe('100px');
+    expect(placed(795, 300)[0]).toBe('700px');
+  });
+});
+
+describe('the numbers in the introductions', () => {
+  const dirs = [];
+  const intro = (dir, page) => readPage(dir, page).match(/explorer-page-intro"?>[\s\S]*?<strong>([^<]*)<\/strong>/)?.[1];
+  const build = (entities, places, linked = []) => {
+    const dir = buildSmokeInstance(null, {
+      prefix: 'zasqua-explorer-counts-',
+      prepare(root) {
+        const write = (f, data) => fs.writeFileSync(path.join(root, 'exports', f), JSON.stringify(data), 'utf8');
+        const base = f => JSON.parse(fs.readFileSync(path.join(root, 'exports', f), 'utf8'))[0];
+        const entity = base('entities.json');
+        const place = base('places.json');
+        write('entities.json', entities.map((e, i) => ({ ...entity, id: 100 + i, entity_code: `ne-smoke-c${i}`, ...e })));
+        write('places.json', places.map((p, i) => ({ ...place, id: 100 + i, place_code: `nl-smoke-c${i}`, ...p })));
+        write('entity_links.json', []);
+        const refs = JSON.parse(fs.readFileSync(path.join(root, 'exports', 'descriptions.json'), 'utf8')).map(d => d.reference_code);
+        write('place_links.json', linked.flatMap(([code, n]) => refs.slice(0, n).map(ref => ({ place_code: code, reference_code: ref, role: 'mentioned' }))));
+      },
+    });
+    dirs.push(dir);
+    return dir;
+  };
+
+  let some;
+  let none;
+  beforeAll(() => {
+    some = build([{}, {}], [
+      { latitude: 0, longitude: 0 }, {}, { latitude: null, longitude: null },
+      { latitude: null, longitude: null }, { latitude: null, longitude: null },
+    ], [['nl-smoke-c3', 1], ['nl-smoke-c4', 2]]);
+    none = build([], []);
+  }, BUILD_TIMEOUT_MS * 2);
+  afterAll(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+  it('count the entities, and the places the explorer lists', () => {
+    expect(intro(some, 'entidades')).toBe('2');
+    // two with coordinates, and the one linked to two descriptions
+    expect(intro(some, 'lugares')).toBe('3');
+  });
+
+  it('are zero for a site without any', () => {
+    expect(intro(none, 'entidades')).toBe('0');
+    expect(intro(none, 'lugares')).toBe('0');
+  });
+});
+
+// Version: v1.8.0

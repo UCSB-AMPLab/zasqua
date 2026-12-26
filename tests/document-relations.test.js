@@ -426,8 +426,8 @@ describe('the explorer graph', () => {
   function explorer() {
     const win = { zasquaThemeColor: name => name };
     const pushed = [];
-    new Function('window', 'document', 'fetch', 'history', 'setTimeout', `${SHARED}\n${read('infinite-bipartite-explorer.js')}`)(
-      win, { documentElement: { lang: 'es' }, getElementById: () => null }, fetchFrom(ELSEWHERE_INDEX), { pushState: s => pushed.push(s.entidad) }, () => 0,
+    new Function('window', 'document', 'fetch', 'history', 'location', 'setTimeout', `${SHARED}\n${read('infinite-bipartite-explorer.js')}`)(
+      win, { documentElement: { lang: 'es' }, getElementById: () => null }, fetchFrom(ELSEWHERE_INDEX), { pushState: s => pushed.push(s.entidad) }, { search: '' }, () => 0,
     );
     const g = new win.InfiniteBipartiteExplorer({ style: {}, dataset: { i18n: '{}', relationForms: JSON.stringify(FORMS) } });
     let drawn = { nodes: [], links: [] };

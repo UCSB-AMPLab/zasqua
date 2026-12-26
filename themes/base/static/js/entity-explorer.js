@@ -620,14 +620,13 @@ class EntityExplorer {
         // source. Re-trigger the landing render chain here when the
         // sidebar is still empty; active-filter paths (pivot-scoped or
         // overload fallback) paint their own sidebar and this guard
-        // skips them. `onReady` is re-called because `search()` does
-        // not touch `#entity-count-live` — that DOM slot is owned by
-        // the wiring-script's `onReady`, whose initial call in init
-        // fell through the `t > 0` guard while globalFilters was null.
+        // skips them.
         const sb = document.getElementById('sidebar-facets');
         if (sb && sb.childElementCount === 0) {
-          this.search();
-          if (typeof this.onReady === 'function') this.onReady();
+          // "Explore all" lists its own results: a search now would
+          // overtake it and bring the opening prompt back
+          if (this._allGen && this._allGen === this._searchGen) this.renderSidebarFacets(sb, gf);
+          else this.search();
         }
       })
       .catch(() => { /* swallowed; surfaces on first user action */ });
@@ -635,7 +634,6 @@ class EntityExplorer {
     // Render sidebar facets (entity type, role, date) and the search input
     // into their dedicated containers
     this.renderSidebarFacets(document.getElementById('sidebar-facets'));
-    if (typeof this.onReady === 'function') this.onReady();
     const searchInputContainer = document.getElementById('entity-search-input');
     if (searchInputContainer) {
       searchInputContainer.innerHTML = '';
@@ -643,7 +641,11 @@ class EntityExplorer {
     }
 
     window.addEventListener('popstate', () => {
+      // Text typed just before would otherwise push an entry of its own
+      clearTimeout(this._queryDebounce);
       this.parseUrlParams();
+      const input = searchInputContainer && searchInputContainer.querySelector('input');
+      if (input) input.value = this.state.q;
       this.search();
     });
 
@@ -668,10 +670,10 @@ class EntityExplorer {
       if (fechaNivel === 'year') {
         this.state.dateFilter = { level: 'year', label: fechaValor, years: [fechaValor] };
       } else if (fechaNivel === 'decade') {
-        const base = parseInt(fechaValor, 10);
+        const base = Math.floor(parseInt(fechaValor, 10) / 10) * 10;
         const years = [];
         for (let i = base; i < base + 10; i++) years.push(String(i));
-        this.state.dateFilter = { level: 'decade', label: `${fechaValor}s`, years };
+        this.state.dateFilter = { level: 'decade', label: `${base}s`, years };
       } else if (fechaNivel === 'century') {
         const num = parseInt(fechaValor, 10);
         // Strict century span: century N covers years (N-1)*100+1 .. N*100
@@ -686,6 +688,10 @@ class EntityExplorer {
 
   updateUrl() {
     const params = new URLSearchParams();
+    // The entity drawn in the graph, whose address this is too: Back to an
+    // entry without it empties the graph
+    const entity = new URLSearchParams(window.location.search).get('entidad');
+    if (entity) params.set('entidad', entity);
     if (this.state.q) params.set('q', this.state.q);
     for (const t of this.state.entity_type) params.append('tipo', t);
     for (const f of this.state.primary_function) params.append('funcion', f);
@@ -699,7 +705,9 @@ class EntityExplorer {
         params.set('fecha_valor', df.years[0]);
       } else if (df.level === 'decade') {
         params.set('fecha_nivel', 'decade');
-        params.set('fecha_valor', df.years[0]);
+        // years holds only the years in the index, so the first of them need
+        // not be the first of the decade
+        params.set('fecha_valor', String(Math.floor(parseInt(df.years[0], 10) / 10) * 10));
       } else if (df.level === 'century') {
         const firstYear = parseInt(df.years[0], 10);
         const centuryNum = Math.floor((firstYear - 1) / 100) + 1;
@@ -718,6 +726,21 @@ class EntityExplorer {
   async search() {
     if (!this.pagefind) return;
 
+    // Each search gets a number; one that a later search has overtaken
+    // renders nothing when its results come
+    const gen = this._searchGen = (this._searchGen || 0) + 1;
+    const current = () => gen === this._searchGen;
+
+    // The graph shows the same filters, whichever way the results are
+    // rendered below: a list, the opening prompt or the too-many prompt.
+    if (this.onFilterChanged) {
+      this.onFilterChanged({
+        entityTypes: new Set(this.state.entity_type),
+        functions: new Set(this.state.primary_function),
+        searchQuery: this.state.q
+      });
+    }
+
     const hasActiveFilters = this.state.entity_type.length > 0 ||
       this.state.primary_function.length > 0 ||
       this.state.dateFilter !== null ||
@@ -732,6 +755,7 @@ class EntityExplorer {
     // switches to it later), which would otherwise leave the explorer
     // permanently stuck on the loading spinner.
     await new Promise(r => setTimeout(r, 0));
+    if (!current()) return;
 
     try {
       if (isPreSearch) {
@@ -818,6 +842,7 @@ class EntityExplorer {
             this.pagefind.search(this.state.q || null, {
               filters: pfOverloadArg
             }).then(overloadSearch => {
+              if (!current()) return;
               const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
               const el = document.getElementById('sidebar-facets');
               if (el) this.renderSidebarFacets(el, scopedOverloadFilters);
@@ -846,6 +871,7 @@ class EntityExplorer {
           const overloadSearch = await this.pagefind.search(this.state.q || null, {
             filters: pfOverloadArg
           });
+          if (!current()) return;
           const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
           const sidebarEl = document.getElementById('sidebar-facets');
           if (sidebarEl) this.renderSidebarFacets(sidebarEl, scopedOverloadFilters);
@@ -944,6 +970,7 @@ class EntityExplorer {
           filters: Object.keys(pfFilters).length ? pfFilters : undefined,
           sort: pfSort
         });
+        if (!current()) return;
         allResults = search.results;
         // Combine viewport with other filters: post-filter by visible code set.
         if (this.viewportFilter && typeof this._visibleCodeSource === 'function') {
@@ -960,6 +987,7 @@ class EntityExplorer {
       const start = (this.state.page - 1) * this.perPage;
       const pageResults = allResults.slice(start, start + this.perPage);
       const hits = await Promise.all(pageResults.map(r => r.data()));
+      if (!current()) return;
 
       // Per-value lookups via selectFacetCounts. Shape is
       // `{ facetKey: { value: count } }` so renderSidebarFacets /
@@ -980,16 +1008,8 @@ class EntityExplorer {
         total_pages: totalPages,
         query: this.state.q
       });
-
-      // Fire the filter callback so the graph stays in sync.
-      if (this.onFilterChanged) {
-        this.onFilterChanged({
-          entityTypes: new Set(this.state.entity_type),
-          functions: new Set(this.state.primary_function),
-          searchQuery: this.state.q
-        });
-      }
     } catch (error) {
+      if (!current()) return;
       console.error('EntityExplorer: search error:', error);
       this.showError();
     }
@@ -1144,6 +1164,7 @@ class EntityExplorer {
         this.updateUrl();
 
         this.showLoading();
+        const gen = this._allGen = this._searchGen = (this._searchGen || 0) + 1;
         await new Promise(r => setTimeout(r, 0));
         try {
           const search = await this.pagefind.search(null);
@@ -1151,6 +1172,7 @@ class EntityExplorer {
           const totalPages = Math.ceil(total / this.perPage);
           const pageResults = search.results.slice(0, this.perPage);
           const hits = await Promise.all(pageResults.map(r => r.data()));
+          if (gen !== this._searchGen) return;
           this.renderSearchResults({
             hits,
             filters: search.filters || (this.globalFilters || {}),
@@ -1160,6 +1182,7 @@ class EntityExplorer {
             query: ''
           });
         } catch (e) {
+          if (gen !== this._searchGen) return;
           console.error('EntityExplorer: explore all error:', e);
           this.showError();
         }
@@ -1230,10 +1253,9 @@ class EntityExplorer {
     input.value = this.state.q;
     input.setAttribute('aria-label', this._i18n.searchAria);
 
-    let debounce = null;
     input.addEventListener('input', () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => {
+      clearTimeout(this._queryDebounce);
+      this._queryDebounce = setTimeout(() => {
         this.state.q = input.value.trim();
         this.state.page = 1;
         this.updateUrl();
@@ -2021,10 +2043,9 @@ class EntityExplorer {
     input.value = this.state.q;
     input.setAttribute('aria-label', this._i18n.searchAria);
 
-    let debounce = null;
     input.addEventListener('input', () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => {
+      clearTimeout(this._queryDebounce);
+      this._queryDebounce = setTimeout(() => {
         this.state.q = input.value.trim();
         this.state.page = 1;
         this.updateUrl();

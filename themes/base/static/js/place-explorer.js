@@ -494,18 +494,6 @@ class PlaceExplorer {
     this.initExampleButtons();
     this.initViewportFilter();
 
-    // Update place count live from Pagefind index
-    var countEl = document.getElementById('place-count-live');
-    if (countEl) {
-      try {
-        var allPlaces = await this.pagefind.search(null, {});
-        var n = allPlaces.results.length;
-        if (n > 0) countEl.textContent = this._fmt.format(n);
-      } catch (e) {
-        // keep static count from template
-      }
-    }
-
     window.addEventListener('popstate', () => {
       this.parseUrlParams();
       this.syncFormToState();

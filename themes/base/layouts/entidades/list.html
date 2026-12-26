@@ -48,8 +48,8 @@
   string from this single-source blob with no Spanish fallback;
   Spanish lives only in es.toml, mirrored in en.toml.
 
-  The entity-count-live span starts at a baseline string; JS overrides
-  this with the live Pagefind-indexed count once the index is ready.
+  The number of entities in the intro is counted from entities.json at
+  build time: one page and one entry in the search index per record.
 
   The empty state shows the site's logo (site.Params.logo) when one is
   set, and a run of example entities from site.Params.entity_examples,
@@ -69,6 +69,10 @@
 {{ define "main" }}
 {{/* Labels and role groups: bundled vocab with the export's vocabulary.json applied */}}
 {{ $vocab := partialCached "vocab.html" . site.Language.Lang }}
+{{ $entityCount := 0 }}
+{{ with resources.Get "hugo-data/entities.json" }}
+  {{ $entityCount = len (. | transform.Unmarshal) }}
+{{ end }}
 {{ $i18n := partial "i18n-blob.html" . }}
 {{ $i18n = merge $i18n (dict
   "calculatingTotal"    (i18n "entity.calculatingTotal")
@@ -114,7 +118,7 @@
 
   <header class="explorer-page-header">
     <h1 class="explorer-page-title">{{ i18n "entity.explorerTitle" }}</h1>
-    <p class="explorer-page-intro">{{ replace (i18n "entity.explorerIntro" (dict "Site" site.Title)) "{count}" `<strong id="entity-count-live">92.042</strong>` | safeHTML }}</p>
+    <p class="explorer-page-intro">{{ replace (i18n "entity.explorerIntro" (dict "Site" site.Title)) "{count}" (printf `<strong>%s</strong>` (lang.FormatNumber 0 $entityCount)) | safeHTML }}</p>
   </header>
 
   <div class="explorer-grid">

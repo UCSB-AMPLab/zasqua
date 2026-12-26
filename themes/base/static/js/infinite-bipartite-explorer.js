@@ -113,6 +113,10 @@
   // entities and only one doc breaks 200, so a normal trail will never
   // hit this and the prune is mostly a long-session safety valve.
   var MAX_HOPS = 50;
+  // Distance in pixels from a node's center to its tooltip; below, the
+  // tooltip also has to clear the pointer.
+  var TOOLTIP_GAP_ABOVE = 8;
+  var TOOLTIP_GAP_BELOW = 20;
   var DEFAULT_ENTITY = 'ne-69501';
   // Relation lines a document tooltip lists before «y {count} más»
   var MAX_DOC_RELATIONS = 3;
@@ -574,6 +578,8 @@
   // -----------------------------------------------------------------------
 
   InfiniteBipartiteExplorer.prototype.drawNodeHitArea = function (node, color, ctx, globalScale) {
+    // A node the filters hide is not there for the pointer either
+    if (node._visible === false) return;
     var s = globalScale;
     var r;
     if (node.type === 'entity') {
@@ -819,8 +825,8 @@
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
-    this.positionTooltip(node);
     tooltip.style.display = 'block';
+    this.positionTooltip(node);
   };
 
   InfiniteBipartiteExplorer.prototype.showDocumentHoverTooltip = function (node) {
@@ -845,8 +851,8 @@
 
     tooltip.innerHTML = html;
     tooltip.classList.add('is-hover');
-    this.positionTooltip(node);
     tooltip.style.display = 'block';
+    this.positionTooltip(node);
   };
 
   InfiniteBipartiteExplorer.prototype.dismissHoverTooltip = function () {
@@ -946,13 +952,19 @@
   // Tooltip positioning and dismissal
   // -----------------------------------------------------------------------
 
+  // Above the node, or below it when the frame, which hides what falls
+  // outside it, has no room above; and within its sides. The tooltip must be
+  // displayed when this is called, since a hidden one has no size.
   InfiniteBipartiteExplorer.prototype.positionTooltip = function (node) {
     var tooltip = this.tooltipEl;
     if (!tooltip || !this.graphInstance || node.x === undefined) return;
     var coords = this.graphInstance.graph2ScreenCoords(node.x, node.y);
-    tooltip.style.left = (coords.x + 12) + 'px';
-    tooltip.style.top = (coords.y - 8) + 'px';
-    tooltip.style.transform = 'translate(-50%, -100%)';
+    var half = tooltip.offsetWidth / 2;
+    var x = Math.max(half, Math.min(coords.x + 12, this.container.clientWidth - half));
+    var above = coords.y - TOOLTIP_GAP_ABOVE >= tooltip.offsetHeight;
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : coords.y + TOOLTIP_GAP_BELOW) + 'px';
+    tooltip.style.transform = above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
   };
 
   InfiniteBipartiteExplorer.prototype.updateTooltipPosition = function () {
@@ -1019,6 +1031,7 @@
   // it, which then leaves the graph to the refocus.
   InfiniteBipartiteExplorer.prototype.loadEntity = async function (entityCode) {
     this.focalEntityCode = entityCode;
+    this._focalQuery = searchInAddress();
     var gen = this._refocusGen = (this._refocusGen || 0) + 1;
     var selfGen = this;
     var current = function () { return selfGen._refocusGen === gen; };
@@ -1127,19 +1140,27 @@
   InfiniteBipartiteExplorer.prototype._leaveMissingEntity = function (entityCode) {
     if (!this.entityIndexMap || this.entityIndexMap.has(entityCode)) return false;
     this.entityMeta.delete(entityCode);
+    this.empty();
+    return true;
+  };
+
+  // Takes everything off the graph, for the host to show its opening message.
+  // An entity still loading is overtaken and draws nothing.
+  InfiniteBipartiteExplorer.prototype.empty = function () {
+    this._refocusGen = (this._refocusGen || 0) + 1;
     this.focalEntityCode = null;
     this._drawnFocal = null;
     this.focalRoleFilter = new Set();
     this.selection = null;
     this.selectionSeq++;
+    this.hoveredNode = null;
     this.dismissTooltip();
     this.graphNodes.clear();
     this.graphEdges = [];
     this.hopDistance = new Map();
     if (this.graphInstance) this.graphInstance.graphData({ nodes: [], links: [] });
     this.rebuildAdjacency();
-    if (this.onEntityMissing) this.onEntityMissing(entityCode);
-    return true;
+    if (this.onEmptied) this.onEmptied();
   };
 
   // A node's metadata from its entity-index.json record, or the fallback
@@ -1520,12 +1541,14 @@
 
   // Back and Forward refocus on the entity the entry names, in its state
   // or, for the entry the page was opened at, in its address, without
-  // adding an entry of their own. They refocus even on the current entity,
+  // adding an entry of their own. An entry that names none is the page as it
+  // is opened, with nothing drawn. They refocus even on the current entity,
   // so that a click still loading is overtaken and pushes no entry over the
   // forward history.
   InfiniteBipartiteExplorer.prototype._onPopState = function (e) {
     var code = (e && e.state && e.state.entidad) || new URLSearchParams(location.search).get('entidad');
     if (code) this.refocusOn(code, { fromHistory: true });
+    else this.empty();
   };
 
   // opts.fromHistory: the refocus comes from Back or Forward, so the
@@ -1536,6 +1559,7 @@
     var seq = ++this.selectionSeq;
     this._documentOpened = null;
     this.focalEntityCode = entityCode;
+    this._focalQuery = searchInAddress();
     // Each refocus gets a number; one that a later refocus has overtaken,
     // even to the same entity, stops at its next await and writes nothing
     var gen = this._refocusGen = (this._refocusGen || 0) + 1;
@@ -1608,7 +1632,10 @@
 
     // Update URL
     if (!(opts && opts.fromHistory)) {
-      history.pushState({ entidad: entityCode }, '', '?entidad=' + entityCode);
+      // The sidebar's filters stay in the address with it
+      var params = new URLSearchParams(location.search);
+      params.set('entidad', entityCode);
+      history.pushState({ entidad: entityCode }, '', '?' + params.toString());
     }
 
     // Pan to entity node
@@ -1752,6 +1779,12 @@
     this._recomputeVisibility();
   };
 
+  // The search in the page's address, which is current when the sidebar has
+  // yet to restore it: on opening the page, and on Back and Forward
+  function searchInAddress() {
+    return (new URLSearchParams(location.search).get('q') || '').trim().toLowerCase();
+  }
+
   InfiniteBipartiteExplorer.prototype._recomputeVisibility = function () {
     var filters = this._lastSidebarFilters || {};
     var hasTypes = filters.entityTypes && filters.entityTypes.size > 0;
@@ -1775,7 +1808,9 @@
           visible = false;
         }
 
-        if (visible && hasQuery) {
+        // The focal entity stays under the search it was chosen in, which can
+        // have found it by a name variant the graph's index does not have
+        if (visible && hasQuery && !(node.id === self.focalEntityCode && query === self._focalQuery)) {
           // Pagefind has both names of a person with a qualified one
           var label = (node.label || '').toLowerCase();
           var name = ((self.entityMeta.get(node.id) || {}).name || '').toLowerCase();

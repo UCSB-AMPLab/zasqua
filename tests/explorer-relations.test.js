@@ -219,6 +219,7 @@ describe('the card of what is selected in the graph', () => {
 });
 
 // The graph controller, with the DOM it touches at construction stubbed.
+const address = { search: '' };
 function graph(i18n, env = {}) {
   const win = {};
   const doc = { documentElement: { lang: 'es' }, getElementById: () => null };
@@ -226,7 +227,7 @@ function graph(i18n, env = {}) {
   // The relations are not what these tests time
   const fetchStub = url => (url === '/data/document-relations.json' || !env.fetch ? offline() : env.fetch(url));
   const historyStub = env.history || { pushState() {} };
-  new Function('window', 'document', 'fetch', 'history', `${RELATIONS}\n${PANEL}\n${GRAPH}`)(win, doc, fetchStub, historyStub);
+  new Function('window', 'document', 'fetch', 'history', 'location', `${RELATIONS}\n${PANEL}\n${GRAPH}`)(win, doc, fetchStub, historyStub, address);
   const g = new win.InfiniteBipartiteExplorer({ dataset: { i18n: JSON.stringify(i18n), relationForms: JSON.stringify(FORMS) } });
   g.tooltipEl = { innerHTML: '', style: {}, classList: { add() {}, remove() {} } };
   g.positionTooltip = () => {};
@@ -318,6 +319,22 @@ describe('the graph controller', () => {
     expect(g.tooltipEl.innerHTML).not.toMatch(/undefined|null|graph-tooltip-role/);
   });
 
+  it('keeps the focal entity in the graph when the search found it by another name', async () => {
+    const g = graph(GRAPH_I18N, {});
+    // Opened from its address, before the sidebar restores the search
+    address.search = '?entidad=ne-1&q=Mariana';
+    await g.loadEntity('ne-1').catch(() => {});
+    address.search = '';
+    g.focalEntityCode = 'ne-1';
+    for (const id of ['ne-1', 'ne-2']) g.graphNodes.set(id, { id, type: 'entity', label: 'María' });
+    const shown = () => ['ne-1', 'ne-2'].map(id => g.graphNodes.get(id)._visible);
+    g.applyFilters({ searchQuery: 'Mariana' });
+    expect(shown()).toEqual([true, false]);
+    // Another search made afterwards applies to it too
+    g.applyFilters({ searchQuery: 'Zúñiga' });
+    expect(shown()).toEqual([false, false]);
+  });
+
   it('gives a document tooltip a role without forms by its standalone label, marked with its language', () => {
     const g = graph(GRAPH_I18N, {});
     g._relationLabels = LABELS;
@@ -398,14 +415,14 @@ describe('the graph controller', () => {
 
   it('empties the graph for an entity the index leaves out, at the first load and on Back', async () => {
     const { g, queue, pushed, focused } = racing(new Map([['ne-A', { entity_code: 'ne-A', display_name: 'A', entity_type: 'person' }]]));
-    const missing = [];
+    let emptied = 0;
     let drawn = null;
-    g.onEntityMissing = code => missing.push(code);
+    g.onEmptied = () => { emptied++; };
     g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn || { nodes: [], links: [] }; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {}, linkCurvature() {} };
     const first = g.loadEntity('ne-thin');
     queue[0].fail();
     expect(await first).toBe(false);
-    expect([missing, g.focalEntityCode]).toEqual([['ne-thin'], null]);
+    expect([emptied, g.focalEntityCode]).toEqual([1, null]);
 
     g.graphNodes.set('ne-A', { id: 'ne-A', type: 'entity' });
     // the node a failed index load had drawn for the missing one
@@ -417,7 +434,7 @@ describe('the graph controller', () => {
     expect([g.focalEntityCode, g.graphNodes.size, drawn]).toEqual([null, 0, { nodes: [], links: [] }]);
     expect(pushed).toEqual(['?entidad=ne-A']);
     expect(focused.map(f => f.code)).toEqual(['ne-A']);
-    expect(missing).toEqual(['ne-thin', 'ne-thin']);
+    expect(emptied).toBe(2);
   });
 
   it('expands a document without the codes the index leaves out, and offers it again only while it is selected', async () => {
