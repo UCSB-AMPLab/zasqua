@@ -374,7 +374,7 @@ es:
       show: true
       required: false
     - key: location_of_originals
-      label: "[STUB] Localización de los originales"
+      label: "[STUB] Existencia y localización de los originales"
       section: related
       render: plain
       show: true
@@ -386,7 +386,7 @@ es:
       show: true
       required: false
     - key: related_materials
-      label: "[STUB] Materiales relacionados"
+      label: "[STUB] Unidades de descripción relacionadas"
       section: related
       render: plain
       show: true
@@ -404,7 +404,7 @@ es:
       show: true
       required: false
     - key: finding_aids
-      label: "[STUB] Instrumentos de consulta"
+      label: "[STUB] Instrumentos de descripción"
       section: notes
       render: plain
       show: true

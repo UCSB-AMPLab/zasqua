@@ -9,9 +9,10 @@
  *
  * The descriptive-standard labels (ISAD(G), DACS, RAD) once lived inline in
  * the chrome string bundle and the ui.yaml data file. Moving them into
- * per-standard profiles must not change a single rendered label, so these
- * tests pin every field, level, and section string against a verbatim
- * snapshot of the old strings — a regression net for that migration.
+ * per-standard profiles. These tests pin every field, level, and section
+ * string against a baseline: the strings as they were before that move,
+ * except the ISAD(G) element labels, which follow the element names of the
+ * Spanish ISAD(G), 2nd edition (Madrid, 2000).
  *
  * Five behavior groups:
  *
@@ -23,8 +24,9 @@
  *      have identical key sets (same 23 keys, possibly different labels).
  *
  *   3. "isadg.yaml es parity baseline" — asserts every field label and level
- *      label in isadg.yaml.es matches the snapshot extracted verbatim from the
- *      old es.toml [fields] table and ui.yaml levels/levelsPlural.
+ *      label in isadg.yaml.es matches the baseline: the old es.toml [fields]
+ *      table and ui.yaml levels/levelsPlural, with the element labels
+ *      updated to the Spanish edition of ISAD(G).
  *
  *   4. "dacs.yaml and rad.yaml — stub files exist" — asserts stub files exist
  *      and parse. DACS-en must have at minimum the same field keys as isadg.
@@ -58,8 +60,10 @@ const VOCAB_DIR = path.join(__dirname, '..', 'themes', 'base', 'data', 'vocab');
 
 // ---------------------------------------------------------------------------
 // Parity baseline constants
-// Verbatim snapshot of the labels as they read before the migration to
-// per-standard profiles. These strings are sourced from the earlier:
+// The Spanish labels the ISAD(G) profile must carry. Element labels follow
+// the element names of the Spanish ISAD(G), 2nd edition (Madrid, 2000), in
+// sentence case; the bibliographic and display fields keep the labels they
+// had before the move to per-standard profiles, which came from:
 //   - Field labels: themes/base/i18n/es.toml [fields] table
 //   - Section headers: themes/base/i18n/es.toml [description] table
 //   - Levels (singular): themes/base/data/ui.yaml levels map
@@ -84,12 +88,12 @@ const ISADG_ES_FIELD_PARITY_BASELINE = {
   access_conditions:        'Condiciones de acceso',
   reproduction_conditions:  'Condiciones de reproducción',
   language:                 'Idioma',
-  location_of_originals:    'Localización de los originales',
+  location_of_originals:    'Existencia y localización de los originales',
   location_of_copies:       'Existencia y localización de copias',
-  related_materials:        'Materiales relacionados',
+  related_materials:        'Unidades de descripción relacionadas',
   publication_note:         'Nota de publicaciones',
   notes:                    'Notas',
-  finding_aids:             'Instrumentos de consulta',
+  finding_aids:             'Instrumentos de descripción',
 };
 
 // Verbatim field order from the single-description page (parity-critical —
@@ -276,10 +280,10 @@ describe('isadg.yaml en↔es field key-parity', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Behavior group 3: isadg.es parity baseline — labels match the pre-migration strings
+// Behavior group 3: isadg.es parity baseline — labels match the baseline
 // ---------------------------------------------------------------------------
 
-describe('isadg.yaml es parity baseline — labels match the pre-migration strings', () => {
+describe('isadg.yaml es parity baseline — labels match the baseline', () => {
   const isadgPath = path.join(STANDARDS_DIR, 'isadg.yaml');
 
   it('every es.fields label matches ISADG_ES_FIELD_PARITY_BASELINE', () => {
