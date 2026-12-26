@@ -187,7 +187,7 @@
           {{ with .Params.access_conditions }}
             <div class="detail-field">
               <span class="detail-label">{{ $accessLabel }}</span>
-              <span class="detail-value">{{ . }}</span>
+              {{ partial "text-value.html" . }}
             </div>
           {{ end }}
 
@@ -221,7 +221,8 @@
               {{ with .Params.reproduction_conditions }}
                 <div class="repro-subsection">
                   <strong class="repro-subheading">{{ i18n "description.originalsSubheading" }}</strong>
-                  <span>{{ . }}</span>
+                  {{ $t := partial "text-lines.html" . }}
+                  {{ if $t.block }}<div class="detail-value-text">{{ $t.html }}</div>{{ else }}<span>{{ $t.html }}</span>{{ end }}
                 </div>
               {{ end }}
               {{/* Images credit: the repository's attribution, then its          */}}
@@ -244,7 +245,7 @@
           {{ with .Params.language }}
             <div class="detail-field">
               <span class="detail-label">{{ $langFieldLabel }}</span>
-              <span class="detail-value">{{ . }}</span>
+              {{ partial "text-value.html" . }}
             </div>
           {{ end }}
         </div>
@@ -285,13 +286,13 @@
           {{ with .Params.archivist_note }}
           <div class="detail-field">
             <span class="detail-label">{{ i18n "recordMeta.archivistNoteLabel" }}</span>
-            <span class="detail-value">{{ . }}</span>
+            {{ partial "text-value.html" . }}
           </div>
           {{ end }}
           {{ with .Params.rules_conventions }}
           <div class="detail-field">
             <span class="detail-label">{{ i18n "recordMeta.rulesConventionsLabel" }}</span>
-            <span class="detail-value">{{ . }}</span>
+            {{ partial "text-value.html" . }}
           </div>
           {{ end }}
           {{/* Without date_of_description or modified_at there is no date to show:

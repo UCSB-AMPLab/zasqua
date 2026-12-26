@@ -1,0 +1,15 @@
+{{/*
+  A free-text field value on the description page
+
+  Prints the value with its line breaks and paragraphs (text-lines.html):
+  in a `span.detail-value` when it is one paragraph, as every value was
+  printed before, and in a `div.detail-value.detail-value-text` when it
+  has several, since a paragraph cannot sit inside a span.
+
+  Input: the value.
+
+  Version: v1.8.0
+*/}}
+{{ $t := partial "text-lines.html" . }}
+{{ if $t.block }}<div class="detail-value detail-value-text">{{ $t.html }}</div>{{ else }}<span class="detail-value">{{ $t.html }}</span>{{ end }}
+{{/* Version: v1.8.0 */}}

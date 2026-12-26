@@ -1288,6 +1288,16 @@
     @apply text-stone-500;
   }
 
+  /* A value with several paragraphs (text-value.html) */
+  .detail-value-text {
+    display: block;
+  }
+
+  .detail-value-text p + p,
+  ul.detail-list p + p {
+    margin-top: 0.5em;
+  }
+
   .detail-value-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.85em;
