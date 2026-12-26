@@ -1,0 +1,52 @@
+{{/*
+  Versioned address of a static script or stylesheet
+
+  Takes the site path of a file in a `static/` folder ("/js/place.js") and
+  returns it with a version, "/js/place.js?v=87bd53a7ceab". The version is
+  the start of the content's SHA-256, so the address changes only when the
+  file does, and a browser that was told to keep the file for days requests
+  the new one as soon as it reads a page that links it.
+
+  A site or an overlay theme may replace a base-theme script with a file at
+  the same path. `hugo.Deps` lists the project and then its themes in the
+  order Hugo gives them precedence, so the first copy found is the one Hugo
+  publishes. This holds for files in the project's `static/` and in
+  `themes/<name>/static/`, the layout `zasqua build` works with. A file
+  published from anywhere else (a custom static mount, a theme imported as
+  a Hugo module, another `themesDir`) is not looked up: the version comes
+  from the first copy in those folders, and does not follow that file.
+
+  The version is a query string and not part of the file name, so a page
+  kept from before a deploy still finds its scripts after it.
+
+  Development mode: no version. `hugo server` does not render a page again
+  when a static file changes, so the version would go out of date.
+
+  Call it through `partialCached` with the path as the variant, so that
+  its file is not read again for every page:
+
+    <script src="{{ partialCached "asset-url.html" "/js/place.js" "/js/place.js" }}"></script>
+
+  Version: v1.8.0
+*/}}
+{{ $path := . }}
+{{ $url := $path }}
+{{ if not hugo.IsDevelopment }}
+  {{ $file := "" }}
+  {{ range $i, $dep := hugo.Deps }}
+    {{ if not $file }}
+      {{ $candidate := printf "static%s" $path }}
+      {{ if gt $i 0 }}
+        {{ $candidate = printf "themes/%s/static%s" $dep.Path $path }}
+      {{ end }}
+      {{ if os.FileExists $candidate }}{{ $file = $candidate }}{{ end }}
+    {{ end }}
+  {{ end }}
+  {{ if $file }}
+    {{ $url = printf "%s?v=%s" $path (substr (os.ReadFile $file | crypto.SHA256) 0 12) }}
+  {{ else }}
+    {{ warnf "asset-url: no static file for %s; its address has no version" $path }}
+  {{ end }}
+{{ end }}
+{{ return $url }}
+{{/* Version: v1.8.0 */}}

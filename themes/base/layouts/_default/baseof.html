@@ -88,9 +88,9 @@
 
   {{ partial "tree-strings.html" . }}
   {{ partial "date-certainty-forms.html" . }}
-  <script src="/js/theme-colors.js"></script>
-  <script src="/js/date-certainty.js"></script>
-  <script src="/js/header.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/theme-colors.js" "/js/theme-colors.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/date-certainty.js" "/js/date-certainty.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/header.js" "/js/header.js" }}"></script>
   {{ block "scripts" . }}{{ end }}
 
   {{ with site.Params.cf_analytics_token }}

@@ -32,7 +32,7 @@
   attributes are single-quoted and their labels can come from the export,
   so each escapes the apostrophe as \u0027 after jsonify.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -276,7 +276,7 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/copy-url.js"></script>
-  <script src="/js/place.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/place.js" "/js/place.js" }}"></script>
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

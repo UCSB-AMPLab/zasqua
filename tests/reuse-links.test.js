@@ -31,7 +31,7 @@
  *   4. The shared copy handler is loaded on the entity, place and
  *      description pages.
  *
- * @version v1.6.0
+ * @version v1.8.0
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -156,7 +156,7 @@ describe('Reuse block — base URLs set', () => {
   });
 
   it('the shared copy handler is loaded on entity, place and description pages', () => {
-    const src = /<script src="?\/js\/copy-url\.js"?>/;
+    const src = /<script src="?\/js\/copy-url\.js\?v=[0-9a-f]{12}"?>/;
     expect(readPage(dir, 'ne-smoke-p1')).toMatch(src);
     expect(readPage(dir, 'nl-smoke-p1')).toMatch(src);
     expect(readPage(dir, 'co-smoke-f001')).toMatch(src);
@@ -218,4 +218,4 @@ describe('Reuse block — base URLs not set', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.0

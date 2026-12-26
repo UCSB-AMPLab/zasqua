@@ -209,12 +209,12 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/relations.js"></script>
-  <script src="/js/document-relations.js"></script>
-  <script src="/js/relation-paths.js"></script>
-  <script src="/js/relation-panel.js"></script>
-  <script src="/js/infinite-bipartite-explorer.js"></script>
-  <script src="/js/entity-explorer.js"></script>
-  <script src="/js/entidades-wiring.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relations.js" "/js/relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/document-relations.js" "/js/document-relations.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-paths.js" "/js/relation-paths.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/relation-panel.js" "/js/relation-panel.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/infinite-bipartite-explorer.js" "/js/infinite-bipartite-explorer.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/entity-explorer.js" "/js/entity-explorer.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/entidades-wiring.js" "/js/entidades-wiring.js" }}"></script>
 {{ end }}
 {{/* Version: v1.8.0 */}}

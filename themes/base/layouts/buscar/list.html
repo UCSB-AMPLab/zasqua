@@ -35,7 +35,7 @@
   the search query; when the param is absent the beacon is omitted. No
   literal infrastructure URL lives in this engine file.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -99,7 +99,7 @@
   </div>
 </div>
 
-<script src="/js/search.js"></script>
+<script src="{{ partialCached "asset-url.html" "/js/search.js" "/js/search.js" }}"></script>
 {{ with site.Params.beacon_url }}
 <script>
 (function() {
@@ -109,4 +109,4 @@
 </script>
 {{ end }}
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

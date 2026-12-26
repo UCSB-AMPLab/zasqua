@@ -35,7 +35,7 @@
 
   <title> falls back to site.Title because no "title" block is defined.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
 {{ define "main" }}
 
@@ -343,6 +343,6 @@
   </div>
 </section>
 
-<script src="/js/tree.js"></script>
+<script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
 {{ end }}
-{{/* Version: v1.7.0 */}}
+{{/* Version: v1.8.0 */}}

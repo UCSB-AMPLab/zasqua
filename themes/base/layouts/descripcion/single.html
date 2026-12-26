@@ -444,18 +444,18 @@
 
 {{ define "head" }}
   {{ if .Params.iiif_manifest_url }}
-    <link rel="stylesheet" href="/vendor/tify/tify.css">
+    <link rel="stylesheet" href="{{ partialCached "asset-url.html" "/vendor/tify/tify.css" "/vendor/tify/tify.css" }}">
   {{ end }}
 {{ end }}
 
 {{ define "scripts" }}
   {{ if .Params.iiif_manifest_url }}
-    <script src="/vendor/tify/tify.js"></script>
+    <script src="{{ partialCached "asset-url.html" "/vendor/tify/tify.js" "/vendor/tify/tify.js" }}"></script>
   {{ end }}
-  <script src="/js/copy-url.js"></script>
-  <script src="/js/description.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/description.js" "/js/description.js" }}"></script>
   {{ if .Params.has_children }}
-    <script src="/js/tree.js"></script>
+    <script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
   {{ end }}
 {{ end }}
 {{/* Version: v1.8.0 */}}

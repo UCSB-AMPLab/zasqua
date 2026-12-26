@@ -31,7 +31,7 @@
   The engine names no place code, so a site without the setting shows
   the intro without the examples or the word that introduces them.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 
@@ -156,6 +156,6 @@
 {{ end }}
 
 {{ define "scripts" }}
-  <script src="/js/place-explorer.js"></script>
+  <script src="{{ partialCached "asset-url.html" "/js/place-explorer.js" "/js/place-explorer.js" }}"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}
