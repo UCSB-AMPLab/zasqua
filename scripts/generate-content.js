@@ -349,6 +349,10 @@ function enrichEntities(entities, countByCode, locale, relationsByCode = {}, rel
       date_formatted: formatDateNarrative(entity.dates_of_existence, locale) || entity.dates_of_existence || '',
       _linked_count: countByCode.get(entity.entity_code) || 0,
     };
+    // A blank one would leave the page and the search result without a title
+    const qualified = typeof entity.qualified_name === 'string' ? entity.qualified_name.trim() : '';
+    if (qualified) out.qualified_name = qualified;
+    else delete out.qualified_name;
     // `relations` is the engine's: an export field of that name is replaced.
     delete out.relations;
     const lines = relationCtx && relationsByCode[entity.entity_code];

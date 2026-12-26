@@ -185,6 +185,7 @@ cardEyebrow = "Entidad seleccionada"
 cardLink = "Ver ficha completa →"
 cardRelations = "Relaciones"
 cardRelationsAll = "Ver todas en la ficha"
+thinLabel = "Ficha breve"
 deselect = "Deseleccionar entidad"
 searchPlaceholder = "Buscar entidades..."
 searchAria = "Buscar entidades"
@@ -482,6 +483,10 @@ other = "documentos vinculados"
 [entity.relationDocs]
 one = "{count} descripción"
 other = "{count} descripciones"
+
+[entity.thinNotice]
+one = "En el archivo, a esta persona solo se le conoce como {relation}."
+other = "En el archivo, a esta persona solo se le conoce por las relaciones registradas en esta ficha."
 
 [entity.relationDocsAll]
 one = "Ver las {count} descripciones"

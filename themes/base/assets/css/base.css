@@ -1219,6 +1219,11 @@
     color: var(--color-primary-light);
   }
 
+  /* Notice line on the page of a person known only from a relation */
+  .entity-thin-notice { display: flex; gap: 0.4rem; align-items: flex-start; font-size: 0.875rem; line-height: 1.45; color: var(--color-stone-500); margin: 0 0 1rem; }
+  .entity-thin-notice .material-symbols-outlined { font-size: 18px; color: var(--color-stone-400); margin-top: 1px; }
+  .entity-thin-notice a { color: var(--color-stone-900); text-decoration: underline; text-decoration-color: var(--color-stone-300); text-underline-offset: 2px; }
+
   /* Relaciones section of the entity page: one line per relation and other
      party, the attesting descriptions under it, grouped by role group. */
   .entity-relations { list-style: none; margin: 0; padding: 0; }

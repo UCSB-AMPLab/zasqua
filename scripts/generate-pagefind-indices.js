@@ -427,8 +427,9 @@ const FIELD_MAP = {
   entities: {
     url: r => `/${r.entity_code}/`,
     // Search-ranking text: display name plus any name variants so a
-    // search for an alternate spelling still surfaces the entity.
-    content: r => [r.display_name, ...(r.name_variants || [])].filter(Boolean).join(' '),
+    // search for an alternate spelling still surfaces the entity, and the
+    // qualified name, which the result card shows.
+    content: r => [r.display_name, r.qualified_name, ...(r.name_variants || [])].filter(Boolean).join(' '),
     filters: r => {
       const f = {};
       // Single-value filters wrapped in arrays per Pagefind contract
@@ -458,14 +459,14 @@ const FIELD_MAP = {
       return f;
     },
     sort: r => ({
-      name: r.sort_name || r.display_name || '',
+      name: r.sort_name || r.qualified_name || r.display_name || '',
       date: String(contractYear(r.date_earliest) ?? ''),
       count: String(r._linked_count || 0),
     }),
     meta: r => {
       const m = {
         // `title` is highly recommended by Pagefind for result rendering.
-        title: r.display_name || r.entity_code || '',
+        title: r.qualified_name || r.display_name || r.entity_code || '',
         entity_type: r.entity_type || '',
         // Years, which the explorer's result card shows as a range.
         date_earliest: String(contractYear(r.date_earliest) ?? ''),
@@ -476,6 +477,8 @@ const FIELD_MAP = {
       if (Array.isArray(r.name_variants) && r.name_variants.length) {
         m.name_variants = r.name_variants.join(' | ');
       }
+      // The result card marks a record known only from a relation
+      if (r.known_only_from_relation === true) m.thin = 'true';
       return m;
     },
   },

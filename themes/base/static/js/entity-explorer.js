@@ -931,7 +931,8 @@ class EntityExplorer {
               entity_type: e.entity_type,
               linked_count: String(e.linked_count || 0),
               date_earliest: e.date_earliest || '',
-              date_latest: e.date_latest || ''
+              date_latest: e.date_latest || '',
+              thin: e.thin ? 'true' : ''
             }
           })
         }));
@@ -1314,7 +1315,10 @@ class EntityExplorer {
     const linkedCountRaw = hit.meta.linked_count || hit.meta.count || '';
     const linkedCount = parseInt(linkedCountRaw, 10) || 0;
 
-    if (primaryFunction || linkedCount > 0) {
+    // A record known only from a relation is marked «Ficha breve»
+    const thinLabel = hit.meta.thin === 'true' ? this._i18n.thinLabel : '';
+
+    if (primaryFunction || linkedCount > 0 || thinLabel) {
       const row2 = document.createElement('div');
       row2.style.marginTop = '2px';
 
@@ -1334,6 +1338,14 @@ class EntityExplorer {
         countSpan.className = 'entity-result-doccount';
         countSpan.textContent = this._plural(this._i18n.resultDocCount, linkedCount);
         row2.appendChild(countSpan);
+      }
+
+      if (thinLabel) {
+        if (primaryFunction || linkedCount > 0) row2.appendChild(document.createTextNode(' \u00B7 '));
+        const thinSpan = document.createElement('span');
+        thinSpan.className = 'entity-result-doccount';
+        thinSpan.textContent = thinLabel;
+        row2.appendChild(thinSpan);
       }
 
       item.appendChild(row2);

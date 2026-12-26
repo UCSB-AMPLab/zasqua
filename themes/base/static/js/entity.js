@@ -1115,7 +1115,7 @@ document.addEventListener('DOMContentLoaded', async function() {
       var code = newEntities[i];
       var rec = index.get(code);
       if (!rec) continue;
-      var label = rec.display_name || code;
+      var label = rec.qualified_name || rec.display_name || code;
       var eType = rec.entity_type || 'person';
       var linkedCount = rec.linked_description_count != null
         ? rec.linked_description_count : 0;

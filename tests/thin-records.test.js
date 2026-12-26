@@ -121,9 +121,10 @@ function prepare(dir) {
   const exp = path.join(dir, 'exports');
   const entities = JSON.parse(fs.readFileSync(path.join(exp, 'entities.json'), 'utf8'));
   entities.push(
-    { entity_code: 'ne-smoke-k1', display_name: 'Pedro Gil', entity_type: 'person' },
+    { entity_code: 'ne-smoke-k1', display_name: 'Pedro Gil', qualified_name: '  ', entity_type: 'person' },
     { entity_code: 'ne-smoke-t1', display_name: 'Juana', entity_type: 'person', known_only_from_relation: true },
-    { entity_code: 'ne-smoke-t2', display_name: 'Francisco López', entity_type: 'person', known_only_from_relation: true },
+    { entity_code: 'ne-smoke-t2', display_name: 'Francisco', qualified_name: 'Francisco, hijo de Pedro Gil', entity_type: 'person', known_only_from_relation: true },
+    { entity_code: 'ne-smoke-t5', display_name: 'Leonor Vela', entity_type: 'person', known_only_from_relation: true },
     { entity_code: 'ne-smoke-t3', display_name: 'Mayor García', entity_type: 'person', known_only_from_relation: true },
   );
   fs.writeFileSync(path.join(exp, 'entities.json'), JSON.stringify(entities));
@@ -149,6 +150,9 @@ function prepare(dir) {
     link('ne-smoke-t1', 'spouse', { related_to: 'ne-smoke-k1' }),
     link('ne-smoke-t2', 'child', { related_to: 'ne-smoke-k1' }),
     link('ne-smoke-t2', 'child', { related_to: 'ne-smoke-k1', reference_code: 'co-smoke-x001', title: 'Second' }),
+    // Two relations in two descriptions
+    link('ne-smoke-t5', 'spouse', { related_to: 'ne-smoke-t2' }),
+    link('ne-smoke-t5', 'child', { related_to: 'ne-smoke-t1', reference_code: 'co-smoke-x001', title: 'Second' }),
     link('ne-smoke-t3', 'creator'),
     // A link whose entity has no record
     link('ne-smoke-none', 'creator'),
@@ -194,11 +198,11 @@ describe('a site with people known only from a relation', () => {
     expect(codes).toContain('ne-smoke-t2');
     expect(codes.filter(c => /t[134]$/.test(c))).toEqual([]);
     expect(json('public', 'data', 'doc-entities', 'ne-smoke-k1.json')[SLUG]).not.toContain('ne-smoke-none');
-    expect(json('public', 'data', 'doc-entities', 'ne-smoke-k1.json')[SLUG].filter(c => /-t\d$/.test(c))).toEqual(['ne-smoke-t2']);
+    expect(json('public', 'data', 'doc-entities', 'ne-smoke-k1.json')[SLUG].filter(c => /-t\d$/.test(c))).toEqual(['ne-smoke-t2', 'ne-smoke-t5']);
     const shard = json('assets', 'hugo-data', json('assets', 'hugo-data', 'descriptions-index.json')[SLUG].replace(/^/, 'descriptions/'));
     const filter = FIELD_MAP.descriptions.filters(shard.find(d => d.reference_code === SLUG)).entidad;
     expect(filter).toContain('ne-smoke-k1');
-    expect(filter.filter(c => /-t\d$/.test(c))).toEqual(['ne-smoke-t2']);
+    expect(filter.filter(c => /-t\d$/.test(c))).toEqual(['ne-smoke-t2', 'ne-smoke-t5']);
   });
 
   it('names them without a link on the description page, in rows, phrases and folds', () => {
@@ -207,7 +211,7 @@ describe('a site with people known only from a relation', () => {
     expect(html).toMatch(/<span class="?entity-link-name"?>Juana<\/span>/);
     expect(html).toMatch(/<span class="?entity-link-name"?>Mayor García<\/span>/);
     expect(html).toMatch(/<span class="?entity-link-relation"?>spouse of Juana<\/span>/);
-    expect(html).toMatch(/parent of <a href="?\/ne-smoke-t2\/"?>Francisco López<\/a>/);
+    expect(html).toMatch(/parent of <a href="?\/ne-smoke-t2\/"?>Francisco<\/a>/);
     expect(html).toContain('Testigo Breve');
     expect(html).toMatch(/<a href="?\/ne-smoke-w1\/"?>Testigo 1<\/a>/);
   });
@@ -218,6 +222,42 @@ describe('a site with people known only from a relation', () => {
     expect(html).not.toContain('/ne-smoke-t1/');
     const rows = json('public', 'data', 'entity-links', 'ne-smoke-k1.json');
     expect(rows.map(r => [r.related_to, r.related_no_page])).toEqual([['ne-smoke-t1', true], ['ne-smoke-t2', undefined]]);
+  });
+
+  it('opens the page of the one with a single relation with that relation', () => {
+    const html = readPage(dir, 'ne-smoke-t2');
+    expect(html).toMatch(/In the archive, this person is known only as <span>child of <a href="?\/ne-smoke-k1\/"?>Pedro Gil<\/a><\/span>\./);
+    // The qualified name where the person stands alone, the bare one as the name field
+    expect(html).toMatch(/<title>Francisco, hijo de Pedro Gil \|/);
+    expect(html).toMatch(/<h1[^>]*>Francisco, hijo de Pedro Gil<\/h1>/);
+    expect(html).toMatch(/<span>Francisco, hijo de Pedro Gil<\/span>/);
+    expect(html).toMatch(/<span class="?detail-value"?>Francisco<\/span>/);
+  });
+
+  it('refers to the relations when there are several, and says nothing on other pages', () => {
+    expect(readPage(dir, 'ne-smoke-t5')).toContain('In the archive, this person is known only through the relations listed on this page.');
+    expect(readPage(dir, 'ne-smoke-k1')).not.toContain('entity-thin-notice');
+  });
+
+  it('marks the record and its name in the index and the entity search', () => {
+    const index = json('public', 'data', 'entity-index.json');
+    expect(index.find(e => e.entity_code === 'ne-smoke-t2')).toMatchObject({ thin: true, display_name: 'Francisco', qualified_name: 'Francisco, hijo de Pedro Gil' });
+    expect(index.find(e => e.entity_code === 'ne-smoke-k1')).not.toHaveProperty('thin');
+    const records = json('assets', 'hugo-data', 'entities.json');
+    const t2 = records.find(e => e.entity_code === 'ne-smoke-t2');
+    expect(FIELD_MAP.entities.meta(t2)).toMatchObject({ title: 'Francisco, hijo de Pedro Gil', thin: 'true' });
+    expect(FIELD_MAP.entities.content(t2)).toBe('Francisco Francisco, hijo de Pedro Gil');
+    expect(FIELD_MAP.entities.meta(records.find(e => e.entity_code === 'ne-smoke-k1'))).not.toHaveProperty('thin');
+  });
+
+  it('sorts the entity search by the name it shows, and reads a blank qualified name as none', () => {
+    const records = json('assets', 'hugo-data', 'entities.json');
+    const t2 = records.find(e => e.entity_code === 'ne-smoke-t2');
+    expect(FIELD_MAP.entities.sort(t2).name).toBe('Francisco, hijo de Pedro Gil');
+    const k1 = records.find(e => e.entity_code === 'ne-smoke-k1');
+    expect(k1).not.toHaveProperty('qualified_name');
+    expect(FIELD_MAP.entities.meta(k1).title).toBe('Pedro Gil');
+    expect(readPage(dir, 'ne-smoke-k1')).toMatch(/<h1[^>]*>\s*Pedro Gil/);
   });
 
   it('writes no EAC-CPF file for them', () => {

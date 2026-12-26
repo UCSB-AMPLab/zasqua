@@ -36,7 +36,8 @@
  *     generate-content for the entity page)
  *
  * Each entity in entity-index.json carries its `gender` when one is
- * recorded and its `relation_count` when it has relations: the number of
+ * recorded, its `qualified_name` when the export gives one, `thin: true`
+ * when it is known only from a relation, and its `relation_count` when it has relations: the number of
  * lines, one per relation role and other party, that the Relaciones
  * section of its page lists. The explorer reads both for the relation
  * lines and the tooltips.
@@ -338,6 +339,9 @@ async function runGuardedMain(instanceRoot) {
       // Only when recorded, so the index grows by what the data carries;
       // the explorer reads gender for the relation phrase's form
       ...(e.gender ? { gender: e.gender } : {}),
+      // The name for where the person stands alone, «Juana, hija de …»
+      ...(typeof e.qualified_name === 'string' && e.qualified_name.trim() ? { qualified_name: e.qualified_name.trim() } : {}),
+      ...(e.known_only_from_relation === true ? { thin: true } : {}),
       ...((relationsByEntity[e.entity_code] || []).length
         ? { relation_count: relationsByEntity[e.entity_code].length } : {}),
     }));

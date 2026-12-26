@@ -553,7 +553,9 @@ linked to at least two distinct descriptions. Change the number in `[params]`:
   thin_record_min_descriptions = 3
 ```
 
-`0` gives every record a page. A person below the number is still named on the
+`0` gives every record a page. The page opens with a line saying how the
+archive knows the person, and their card in the explorer reads "Brief record".
+A person below the number is still named on the
 descriptions they are linked to and in other people's relations, in plain text.
 They are not in the entities explorer, its graph or its search, and `zasqua eac`
 writes no record for them. Records without the mark always have a page.

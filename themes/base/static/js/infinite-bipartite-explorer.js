@@ -161,7 +161,7 @@
     this.shardCache = new Map();   // entityCode -> links array
     this.docEntitiesShards = new Set(); // focal codes whose sidecar has been merged
     this.docEntitiesMap = new Map();    // refCode -> [entityCodes] (merged across focals)
-    this.entityMeta = new Map();   // entityCode -> {label, entity_type, linked_count, gender, relation_count}
+    this.entityMeta = new Map();   // entityCode -> {label, name, entity_type, linked_count, gender, thin, relation_count}
     this.entityIndexPromise = null; // memoized fetch of /data/entity-index.json
     this.entityIndexMap = null;     // entity_code -> index record (built once)
     // Focal doc → aggregated role set. The entity-links shard format is
@@ -245,7 +245,8 @@
     var lines = documentRelationLines(shard, referenceCode);
     if (!lines.length) return '';
     var meta = this.entityMeta.get(focal) || {};
-    var focalName = meta.label || focal;
+    // The bare name: a qualified one would hold a relation phrase itself
+    var focalName = meta.name || meta.label || focal;
     var html = '';
     var self = this;
     lines.slice(0, MAX_DOC_RELATIONS).forEach(function (line) {
@@ -1033,7 +1034,11 @@
   function metaFromRecord(entityCode, rec) {
     var meta = { label: entityCode, entity_type: 'person', linked_count: 0 };
     if (rec) {
-      if (rec.display_name) meta.label = rec.display_name;
+      // `label` names the node, where the person stands alone; `name` is
+      // for phrases about them
+      if (rec.display_name) meta.label = meta.name = rec.display_name;
+      if (rec.qualified_name) meta.label = rec.qualified_name;
+      if (rec.thin) meta.thin = true;
       if (rec.entity_type) meta.entity_type = rec.entity_type;
       if (rec.linked_description_count != null) {
         meta.linked_count = rec.linked_description_count;
@@ -1144,7 +1149,8 @@
           entity_code: id,
           label: node.label || meta.label || id,
           entity_type: node.entity_type || meta.entity_type || 'person',
-          linked_count: node.linked_count || meta.linked_count || 0
+          linked_count: node.linked_count || meta.linked_count || 0,
+          thin: !!meta.thin
         });
       }
     });
@@ -1642,8 +1648,10 @@
         }
 
         if (visible && hasQuery) {
+          // Pagefind has both names of a person with a qualified one
           var label = (node.label || '').toLowerCase();
-          if (label.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
+          var name = ((self.entityMeta.get(node.id) || {}).name || '').toLowerCase();
+          if (label.indexOf(query) === -1 && name.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
             visible = false;
           }
         }

@@ -174,6 +174,21 @@ function highlighted(meta, shard) {
   return wrap ? wrap.children.filter(c => c.className === 'selected-entity-relation').map(r => r.children.map(c => c.textContent).join('')) : null;
 }
 
+describe('a result card', () => {
+  const doc = { ...fakeDocument, createTextNode: text => ({ textContent: text, children: [] }) };
+  const Explorer = new Function('document', `${RELATIONS}\n${EXPLORER}\nreturn EntityExplorer;`)(doc);
+  const flat = n => (n.textContent || '') + (n.children || []).map(flat).join('');
+  const render = meta => flat(Explorer.prototype.renderResultCard.call({
+    _i18n: { thinLabel: 'Ficha breve', resultDocCount: {} }, entityTypeLabels: { person: 'Persona' },
+    _plural: (dict, n) => `Asociado a ${n} documentos`,
+  }, { url: '/ne-1/', meta: { title: 'Francisco López', entity_type: 'person', linked_count: '2', ...meta } }));
+
+  it('marks a record known only from a relation', () => {
+    expect(render({ thin: 'true' })).toBe('Francisco LópezPersonaAsociado a 2 documentos · Ficha breve');
+    expect(render({})).toBe('Francisco LópezPersonaAsociado a 2 documentos');
+  });
+});
+
 describe('the selected-entity card', () => {
   it('names a person without a page in plain text', () => {
     const { wrap, selected } = card([
@@ -313,6 +328,17 @@ describe('the graph controller', () => {
     expect((await g.fetchEntityMeta('ne-1')).label).toBe('ne-1');
     expect(g.entityMeta.has('ne-1')).toBe(false);
     expect(await g.fetchEntityMeta('ne-1')).toMatchObject({ label: 'María de Monsalve', gender: 'female', relation_count: 1 });
+  });
+
+  it('names a node by the qualified name, and a phrase about the person by the bare one', async () => {
+    const g = graph(GRAPH_I18N, { fetch: () => jsonResponse([
+      { entity_code: 'ne-1', display_name: 'Juana', qualified_name: 'Juana, hija de Ana de Lugo', entity_type: 'person', linked_description_count: 2, thin: true },
+    ]) });
+    expect(await g.fetchEntityMeta('ne-1')).toMatchObject({ label: 'Juana, hija de Ana de Lugo', name: 'Juana', thin: true });
+    g.focalEntityCode = 'ne-1';
+    g.shardCache.set('ne-1', [rel('d1', 'spouse', 'ne-2', 'Gómez')]);
+    g.showDocumentHoverTooltip({ reference_code: 'd1', title: 'Juicio' });
+    expect(g.tooltipEl.innerHTML).toContain('>Juana, cónyuge de Gómez<');
   });
 
   it('gives a document tooltip a role without forms by its standalone label, marked with its language', () => {
@@ -576,6 +602,16 @@ describe('the graph controller', () => {
     g.entityIndexMap = new Map([['ne-C', { entity_code: 'ne-C', display_name: 'Colegio', entity_type: 'corporate_body' }]]);
     g._focusMeta('ne-C');
     expect(g.graphNodes.get('ne-C')._visible).toBe(false);
+  });
+
+  it('finds a node by the bare name as well as the qualified one', () => {
+    const g = graph(GRAPH_I18N, {});
+    g.graphNodes.set('ne-Y', { id: 'ne-Y', type: 'entity', label: 'Isabel, hija de Ana', entity_type: 'person' });
+    g.entityMeta.set('ne-Y', { label: 'Isabel, hija de Ana', name: 'Ysabel' });
+    for (const [query, visible] of [['ysabel', true], ['hija de', true], ['pedro', false]]) {
+      g.applyFilters({ entityTypes: new Set(), searchQuery: query });
+      expect(g.graphNodes.get('ne-Y')._visible).toBe(visible);
+    }
   });
 
   it('applies the filters again once a refocus has drawn its entity', async () => {

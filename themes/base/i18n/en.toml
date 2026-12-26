@@ -185,6 +185,7 @@ cardEyebrow = "Selected entity"
 cardLink = "View full record →"
 cardRelations = "Relations"
 cardRelationsAll = "See all on the record"
+thinLabel = "Brief record"
 deselect = "Deselect entity"
 searchPlaceholder = "Search entities..."
 searchAria = "Search entities"
@@ -479,6 +480,10 @@ other = "linked documents"
 [entity.relationDocs]
 one = "{count} description"
 other = "{count} descriptions"
+
+[entity.thinNotice]
+one = "In the archive, this person is known only as {relation}."
+other = "In the archive, this person is known only through the relations listed on this page."
 
 [entity.relationDocsAll]
 one = "See all {count} descriptions"

@@ -32,6 +32,7 @@
       "dbe_id": { "type": ["integer", "null"] },
       "modified_at": { "type": "string" },
       "known_only_from_relation": { "type": ["boolean", "null"], "description": "True for a person the archive knows only through a relation to someone else. The site builds no page for one linked to fewer distinct descriptions than [params].thin_record_min_descriptions (default 2)." },
+      "qualified_name": { "type": ["string", "null"], "description": "The name with what tells the person apart, for someone known only by a given name (\"Juana, hija de Ana de Lugo\"). Shown where the person stands alone; display_name is shown inside relation phrases and on description pages." },
       "former_codes": { "type": "array", "items": { "type": "string" } },
       "external_ids": { "type": "object", "description": "Identifiers of the record in external resources (authority files, gazetteers), keyed by resource key: a string, an integer from 0 to 9007199254740991 (a larger identifier must be written as a string), or null, which counts as absent. The site's list of external resources decides which keys are shown and where they link; keys it does not name are ignored.", "additionalProperties": { "type": ["string", "integer", "null"], "minimum": 0, "maximum": 9007199254740991 } }
     }

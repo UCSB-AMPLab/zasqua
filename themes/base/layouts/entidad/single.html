@@ -6,8 +6,8 @@
   content/entidad/_content.gotmpl.
 
   Structure:
-  - Breadcrumb: Inicio > Entidades > display_name
-  - detail-header with display_name + type badge + dates_of_existence
+  - Breadcrumb: Inicio > Entidades > name
+  - detail-header with the name (qualified_name when the record has one) + type badge + dates_of_existence
   - Two-column: Identification / Functions / History / External
     identifiers / Control / Reuse on the left; timeline + graph toggle on
     the right
@@ -52,9 +52,9 @@
   blob-only, no Spanish fallback. Spanish lives only in es.toml;
   en.toml mirrors.
 
-  Version: v1.7.0
+  Version: v1.8.0
 */}}
-{{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
+{{ define "title" }}{{ .Params.qualified_name | default .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
 
 {{/* Labels and role groups: bundled vocab with the export's vocabulary.json applied */}}
@@ -63,6 +63,10 @@
 {{ $typeLabel := index $vocab.entityTypes .Params.entity_type }}
 {{ if not $typeLabel }}{{ $typeLabel = .Params.entity_type }}{{ end }}
 
+{{/* The name where the person stands alone: the qualified name, «Juana,
+     hija de Ana de Lugo», when the record has one */}}
+{{ $standalone := .Params.qualified_name | default .Params.display_name }}
+
 {{/* Breadcrumb */}}
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <div class="container">
@@ -70,14 +74,14 @@
     <span class="breadcrumb-separator">&rsaquo;</span>
     <span>{{ i18n "entity.breadcrumbParent" }}</span>
     <span class="breadcrumb-separator">&rsaquo;</span>
-    <span>{{ .Params.display_name }}</span>
+    <span>{{ $standalone }}</span>
   </div>
 </nav>
 
 {{/* Header */}}
 <div class="detail-header">
   <div class="container">
-    <h1 class="detail-title font-sans font-semibold text-stone-900">{{ .Params.display_name }}</h1>
+    <h1 class="detail-title font-sans font-semibold text-stone-900">{{ $standalone }}</h1>
     <div class="detail-meta text-sm text-stone-500">
       <span class="level-badge">{{ $typeLabel }}</span>
       {{ with .Params.dates_of_existence }} &middot; {{ . }}{{ end }}
@@ -96,6 +100,8 @@
         {{/* Section: Identificacion */}}
         <div class="detail-section">
           <h3 class="font-semibold text-stone-400">{{ i18n "entity.sections.identification" }}</h3>
+
+          {{ partial "entity-thin-notice.html" . }}
 
           <div class="detail-field">
             <span class="detail-label">{{ i18n "entity.fields.name" }}</span>
