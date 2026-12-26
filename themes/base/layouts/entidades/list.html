@@ -25,8 +25,8 @@
   infinite-bipartite-explorer.js) carries its own data-role-labels and
   data-entity-type-labels (both from vocab.yaml, keyed by code) plus a
   data-i18n blob with the legend items, tooltip/expand strings, and
-  graph.* count strings (linkedDocs, docsMore, loadNextBatch, refocus,
-  overflowDocs) and the connectedTo {one,other} plural. The bipartite
+  graph.* count strings (docsMore, loadNextBatch, refocus, overflowDocs)
+  and the connectedTo and linkedDocs {one,other} plurals. The bipartite
   graph reads every string blob-only, no Spanish fallback.
 
   The single data-i18n blob is built by merging the shared chrome dict
@@ -47,7 +47,7 @@
   until it sets them, and the sentence introducing the examples is left
   out with them.
 
-  Version: v1.6.0
+  Version: v1.8.0
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 
@@ -113,7 +113,7 @@
              "viewportFilterLabel"  (i18n "entity.viewportFilterLabel")
              "viewportFilterActive" (i18n "entity.viewportFilterActive")
              "exploreAll"           (i18n "entity.exploreAll")
-             "linkedDocs"           (i18n "graph.linkedDocs")
+             "linkedDocs"           (dict "one" (i18n "graph.linkedDocs" 1) "other" (i18n "graph.linkedDocs" 2))
              "docsMore"             (i18n "graph.docsMore")
              "loadNextBatch"        (i18n "graph.loadNextBatch")
              "refocus"              (i18n "graph.refocus")
@@ -192,4 +192,4 @@
   <script src="/js/entity-explorer.js"></script>
   <script src="/js/entidades-wiring.js"></script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.0 */}}

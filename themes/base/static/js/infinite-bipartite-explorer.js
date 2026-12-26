@@ -163,10 +163,18 @@
 
   // graph.linkedDocs = "{count} documentos vinculados" (flat). Substitutes
   // the formatted count, or '?' when the count is unknown. Blob-only.
+  // graph.linkedDocs {one,other} — selects the CLDR form for the count
+  // and substitutes the {count} token; an unknown count prints "?" with
+  // the plural form. A plain string (an older bundle) is used as is.
   InfiniteBipartiteExplorer.prototype._linkedDocsLabel = function (count) {
-    var n = (count || count === 0) ? count : null;
-    var tpl = this._i18n.linkedDocs || '';
-    return tpl.replace('{count}', n === null ? '?' : count);
+    // The count can come from Pagefind meta as a string ("5").
+    if (typeof count === 'string' && count.trim() !== '') count = Number(count);
+    var known = typeof count === 'number' && isFinite(count);
+    var tpl = this._i18n.linkedDocs;
+    if (tpl && typeof tpl === 'object') {
+      tpl = (known ? tpl[this._pr.select(count)] : null) || tpl.other || '';
+    }
+    return String(tpl || '').replace('{count}', known ? count : '?');
   };
 
   // graph.connectedTo {one,other} — selects the CLDR form for n and
@@ -1512,4 +1520,4 @@
 
 })();
 
-// Version: v1.6.0
+// Version: v1.8.0

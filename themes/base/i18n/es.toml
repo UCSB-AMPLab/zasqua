@@ -438,8 +438,11 @@ more = "más"
 docsMore = "{count} documentos más"
 loadNextBatch = "Haz clic para cargar el siguiente lote"
 refocus = "Seleccionar y desplegar vínculos"
-linkedDocs = "{count} documentos vinculados"
 overflowDocs = "+{count} documentos"
+
+[graph.linkedDocs]
+one = "{count} documento vinculado"
+other = "{count} documentos vinculados"
 
 [graph.connectedTo]
 one = "Conectado a {count} entidad más."

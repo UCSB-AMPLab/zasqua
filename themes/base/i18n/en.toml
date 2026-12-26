@@ -436,8 +436,11 @@ more = "more"
 docsMore = "{count} more documents"
 loadNextBatch = "Click to load the next batch"
 refocus = "Select and expand links"
-linkedDocs = "{count} linked documents"
 overflowDocs = "+{count} documents"
+
+[graph.linkedDocs]
+one = "{count} linked document"
+other = "{count} linked documents"
 
 [graph.connectedTo]
 one = "Connected to {count} more entity."
