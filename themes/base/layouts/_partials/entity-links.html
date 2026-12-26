@@ -12,10 +12,16 @@
   Each row: the name, linked to the entity page; a line with the person's
   roles in italics, separated by middle dots, each labelled from the
   vocabulary in the site language (the code itself when the vocabulary
-  has no label), each role code once. A relation link (one with
-  `related_to`) shows its relation role's standalone label from
-  vocabulary.json `relation_roles`, or its code when there is none; the relation
-  phrase that names the other person is not built here; the names and roles as written in the document, when
+  has no label), each role code once, then the person's relations, one per
+  relation role and other party. A relation link (one with `related_to`)
+  reads "{form} {connector} {name}": the label form for the row person's
+  gender (vocab.relationForms; `unrecorded` when the person has none), the
+  connector, and the other party's display name linked to their page, all
+  from vocabulary.json `relation_roles` in one language. In Spanish "de El"
+  is contracted to "del". The forms are stored in lowercase and printed as
+  stored. A relation whose code has no forms, or whose other party has no
+  name, shows the standalone label (vocab.relationRoles) or the code, in
+  italics like a role but in its place among the relations; the names and roles as written in the document, when
   the enrichment kept any; the honorifics; one line per declared link
   attribute with a value, in the vocabulary's order, the deployment's
   label then the values as written; and the notes.
@@ -80,23 +86,54 @@
     {{ $p := .p }}
     <div class="entity-link-row">
       <a class="entity-link-name" href="/{{ $p.entity_code }}/">{{ $p.display_name }}</a>
-      {{/* One entry per document role code and per relation role code */}}
+      {{/* The document roles, one per code, then the relation phrases, one
+           per role and other party, each in link order */}}
       {{ $seen := slice }}
       {{ $labels := slice }}
+      {{ $phrases := slice }}
       {{ range $p.links }}
-        {{ $kind := cond (ne .related_to nil) "r" "d" }}
-        {{ $id := printf "%s:%s" $kind .role }}
-        {{ if and .role (not (in $seen $id)) }}
-          {{ $seen = $seen | append $id }}
-          {{ $label := dict "text" (index $vocab.roles .role | default .role) "lang" "" }}
-          {{ if eq $kind "r" }}{{ $label = index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}{{ end }}
-          {{ $labels = $labels | append $label }}
+        {{ if not .role }}{{ continue }}{{ end }}
+        {{ if eq .related_to nil }}
+          {{ $id := printf "d:%s" .role }}
+          {{ if not (in $seen $id) }}
+            {{ $seen = $seen | append $id }}
+            {{ $labels = $labels | append (dict "text" (index $vocab.roles .role | default .role) "lang" "") }}
+          {{ end }}
+        {{ else }}
+          {{ $id := printf "r:%q:%q" .role .related_to }}
+          {{ if not (in $seen $id) }}
+            {{ $seen = $seen | append $id }}
+            {{ $forms := index $vocab.relationForms .role }}
+            {{ if and $forms .related_name }}
+              {{ $form := $forms.unrecorded }}
+              {{ with $p.gender }}{{ with index $forms.byGender . }}{{ $form = . }}{{ end }}{{ end }}
+              {{ $phraseLang := $forms.lang | default site.Language.Lang }}
+              {{ $connector := $forms.connector }}
+              {{ $name := .related_name }}
+              {{/* Spanish contracts "de El" to "del" */}}
+              {{ if and (eq (index (split (lower $phraseLang) "-") 0) "es") (eq $connector "de") (hasPrefix $name "El ") }}
+                {{ $connector = "del" }}{{ $name = strings.TrimPrefix "El " $name }}
+              {{ end }}
+              {{ $phrases = $phrases | append (dict "form" $form "connector" $connector "name" $name "code" .related_to "lang" $forms.lang) }}
+            {{ else }}
+              {{ $l := index $vocab.relationRoles .role | default (dict "text" .role "lang" "") }}
+              {{ $phrases = $phrases | append (dict "form" $l.text "lang" $l.lang) }}
+            {{ end }}
+          {{ end }}
         {{ end }}
       {{ end }}
-      {{ with $labels }}
+      {{ if or $labels $phrases }}
         <div class="entity-link-roles">
-          {{- range $i, $l := . -}}
+          {{- range $i, $l := $labels -}}
             {{ if $i }}<span class="sep" aria-hidden="true">·</span>{{ end }}<span class="entity-link-role"{{ with $l.lang }} lang="{{ . }}"{{ end }}>{{ $l.text }}</span>
+          {{- end -}}
+          {{- range $i, $r := $phrases -}}
+            {{ if or $i $labels }}<span class="sep" aria-hidden="true">·</span>{{ end }}
+            {{- if $r.code -}}
+              <span class="entity-link-relation"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}{{ with $r.connector }} {{ . }}{{ end }} <a href="/{{ $r.code }}/">{{ $r.name }}</a></span>
+            {{- else -}}
+              <span class="entity-link-role"{{ with $r.lang }} lang="{{ . }}"{{ end }}>{{ $r.form }}</span>
+            {{- end -}}
           {{- end -}}
         </div>
       {{ end }}

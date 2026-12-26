@@ -83,6 +83,24 @@ describe('enrichEntityLinks', () => {
     expect(p.entity_code).toBe('ne-1');
   });
 
+  it('names the other party of a relation from the same description, and carries the gender', () => {
+    const [juana, ana] = enrich([
+      one([{ role: 'enslaved', related_to: 'ne-2' }, { role: 'enslaved', related_to: 'ne-9' }], { gender: 'female' }),
+      { code: 'ne-2', display_name: 'Ana de Lugo', entity_type: 'person', links: [{ role: 'creator' }] },
+    ]);
+    expect(juana.links[0]).toMatchObject({ role: 'enslaved', related_to: 'ne-2', related_name: 'Ana de Lugo' });
+    // A party not linked to the description has no name to show.
+    expect(juana.links[1].related_name).toBeUndefined();
+    expect(juana.gender).toBe('female');
+    expect(ana.gender).toBeNull();
+    expect(ana.links[0].related_name).toBeUndefined();
+    const [x] = enrich([
+      one([{ role: 'enslaved', related_to: 'ne-3' }]),
+      { code: 'ne-3', display_name: '   ', entity_type: 'person', links: [{ role: 'creator' }] },
+    ]);
+    expect(x.links[0].related_name).toBeUndefined();
+  });
+
   it('shows a name as written only when it differs after folding (rule b)', () => {
     const [p] = enrich([one([
       { role: 'mentioned', name_as_recorded: 'Sancho Ramirez de Figueredo' },

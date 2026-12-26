@@ -13,9 +13,14 @@
  *
  * What a row shows, per person:
  *
+ *   - `gender`: the person's gender code, or null when not recorded; the
+ *     template picks the relation label's form by it.
  *   - `links`: every link, in export order, with its role and, for a
- *     relation, `related_to`, `relation_certainty` and the relation
- *     role's `group`, plus `attribution_certainty`. A link with `related_to` is a relation
+ *     relation, `related_to`, the other party's display name
+ *     (`related_name`, taken from the people linked to the same
+ *     description, where the export always puts the other party),
+ *     `relation_certainty` and the relation role's `group`, plus
+ *     `attribution_certainty`. A link with `related_to` is a relation
  *     whatever its role code, since some codes are both document roles
  *     and relation roles.
  *   - `as_recorded`: the names as written that differ from the display
@@ -193,6 +198,10 @@ function personRecord(entry, index, ctx) {
     const out = { role };
     if (link.related_to) {
       out.related_to = link.related_to;
+      // The other party is always linked to the same description.
+      const other = ctx.peopleInDescription && ctx.peopleInDescription.get(link.related_to);
+      const otherName = other && other.display_name ? String(other.display_name).trim() : '';
+      if (otherName) out.related_name = otherName;
       const group = ctx.relationGroups.get(role);
       if (group) {
         out.group = group;
@@ -242,6 +251,7 @@ function personRecord(entry, index, ctx) {
     entity_code: entry.code,
     display_name: entry.display_name,
     entity_type: entry.entity_type,
+    gender: typeof entry.gender === 'string' && entry.gender ? entry.gender : null,
     roles,
     links: outLinks,
     as_recorded,
@@ -265,7 +275,9 @@ function personRecord(entry, index, ctx) {
  */
 function enrichEntityLinks(referenceCode, descEntityLookup, ctx) {
   const raw = descEntityLookup[referenceCode] || [];
-  const people = raw.map((entry, index) => personRecord(entry, index, ctx));
+  const peopleInDescription = new Map(raw.map(entry => [entry.code, entry]));
+  const local = { ...ctx, peopleInDescription };
+  const people = raw.map((entry, index) => personRecord(entry, index, local));
   const bareByRole = new Map();
   for (const p of people) {
     if (!p.bare) continue;

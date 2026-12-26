@@ -1201,6 +1201,21 @@
     @apply text-stone-500;
   }
 
+  .entity-link-relation {
+    @apply text-stone-700;
+  }
+
+  .entity-link-relation a {
+    @apply text-stone-900;
+    text-decoration: underline;
+    text-decoration-color: var(--color-stone-300);
+    text-underline-offset: 2px;
+  }
+
+  .entity-link-relation a:hover {
+    color: var(--color-primary-light);
+  }
+
   .entity-link-roles .sep,
   .entity-link-meta .sep,
   .entity-link-more > summary .sep {

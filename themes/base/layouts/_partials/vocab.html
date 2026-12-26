@@ -19,6 +19,16 @@
           `relation_roles` (the `alone` form, else `unrecorded`), resolved
           per language as lang-field.html does. Codes without either form
           are left out.
+    relationForms
+        — a map of relation role code (lowercase) to {byGender,
+          unrecorded, connector, lang}: the forms a relation phrase is
+          built from ("{form} {connector} {name}"). `byGender` maps each
+          gender code vocabulary.json `genders` declares (female and male
+          when it declares none) to its form, the `unrecorded` one when
+          blank. All come from one language, the one lang-field.html picks
+          for `unrecorded`; `lang` is that language when it is not the
+          site's, else "". Codes without an `unrecorded` form in any
+          language are left out.
     linkAttributes
         — an ordered list of {key, label, lang}: the link attributes the export
           declares in vocabulary.json `link_attributes`, which the
@@ -217,6 +227,45 @@
   {{ if and $code $resolved.text }}{{ $relationRoles = merge $relationRoles (dict $code $resolved) }}{{ end }}
 {{ end }}
 
+{{/* Relation roles: every label form and the connector, in one language.
+     The language is the one lang-field.html picks for the `unrecorded`
+     form; the gendered forms and the connector are taken from the same
+     language, so a phrase never mixes two. The gendered forms are those of
+     the gender codes vocabulary.json `genders` declares (female and male
+     when it declares none); a blank one falls back to `unrecorded`. A
+     connector given as a plain string, not per language, is used only when
+     the forms are in the site language. */}}
+{{ $genderCodes := slice }}
+{{ range index $export "genders" }}{{ with .code }}{{ $genderCodes = $genderCodes | append (printf "%v" .) }}{{ end }}{{ end }}
+{{ if not $genderCodes }}{{ $genderCodes = slice "female" "male" }}{{ end }}
+{{ $relationForms := dict }}
+{{ range index $export "relation_roles" }}
+  {{ $code := "" }}
+  {{ with .code }}{{ $code = lower (printf "%v" .) }}{{ end }}
+  {{ $unrecorded := dict }}
+  {{ range $lang, $byLang := .label }}
+    {{ if reflect.IsMap $byLang }}
+      {{ with strings.TrimSpace (printf "%v" (index $byLang "unrecorded" | default "")) }}{{ $unrecorded = merge $unrecorded (dict $lang .) }}{{ end }}
+    {{ end }}
+  {{ end }}
+  {{ $picked := partial "lang-field.html" $unrecorded }}
+  {{ if and $code $picked.text }}
+    {{ $lang := $picked.lang | default site.Language.Lang }}
+    {{ $byLang := index .label $lang }}
+    {{ $byGender := dict }}
+    {{ range $genderCodes }}
+      {{ $f := strings.TrimSpace (printf "%v" (index $byLang . | default "")) }}
+      {{ $byGender = merge $byGender (dict . ($f | default $picked.text)) }}
+    {{ end }}
+    {{ $connector := "" }}
+    {{ with .connector }}
+      {{ if reflect.IsMap . }}{{ $connector = strings.TrimSpace (printf "%v" (index . $lang | default "")) }}
+      {{ else if not $picked.lang }}{{ $connector = strings.TrimSpace (printf "%v" .) }}{{ end }}
+    {{ end }}
+    {{ $relationForms = merge $relationForms (dict $code (dict "byGender" $byGender "unrecorded" $picked.text "connector" $connector "lang" $picked.lang)) }}
+  {{ end }}
+{{ end }}
+
 {{/* Link attributes, in the export's order */}}
 {{ $attrs := slice }}
 {{ range $i, $a := index $export "link_attributes" }}
@@ -240,6 +289,7 @@
   "placeRoles"     ($s.Get "placeRoles")
   "roleGroupOrder" $roleGroupOrder
   "relationRoles"  $relationRoles
+  "relationForms"  $relationForms
   "linkAttributes" $linkAttributes
 ) }}
 

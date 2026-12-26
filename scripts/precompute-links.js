@@ -445,12 +445,16 @@ async function runGuardedMain(instanceRoot) {
       const entMap = descToEntities.get(refCode);
       if (!entMap.has(code)) {
         const ent = entityByCode.get(code);
-        entMap.set(code, {
+        const entry = {
           code,
           display_name: ent ? ent.display_name : code,
           entity_type: ent ? ent.entity_type : 'person',
           links: [],
-        });
+        };
+        // The gender code chooses the form of a relation label; null or
+        // absent means not recorded.
+        if (ent && typeof ent.gender === 'string' && ent.gender) entry.gender = ent.gender;
+        entMap.set(code, entry);
       }
       const person = entMap.get(code);
       person.links.push(compactLink(link, person.display_name));

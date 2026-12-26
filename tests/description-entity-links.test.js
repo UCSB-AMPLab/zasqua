@@ -52,6 +52,7 @@ function prepare(dir) {
   }
   entities.push({ entity_code: 'ne-smoke-k1', display_name: 'Mayor García', entity_type: 'person' });
   entities.push({ entity_code: 'ne-smoke-n1', display_name: 'Notario Humo', entity_type: 'person' });
+  entities.push({ entity_code: 'ne-smoke-v1', display_name: 'El Viejo', entity_type: 'person' });
   entities.push({ entity_code: 'ne-smoke-e1', display_name: 'Imprenta Humo', entity_type: 'corporate' });
   fs.writeFileSync(path.join(exp, 'entities.json'), JSON.stringify(entities), 'utf8');
 
@@ -68,6 +69,11 @@ function prepare(dir) {
     // In the scribe's group as a document role, but a relation here.
     link('ne-smoke-k1', 'witness', { related_to: 'ne-smoke-p1' }),
     link('ne-smoke-k1', 'scribe', { related_to: 'ne-smoke-p1' }),
+    // A relation whose other party is not linked to the description.
+    link('ne-smoke-k1', 'guardian', { related_to: 'ne-smoke-zz' }),
+    // Labelled only under a regional Spanish key: still contracts "de El".
+    link('ne-smoke-k1', 'heir', { related_to: 'ne-smoke-v1' }),
+    link('ne-smoke-v1', 'creator'),
     // Same group as the scribe, later in the export, but with a sequence.
     link('ne-smoke-n1', 'notary', { sequence: 1000000000 }),
     // Two codes the export labels alike.
@@ -86,6 +92,8 @@ function prepare(dir) {
     relation_roles: [
       { code: 'witness', group: 'kinship', inverse: 'witness', label: { en: { alone: ' ', unrecorded: 'fellow witness' } } },
       { code: 'scribe', group: 'kinship', inverse: 'scribe', label: { en: { female: 'sister scribe', male: 'brother scribe' } } },
+      { code: 'guardian', group: 'kinship', inverse: 'ward', label: { en: { unrecorded: 'guardian', alone: 'legal guardian' } } },
+      { code: 'heir', group: 'kinship', inverse: 'heir', connector: { 'es-CO': 'de' }, label: { 'es-CO': { unrecorded: 'heredera o heredero' } } },
     ],
     link_attributes: [
       { key: 'age', label: { es: 'Edad', en: null }, order: 0 },
@@ -110,40 +118,49 @@ describe('description page, people and entities', () => {
 
   const text = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const rows = () => section.split('<details')[0].split(/<div class="?entity-link-row"?>/).slice(1);
+  // The row whose own name links to the code; relation phrases on other
+  // rows link to it too.
+  const isRow = code => r => new RegExp(`^\\s*<a class="?entity-link-name"? href="?/${code}/`).test(r);
 
   it('gives a person one row with each role once, labelled from the vocabulary', () => {
-    const pedro = rows().find(r => r.includes('/ne-smoke-p1/'));
-    expect(rows().filter(r => r.includes('/ne-smoke-p1/'))).toHaveLength(1);
+    const pedro = rows().find(isRow('ne-smoke-p1'));
+    expect(rows().filter(isRow('ne-smoke-p1'))).toHaveLength(1);
     expect(text(pedro.match(/entity-link-roles"?>([\s\S]*?)<\/div>/)[1])).toBe('Creator · Claimant');
   });
 
   it('shows the name as written that differs and hides the role as written that repeats the role', () => {
-    const pedro = text(rows().find(r => r.includes('/ne-smoke-p1/')));
+    const pedro = text(rows().find(isRow('ne-smoke-p1')));
     expect(pedro).toContain('As written in the document: Pedro Umo');
     expect(pedro).not.toMatch(/Don Pedro Humo.*As written.*Don Pedro Humo/);
     expect(pedro).not.toMatch(/«?plaintiff»?/);
   });
 
   it('shows the honorific, the declared attributes in order and the note', () => {
-    const pedro = text(rows().find(r => r.includes('/ne-smoke-p1/')));
+    const pedro = text(rows().find(isRow('ne-smoke-p1')));
     expect(pedro).toMatch(/don Edad 40 Occupation tratante; mercader Residence vecino de Tunja Pide por su mujer\./);
     expect(pedro).not.toMatch(/\bx\b/);
-    expect(rows().find(r => r.includes('/ne-smoke-p1/'))).toMatch(/<span class="?entity-link-attr-label"? lang="?es"?>Edad<\/span>/);
+    expect(rows().find(isRow('ne-smoke-p1'))).toMatch(/<span class="?entity-link-attr-label"? lang="?es"?>Edad<\/span>/);
   });
 
   it('labels a relation link from the relation roles, not the document roles', () => {
-    const k = rows().find(r => r.includes('/ne-smoke-k1/'));
-    expect(text(k.match(/entity-link-roles"?>([\s\S]*?)<\/div>/)[1])).toBe('fellow witness · scribe');
+    const k = rows().find(isRow('ne-smoke-k1'));
+    // `witness` has forms, so it reads as a phrase naming the other party;
+    // `scribe` has no `unrecorded` form, so it falls back to its code;
+    // `guardian` names nobody linked here, so it shows its `alone` label.
+    // Each stays in its place among the relations.
+    const line = k.match(/entity-link-roles"?>([\s\S]*?)<\/div>/)[1];
+    expect(text(line)).toBe('fellow witness Don Pedro Humo · scribe · legal guardian · heredera o heredero del Viejo');
+    expect(line).toMatch(/<span class="?entity-link-relation"? lang="?es-CO"?>heredera o heredero del <a/);
   });
 
   it('shows two role codes with the same label', () => {
-    const press = rows().find(r => r.includes('/ne-smoke-e1/'));
+    const press = rows().find(isRow('ne-smoke-e1'));
     expect(text(press.match(/entity-link-roles"?>([\s\S]*?)<\/div>/)[1])).toBe('Publisher · Publisher');
   });
 
   it('orders rows by role group, a relation in its own group, then sequence, then export order', () => {
     const order = rows().map(r => (r.match(/\/(ne-smoke-[a-z0-9]+)\//) || [])[1]);
-    expect(order).toEqual(['ne-smoke-k1', 'ne-smoke-p1', 'ne-smoke-e1', 'ne-smoke-n1', 'ne-smoke-c1']);
+    expect(order).toEqual(['ne-smoke-k1', 'ne-smoke-p1', 'ne-smoke-v1', 'ne-smoke-e1', 'ne-smoke-n1', 'ne-smoke-c1']);
   });
 
   it('lists bare rows beyond the threshold in one closed fold', () => {
