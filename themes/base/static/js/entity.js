@@ -51,7 +51,7 @@
  * cards use, document-relations.js, relation-paths.js and
  * relation-panel.js.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 // Render-time vocabulary read from data attributes on #entity-intro
@@ -406,6 +406,8 @@ document.addEventListener('DOMContentLoaded', async function() {
   // State
   var activeRoles = new Set();
   var currentView = 'timeline';
+  // The template leaves the graph out when the entities_graph module is off
+  var hasGraph = !!document.getElementById('entity-graph-frame');
   var graphInstance = null;
 
   // Initial render
@@ -415,11 +417,18 @@ document.addEventListener('DOMContentLoaded', async function() {
   wireToggleButtons();
 
   // Auto-switch to graph if ?vista=red
-  if (new URLSearchParams(window.location.search).get('vista') === 'red') {
+  if (hasGraph && new URLSearchParams(window.location.search).get('vista') === 'red') {
     setTimeout(function() { switchView('graph'); }, 0);
   }
 
   // --- Intro sentence with view links ---
+
+  // intro-views:start
+  // The views the sentence links to, in order
+  function introViews(withGraph) {
+    return withGraph ? ['timeline', 'graph'] : ['timeline'];
+  }
+  // intro-views:end
 
   function buildIntro(allLinks) {
     var introEl = document.getElementById('entity-intro');
@@ -438,25 +447,18 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     introEl.innerHTML = text;
 
-    // "una línea de tiempo" link
-    var tlLink = document.createElement('button');
-    tlLink.type = 'button';
-    tlLink.className = 'entity-view-link active';
-    tlLink.textContent = _entityI18n.viewTimeline || '';
-    tlLink.dataset.view = 'timeline';
-    tlLink.addEventListener('click', function() { switchView('timeline'); });
-    introEl.appendChild(tlLink);
-
-    introEl.appendChild(document.createTextNode(', '));
-
-    // "una red" link
-    var graphLink = document.createElement('button');
-    graphLink.type = 'button';
-    graphLink.className = 'entity-view-link';
-    graphLink.textContent = _entityI18n.viewGraph || '';
-    graphLink.dataset.view = 'graph';
-    graphLink.addEventListener('click', function() { switchView('graph'); });
-    introEl.appendChild(graphLink);
+    // "una línea de tiempo" and "una red" links
+    var viewText = { timeline: _entityI18n.viewTimeline, graph: _entityI18n.viewGraph };
+    introViews(hasGraph).forEach(function(view, i) {
+      if (i) introEl.appendChild(document.createTextNode(', '));
+      var link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'entity-view-link' + (view === currentView ? ' active' : '');
+      link.textContent = viewText[view] || '';
+      link.dataset.view = view;
+      link.addEventListener('click', function() { switchView(view); });
+      introEl.appendChild(link);
+    });
 
     introEl.appendChild(document.createTextNode(_entityI18n.sep || ''));
 
@@ -1616,4 +1618,4 @@ function escapeHtml(str) {
             .replace(/"/g, '&quot;');
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

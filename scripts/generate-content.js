@@ -124,7 +124,7 @@
  * the script throws an actionable Error naming the module and the missing
  * path rather than letting a raw ENOENT stack escape.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 'use strict';
@@ -567,6 +567,9 @@ async function main() {
   // shards of an earlier, larger export must not stay in it.
   fs.rmSync(path.join(OUT_DIR, 'descriptions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, 'descriptions'), { recursive: true });
+  // The search index is built from these shards, so this is where `ocr = false`
+  // keeps the text off the site.
+  if (manifest.modules.ocr === false) for (const d of enrichedDescs) delete d.ocr_text;
   const sortedDescs = [...enrichedDescs].sort((a, b) => {
     const ra = a.repository_code || '_unknown';
     const rb = b.repository_code || '_unknown';
@@ -643,4 +646,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.8.0
+// Version: v1.8.1
