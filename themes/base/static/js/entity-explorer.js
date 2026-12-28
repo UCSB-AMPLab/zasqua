@@ -69,7 +69,7 @@
  * graph. The card reaches the graph through `graphSource`, set by
  * entidades-wiring.js.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 /**
@@ -239,6 +239,28 @@ function centuryRoman(num) {
 
 function centuryLabel(pattern, num) {
   return String(pattern || '{roman}').replace('{roman}', centuryRoman(num));
+}
+
+// Century N covers the years (N-1)*100+1 to N*100: XVIII is 1701 to 1800
+function centuryYears(num) {
+  return Array.from({ length: 100 }, (_, i) => String((num - 1) * 100 + 1 + i));
+}
+
+// The first decade of a hundred lies in two centuries: 1700 is in XVII and
+// 1701-1709 are in XVIII. These give the years of a decade, only those in
+// `century` when it is one of the two, and the century to put in the address,
+// null when the years are in both or the decade lies in one century.
+function decadeYears(base, century) {
+  const years = Array.from({ length: 10 }, (_, i) => base + i);
+  const inCentury = years.filter(y => Math.floor((y - 1) / 100) + 1 === century);
+  return (inCentury.length ? inCentury : years).map(String);
+}
+
+function decadeCentury(years) {
+  const nums = years.map(Number);
+  if (!nums.length || Math.floor(nums[0] / 10) % 10 !== 0) return null;
+  const centuries = new Set(nums.map(y => Math.floor((y - 1) / 100) + 1));
+  return centuries.size === 1 ? [...centuries][0] : null;
 }
 
 // Years Y run in century floor((Y-1)/100)+1 (1601-1700 is XVII), the
@@ -749,17 +771,11 @@ class EntityExplorer {
         this.state.dateFilter = { level: 'year', label: fechaValor, years: [fechaValor] };
       } else if (fechaNivel === 'decade') {
         const base = Math.floor(parseInt(fechaValor, 10) / 10) * 10;
-        const years = [];
-        for (let i = base; i < base + 10; i++) years.push(String(i));
+        const years = decadeYears(base, parseInt(params.get('fecha_siglo'), 10));
         this.state.dateFilter = { level: 'decade', label: `${base}s`, years };
       } else if (fechaNivel === 'century') {
         const num = parseInt(fechaValor, 10);
-        // Strict century span: century N covers years (N-1)*100+1 .. N*100
-        // (e.g. XVIII = 1701..1800), matching the indexer/date-tree convention.
-        const base = (num - 1) * 100 + 1;
-        const years = [];
-        for (let i = base; i < base + 100; i++) years.push(String(i));
-        this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years };
+        this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years: centuryYears(num) };
       }
     }
   }
@@ -786,6 +802,8 @@ class EntityExplorer {
         // years holds only the years in the index, so the first of them need
         // not be the first of the decade
         params.set('fecha_valor', String(Math.floor(parseInt(df.years[0], 10) / 10) * 10));
+        const century = decadeCentury(df.years);
+        if (century) params.set('fecha_siglo', String(century));
       } else if (df.level === 'century') {
         const firstYear = parseInt(df.years[0], 10);
         const centuryNum = Math.floor((firstYear - 1) / 100) + 1;
@@ -978,7 +996,10 @@ class EntityExplorer {
       // unknown years at query time).
       if (this.state.dateFilter && this.globalFilters && this.globalFilters.year) {
         const indexYears = new Set(Object.keys((this.globalFilters || {}).year || {}));
-        this.state.dateFilter.years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        const years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        // With none of its years in the index the filter finds nothing; left
+        // without years it would be no filter
+        if (years.length) this.state.dateFilter.years = years;
       }
 
       // Build Pagefind filters
@@ -2444,11 +2465,10 @@ class EntityExplorer {
       const decadeBase = Math.floor(year / 10) * 10;
 
       if (!centuries.has(centuryNum)) {
-        centuries.set(centuryNum, { decades: new Map(), total: 0, years: [] });
+        centuries.set(centuryNum, { decades: new Map(), total: 0 });
       }
       const century = centuries.get(centuryNum);
       century.total += count;
-      century.years.push(yearStr);
 
       if (!century.decades.has(decadeBase)) {
         century.decades.set(decadeBase, new Map());
@@ -2473,7 +2493,6 @@ class EntityExplorer {
       }
 
       const isCenturyActive = df && df.level === 'century' && df.label === centuryText;
-      const existingYears = centuryData.years;
 
       const li = document.createElement('li');
       const row = document.createElement('div');
@@ -2491,7 +2510,7 @@ class EntityExplorer {
       checkbox.checked = isCenturyActive;
       checkbox.addEventListener('change', () => {
         this.handleDateSelect(checkbox.checked ? {
-          level: 'century', label: centuryText, years: existingYears
+          level: 'century', label: centuryText, years: centuryYears(centuryNum)
         } : null);
       });
 
@@ -2526,7 +2545,6 @@ class EntityExplorer {
 
       for (const [decadeBase, yearsMap] of sortedDecades) {
         const decadeLabel = `${decadeBase}s`;
-        const decadeExistingYears = Array.from(yearsMap.keys());
 
         if (df && df.level === 'decade' && df.label !== decadeLabel) continue;
         if (df && df.level === 'year') {
@@ -2557,7 +2575,7 @@ class EntityExplorer {
         decadeCb.checked = isDecadeActive;
         decadeCb.addEventListener('change', () => {
           this.handleDateSelect(decadeCb.checked ? {
-            level: 'decade', label: decadeLabel, years: decadeExistingYears
+            level: 'decade', label: decadeLabel, years: decadeYears(decadeBase, centuryNum)
           } : null);
         });
 

@@ -46,7 +46,7 @@
  * empty-query landings, and tokenisation of `-term` tokens typed
  * directly into the search box all live in this file too.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 /**
@@ -166,6 +166,28 @@ function centuryRoman(num) {
 
 function centuryLabel(pattern, num) {
   return String(pattern || '{roman}').replace('{roman}', centuryRoman(num));
+}
+
+// Century N covers the years (N-1)*100+1 to N*100: XVIII is 1701 to 1800
+function centuryYears(num) {
+  return Array.from({ length: 100 }, (_, i) => String((num - 1) * 100 + 1 + i));
+}
+
+// The first decade of a hundred lies in two centuries: 1700 is in XVII and
+// 1701-1709 are in XVIII. These give the years of a decade, only those in
+// `century` when it is one of the two, and the century to put in the address,
+// null when the years are in both or the decade lies in one century.
+function decadeYears(base, century) {
+  const years = Array.from({ length: 10 }, (_, i) => base + i);
+  const inCentury = years.filter(y => Math.floor((y - 1) / 100) + 1 === century);
+  return (inCentury.length ? inCentury : years).map(String);
+}
+
+function decadeCentury(years) {
+  const nums = years.map(Number);
+  if (!nums.length || Math.floor(nums[0] / 10) % 10 !== 0) return null;
+  const centuries = new Set(nums.map(y => Math.floor((y - 1) / 100) + 1));
+  return centuries.size === 1 ? [...centuries][0] : null;
 }
 
 // Years Y run in century floor((Y-1)/100)+1 (1601-1700 is XVII), the
@@ -637,7 +659,8 @@ class SearchPage {
     this.state.repository = params.getAll('repository');
     this.state.level = params.getAll('level');
     this.state.digital_status = params.getAll('digital_status').map(normalizeDigitalStatus);
-    // Parse date filter from URL (only one active at a time): year=1750, decade=1550, century=16
+    // Parse date filter from URL (only one active at a time): year=1750, decade=1550, century=16.
+    // A decade can have a century beside it: decade=1700&century=18 is 1701-1709.
     this.state.dateFilter = null;
     const urlYear = params.get('year');
     const urlDecade = params.get('decade');
@@ -645,18 +668,16 @@ class SearchPage {
     if (urlYear) {
       this.state.dateFilter = { level: 'year', label: urlYear, years: [urlYear] };
     } else if (urlDecade) {
-      const base = parseInt(urlDecade, 10);
-      const years = [];
-      for (let i = base; i < base + 10; i++) years.push(String(i));
-      this.state.dateFilter = { level: 'decade', label: this._i18n.decadeLabel.replace('{decade}', urlDecade), years };
+      const base = Math.floor(parseInt(urlDecade, 10) / 10) * 10;
+      // An address of an earlier version can have the first year with records
+      // in place of the decade, which names the century too
+      const first = parseInt(urlDecade, 10);
+      const century = urlCentury ? parseInt(urlCentury, 10) : first !== base && Math.floor((first - 1) / 100) + 1;
+      const years = decadeYears(base, century);
+      this.state.dateFilter = { level: 'decade', label: this._i18n.decadeLabel.replace('{decade}', base), years };
     } else if (urlCentury) {
       const num = parseInt(urlCentury, 10);
-      // Strict century span: century N covers years (N-1)*100+1 .. N*100
-      // (e.g. XVIII = 1701..1800), matching the indexer/date-tree convention.
-      const base = (num - 1) * 100 + 1;
-      const years = [];
-      for (let i = base; i < base + 100; i++) years.push(String(i));
-      this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years };
+      this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years: centuryYears(num) };
     }
     this.state.ancestor = params.getAll('ancestor');
     this.state.entidad = params.getAll('entidad');
@@ -685,8 +706,13 @@ class SearchPage {
     if (this.state.dateFilter) {
       const df = this.state.dateFilter;
       if (df.level === 'year') params.set('year', df.years[0]);
-      else if (df.level === 'decade') params.set('decade', df.years[0]);
-      else if (df.level === 'century') {
+      else if (df.level === 'decade') {
+        // years holds only the years in the index, so the first of them need
+        // not be the first of the decade
+        params.set('decade', String(Math.floor(parseInt(df.years[0], 10) / 10) * 10));
+        const century = decadeCentury(df.years);
+        if (century) params.set('century', String(century));
+      } else if (df.level === 'century') {
         const firstYear = parseInt(df.years[0], 10);
         params.set('century', String(Math.floor((firstYear - 1) / 100) + 1));
       }
@@ -833,7 +859,10 @@ class SearchPage {
       // (URL-loaded filters may contain years that don't exist in the index)
       if (this.state.dateFilter && this.globalFilters.year) {
         const indexYears = new Set(Object.keys(this.globalFilters.year));
-        this.state.dateFilter.years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        const years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        // With none of its years in the index the filter finds nothing; left
+        // without years it would be no filter
+        if (years.length) this.state.dateFilter.years = years;
       }
 
       // Build Pagefind filters
@@ -1694,11 +1723,10 @@ class SearchPage {
       const decadeBase = Math.floor(year / 10) * 10;
 
       if (!centuries.has(centuryNum)) {
-        centuries.set(centuryNum, { decades: new Map(), total: 0, years: [] });
+        centuries.set(centuryNum, { decades: new Map(), total: 0 });
       }
       const century = centuries.get(centuryNum);
       century.total += count;
-      century.years.push(yearStr);
 
       if (!century.decades.has(decadeBase)) {
         century.decades.set(decadeBase, new Map());
@@ -1725,7 +1753,6 @@ class SearchPage {
       }
 
       const isCenturyActive = df && df.level === 'century' && df.label === centuryText;
-      const existingYears = centuryData.years;
 
       const li = document.createElement('li');
       const row = document.createElement('div');
@@ -1744,7 +1771,7 @@ class SearchPage {
       checkbox.checked = isCenturyActive;
       checkbox.addEventListener('change', () => {
         this.handleDateSelect(checkbox.checked ? {
-          level: 'century', label: centuryText, years: existingYears
+          level: 'century', label: centuryText, years: centuryYears(centuryNum)
         } : null);
       });
 
@@ -1779,7 +1806,6 @@ class SearchPage {
 
       for (const [decadeBase, yearsMap] of sortedDecades) {
         const decadeLabel = this._i18n.decadeLabel.replace('{decade}', decadeBase);
-        const decadeExistingYears = Array.from(yearsMap.keys());
 
         // Drill-down: if a decade is selected, only show that decade
         if (df && df.level === 'decade' && df.label !== decadeLabel) continue;
@@ -1811,7 +1837,7 @@ class SearchPage {
         decadeCb.checked = isDecadeActive;
         decadeCb.addEventListener('change', () => {
           this.handleDateSelect(decadeCb.checked ? {
-            level: 'decade', label: decadeLabel, years: decadeExistingYears
+            level: 'decade', label: decadeLabel, years: decadeYears(decadeBase, centuryNum)
           } : null);
         });
 
