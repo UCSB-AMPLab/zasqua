@@ -24,7 +24,6 @@ import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-
 
 const require = createRequire(import.meta.url);
 const { codesWithoutPage, thinRecordMinimum, loadCodesWithoutPage } = require('../lib/thin-records.js');
-const { removeOldPages, removeOldShards } = require('../scripts/remove-old-output.js');
 const { FIELD_MAP } = require('../scripts/generate-pagefind-indices.js');
 
 const EAC = path.join(__dirname, '..', 'scripts', 'generate-eac.js');
@@ -54,56 +53,6 @@ describe('codesWithoutPage', () => {
     fs.writeFileSync(path.join(data, 'entity_links.json'), 'null');
     expect(() => loadCodesWithoutPage({ dataDir: data, instanceRoot: data, entities })).toThrow(/not an array/);
     fs.rmSync(data, { recursive: true });
-  });
-
-  it('deletes the old pages of the given codes, keeps other files, and ignores a code that is a path', () => {
-    const pub = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-thin-'));
-    for (const d of ['ne-peña', 'ne-1.a', 'ne-scan', 'ne-2']) { fs.mkdirSync(path.join(pub, d)); fs.writeFileSync(path.join(pub, d, 'index.html'), `<p data-entity-code=${d}>`); }
-    // A description at the same address, and a link to a directory elsewhere
-    fs.mkdirSync(path.join(pub, 'co-1')); fs.writeFileSync(path.join(pub, 'co-1', 'index.html'), '<p data-entity-code=ne-9>');
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-thin-'));
-    fs.writeFileSync(path.join(outside, 'index.html'), '<p data-entity-code=ne-link>'); fs.symlinkSync(outside, path.join(pub, 'ne-link'));
-    fs.writeFileSync(path.join(pub, 'ne-scan', 'scan.pdf'), '');
-    fs.writeFileSync(path.join(pub, 'index.html'), '');
-    // A redirect the site supplies itself for a person who lost their page
-    const stat = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-thin-'));
-    for (const root of [pub, stat]) { fs.mkdirSync(path.join(root, 'ne-moved')); fs.writeFileSync(path.join(root, 'ne-moved', 'index.html'), ''); }
-    expect(removeOldPages(pub, ['ne-peña', 'ne-1.a', 'ne-scan', 'ne-moved', 'co-1', 'ne-link', 'ne-3', '', '.', '..', '../x'], stat)).toBe(3);
-    expect(fs.readdirSync(pub).sort()).toEqual(['co-1', 'index.html', 'ne-2', 'ne-link', 'ne-moved', 'ne-scan']);
-    expect(fs.readdirSync(outside)).toEqual(['index.html']);
-    fs.rmSync(outside, { recursive: true });
-    fs.rmSync(stat, { recursive: true });
-    expect(fs.readdirSync(path.join(pub, 'ne-scan'))).toEqual(['scan.pdf']);
-    fs.rmSync(pub, { recursive: true });
-  });
-});
-
-describe('removeOldShards', () => {
-  it('deletes the index and the relations once the site has none', () => {
-    const [pub, stat] = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-old-')));
-    for (const root of [pub, stat]) fs.mkdirSync(path.join(root, 'data'));
-    for (const f of ['document-relations.json', 'entity-index.json', 'place-index.json']) fs.writeFileSync(path.join(pub, 'data', f), '[]');
-    fs.writeFileSync(path.join(stat, 'data', 'entity-index.json'), '[]');
-    expect(removeOldShards(pub, stat)).toBe(1);
-    expect(fs.readdirSync(path.join(pub, 'data')).sort()).toEqual(['entity-index.json', 'place-index.json']);
-    for (const root of [pub, stat]) fs.rmSync(root, { recursive: true });
-  });
-
-  it('deletes the children and place links that the site no longer has', () => {
-    const [pub, stat] = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-old-')));
-    const ignoresCase = fs.existsSync(pub.toUpperCase());
-    for (const kind of ['children', 'place-links']) {
-      for (const root of [pub, stat]) fs.mkdirSync(path.join(root, 'data', kind), { recursive: true });
-      for (const f of ['1.json', '2.json']) fs.writeFileSync(path.join(pub, 'data', kind, f), '[]');
-      fs.writeFileSync(path.join(stat, 'data', kind, '2.json'), '[]');
-    }
-    // The same code in another case: one file where the disk ignores case
-    fs.writeFileSync(path.join(pub, 'data', 'children', 'A.json'), '[]');
-    fs.writeFileSync(path.join(stat, 'data', 'children', 'a.json'), '[]');
-    expect(removeOldShards(pub, stat)).toBe(ignoresCase ? 2 : 3);
-    if (ignoresCase) fs.unlinkSync(path.join(pub, 'data', 'children', 'A.json'));
-    for (const kind of ['children', 'place-links']) expect(fs.readdirSync(path.join(pub, 'data', kind))).toEqual(['2.json']);
-    for (const root of [pub, stat]) fs.rmSync(root, { recursive: true });
   });
 });
 

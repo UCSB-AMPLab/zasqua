@@ -91,20 +91,32 @@ export function buildSmokeInstance(paramsToml, { prefix = 'zasqua-smoke-build-',
   fs.mkdirSync(stubBinDir, { recursive: true });
   for (const bin of ['npm', 'pagefind', 'b2', 'pip']) writeStub(stubBinDir, bin);
 
+  try {
+    runSmokeBuild(dir);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+  return dir;
+}
+
+/**
+ * Run build.sh in an instance made by buildSmokeInstance, for a test that
+ * changes the instance and builds it again.
+ */
+export function runSmokeBuild(dir) {
   const env = {
     ...process.env,
     ENGINE_ROOT,
     INSTANCE_ROOT: dir,
-    PATH: `${stubBinDir}:${ENGINE_ROOT}/node_modules/.bin:${process.env.PATH}`,
+    PATH: `${path.join(dir, '.stub-bin')}:${ENGINE_ROOT}/node_modules/.bin:${process.env.PATH}`,
   };
   try {
     execFileSync('bash', [BUILD_SH], { cwd: dir, env, stdio: 'pipe' });
   } catch (err) {
     const out = `${(err.stdout || '').toString()}\n${(err.stderr || '').toString()}`;
-    fs.rmSync(dir, { recursive: true, force: true });
     throw new Error(`build.sh failed (exit ${err.status}):\n${out.slice(-4000)}`);
   }
-  return dir;
 }
 
 /**

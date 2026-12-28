@@ -286,9 +286,16 @@ The build runs seven stages in order:
 7. **Pagefind** — builds the search indexes from the data files of stage 4;
    text you add only to a page or a template is not searchable
 
-Hugo does not empty `public/` before it writes. When you withdraw a
-description or turn a module off, delete `public/` before you build, so that
-the old pages are not published again.
+A build that succeeds replaces the site an earlier one left in `public/`, so
+pages you withdrew are not published again; a build that fails leaves it as it
+was. The folders with the records written by `zasqua mets`, `zasqua eac` and
+`zasqua places` stay whole, and so do hidden files at the top of `public/`,
+such as `.git`. If you write the records to another folder inside `public/`
+with `METS_DIR`, `EAC_DIR` or `PLACES_DIR`, set the same variable when you
+build. Anything else you add to `public/` by hand is deleted: put your own
+files in `static/`, and Hugo copies them on every build. If `public` is a link
+to another folder, only the data files of people, places and relations are
+deleted from it.
 
 A successful run prints:
 

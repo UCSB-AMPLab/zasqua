@@ -47,7 +47,7 @@
  *   Runs in `build.sh` after `hugo --minify`, reading
  *   `assets/hugo-data/*.json` (sharded descriptions, single-file
  *   entities and places). Writes three Pagefind bundles and their
- *   associated sidecars into `public/`. Each bundle is written to a
+ *   associated sidecars into the site's folder. Each bundle is written to a
  *   PID-scoped temp directory and `fs.renameSync`d into place on
  *   success — a mid-build parse failure leaves no half-written
  *   bundle for the next run to pick up.
@@ -60,6 +60,8 @@
  *                    Set by the Zasqua CLI so that assets/hugo-data/ and public/
  *                    resolve relative to the instance when the engine lives in
  *                    node_modules.
+ *   SITE_OUT_DIR   — where the bundles go, `public/` by default. build.sh names
+ *                    the folder the new site is built in.
  *   HUGO_DATA_DIR  — override the default `assets/hugo-data/` input directory
  *   DEV_LIMIT — propagates through the enriched JSON (the upstream content
  *               step caps the shards); DEV_LIMIT bundles are smoke-test only
@@ -103,7 +105,7 @@ function externalResources() {
   }
   return externalResourcesList;
 }
-const OUT_DIR = path.join(INSTANCE_ROOT, 'public');
+const OUT_DIR = path.resolve(INSTANCE_ROOT, process.env.SITE_OUT_DIR || 'public');
 const DEV_LIMIT = process.env.DEV_LIMIT ? Number(process.env.DEV_LIMIT) : null;
 
 // ---------------------------------------------------------------------------
@@ -1057,7 +1059,10 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch(err => {
+  // When the Pagefind service is killed its answer never comes, and Node ends
+  // with nothing left to wait for: only main() reaching its end is a success
+  process.exitCode = 1;
+  main().then(() => { process.exitCode = 0; }).catch(err => {
     console.error(
       '[generate-pagefind-indices] Fatal error:',
       (err && err.stack) || err

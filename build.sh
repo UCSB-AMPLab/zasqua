@@ -234,21 +234,32 @@ if [ -n "$LINK_HOOK" ]; then
   export HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED="$LINK_HOOK"
 fi
 echo "=== Stage 6: hugo --minify ==="
-hugo --minify
-
-# Hugo writes into public/ without deleting what is there. This removes the
-# entity pages and shards of an earlier build that the site no longer has,
-# once Hugo has succeeded, so a failed build leaves the earlier one alone.
-node "$ENGINE_ROOT/scripts/remove-old-output.js"
+# Hugo deletes nothing from the folder it writes to, so the site is built in a
+# new one, and replace-output.js puts it in place of the earlier site at the
+# end. When a stage fails the new folder is deleted, and the earlier site stays
+# as it was. The command that starts Hugo reports success also when Hugo is
+# killed, for lack of memory for example, so the build looks for the line
+# Hugo prints last, which --quiet would leave out.
+export SITE_OUT_DIR="public/.zasqua-build"
+HUGO_LOG=$(mktemp)
+trap 'rm -rf "$SITE_OUT_DIR" "$HUGO_LOG"' EXIT
+rm -rf "$SITE_OUT_DIR"
+hugo --minify --quiet=false --destination "$SITE_OUT_DIR" | tee "$HUGO_LOG"
+if ! grep -q "^Total in " "$HUGO_LOG"; then
+  echo "ERROR: Hugo stopped before it finished the site. It may have run out of memory." >&2
+  exit 1
+fi
 
 # ---- Stage 7: Pagefind indices (Node API) ----
 # The Node-API generator reads enriched JSON under assets/hugo-data/ and
-# writes three corpus-pure bundles to public/pagefind*/ via Pagefind's
+# writes three corpus-pure bundles to pagefind*/ in SITE_OUT_DIR via Pagefind's
 # addCustomRecord. The JSON is the search contract — empirical parity was
 # verified against a side-by-side HTML-scan baseline during v1.0.0
 # development.
 echo "=== Stage 7: generate-pagefind-indices.js (Node API, 3 bundles) ==="
 node "$ENGINE_ROOT/scripts/generate-pagefind-indices.js"
+
+node "$ENGINE_ROOT/scripts/replace-output.js"
 
 # ---- Done ----
 # Note: METS generation is NOT a build stage. It is the separate `zasqua mets`
