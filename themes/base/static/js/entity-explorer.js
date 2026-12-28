@@ -833,6 +833,7 @@ class EntityExplorer {
       this.onFilterChanged({
         entityTypes: new Set(this.state.entity_type),
         functions: new Set(this.state.primary_function),
+        years: new Set(this.state.dateFilter ? this.state.dateFilter.years : []),
         searchQuery: this.state.q
       });
     }

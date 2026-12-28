@@ -198,7 +198,7 @@
 
     // Focal-card role filter — set of role strings restricting which focal
     // docs are visible. Empty set = no filter. Composes with applyFilters'
-    // entity-type / search-query visibility flags. Reset on refocus.
+    // visibility flags. Reset on refocus.
     this.focalRoleFilter = new Set();
     // Last filter args from applyFilters, kept so setFocalRoleFilter can
     // recompute visibility consistently with whatever the sidebar last sent.
@@ -1181,6 +1181,13 @@
       }
       if (rec.gender) meta.gender = rec.gender;
       if (rec.relation_count) meta.relation_count = rec.relation_count;
+      if (rec.primary_function) meta.primary_function = rec.primary_function;
+      // The list finds an entity by the year its dates begin in, and by no
+      // other of its years; the search index has the same one
+      var from = rec.date_earliest;
+      var year = typeof from === 'string' ? /^(\d{4})(?:-|$)/.exec(from.trim()) : null;
+      if (typeof from === 'number') meta.year = String(Math.trunc(from));
+      else if (year) meta.year = String(Number(year[1]));
     }
     return meta;
   }
@@ -1767,8 +1774,8 @@
   // Filter application
   // -----------------------------------------------------------------------
 
-  // Sidebar filters: entity-type / search-query (no longer roles — role
-  // is per-document and lives on the focal-card filter instead).
+  // Sidebar filters: entity type, function, years and search query. A role
+  // belongs to a document and is filtered on the focal card instead.
   InfiniteBipartiteExplorer.prototype.applyFilters = function (filters) {
     this._lastSidebarFilters = filters || null;
     this._recomputeVisibility();
@@ -1790,6 +1797,8 @@
   InfiniteBipartiteExplorer.prototype._recomputeVisibility = function () {
     var filters = this._lastSidebarFilters || {};
     var hasTypes = filters.entityTypes && filters.entityTypes.size > 0;
+    var hasFunctions = filters.functions && filters.functions.size > 0;
+    var hasYears = filters.years && filters.years.size > 0;
     var hasQuery = filters.searchQuery && filters.searchQuery.trim().length > 0;
     var query = hasQuery ? filters.searchQuery.trim().toLowerCase() : '';
     var focalRoles = this.focalRoleFilter || new Set();
@@ -1810,12 +1819,17 @@
           visible = false;
         }
 
+        // Without a record in the index, neither is known
+        var meta = self.entityMeta.get(node.id);
+        if (hasFunctions && meta && !filters.functions.has(meta.primary_function)) visible = false;
+        if (hasYears && meta && !filters.years.has(meta.year)) visible = false;
+
         // The focal entity stays under the search it was chosen in, which can
         // have found it by a name variant the graph's index does not have
         if (visible && hasQuery && !(node.id === self.focalEntityCode && query === self._focalQuery)) {
           // Pagefind has both names of a person with a qualified one
           var label = (node.label || '').toLowerCase();
-          var name = ((self.entityMeta.get(node.id) || {}).name || '').toLowerCase();
+          var name = ((meta || {}).name || '').toLowerCase();
           if (label.indexOf(query) === -1 && name.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
             visible = false;
           }

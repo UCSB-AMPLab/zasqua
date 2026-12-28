@@ -7,6 +7,8 @@
  *
  *   - the graph receives the filters on every search, also when they have
  *     just been cleared or give too many results to list;
+ *   - the function and the date leave in the graph the entities they leave
+ *     in the list;
  *   - a search overtaken by a later one renders nothing;
  *   - a node hidden by the filters has no area for the pointer;
  *   - a decade in the address is the same decade when read again;
@@ -78,6 +80,48 @@ describe('the filters reach the graph', () => {
     const { self, received } = sidebar('', { entity_type: ['person'] });
     await self.search();
     expect(received).toEqual([[['person'], '']]);
+  });
+});
+
+describe('the function and the date', () => {
+  const RECORDS = [
+    { entity_code: 'ne-1', display_name: 'A', entity_type: 'person', primary_function: 'Escribano', date_earliest: '1655-01-01', date_latest: '1712-12-31' },
+    { entity_code: 'ne-2', display_name: 'B', entity_type: 'person', primary_function: 'Alcalde', date_earliest: 1701 },
+    { entity_code: 'ne-3', display_name: 'C', entity_type: 'person' },
+  ];
+  // The entities and documents drawn after a search with `state`
+  const drawn = async state => {
+    const { g } = graph();
+    g.entityIndexMap = new Map(RECORDS.map(r => [r.entity_code, r]));
+    for (const r of RECORDS) {
+      const meta = await g.fetchEntityMeta(r.entity_code);
+      g.graphNodes.set(r.entity_code, { id: r.entity_code, type: 'entity', label: meta.label, entity_type: meta.entity_type });
+      g.graphNodes.set(`doc-${r.entity_code}`, { id: `doc-${r.entity_code}`, type: 'document' });
+      g.nodeNeighbours.set(`doc-${r.entity_code}`, new Set([r.entity_code]));
+    }
+    // Drawn while the index could not be loaded
+    g.graphNodes.set('ne-4', { id: 'ne-4', type: 'entity', label: 'ne-4', entity_type: 'person' });
+    const { self } = sidebar('', state);
+    self.onFilterChanged = f => g.applyFilters(f);
+    await self.search();
+    return [...g.graphNodes.values()].filter(n => n._visible !== false).map(n => n.id);
+  };
+
+  it('leave in the graph the entities they leave in the list', async () => {
+    expect(await drawn({ primary_function: ['Escribano'] })).toEqual(['ne-1', 'doc-ne-1', 'ne-4']);
+    expect(await drawn({ primary_function: ['Escribano', 'Alcalde'] })).toEqual(['ne-1', 'doc-ne-1', 'ne-2', 'doc-ne-2', 'ne-4']);
+    // By the year the dates begin in, as in the search index
+    expect(await drawn({ dateFilter: { level: 'year', label: '1701', years: ['1701'] } })).toEqual(['ne-2', 'doc-ne-2', 'ne-4']);
+    expect(await drawn({ primary_function: ['Escribano'], dateFilter: { level: 'year', label: '1701', years: ['1701'] } })).toEqual(['ne-4']);
+    expect(await drawn({})).toHaveLength(7);
+  });
+
+  it('read a year written as a number, before 1000 too', async () => {
+    const { g } = graph();
+    g.entityIndexMap = new Map([['ne-9', { entity_code: 'ne-9', date_earliest: 987 }], ['ne-8', { entity_code: 'ne-8' }], ['ne-7', { entity_code: 'ne-7', date_earliest: '987' }]]);
+    expect((await g.fetchEntityMeta('ne-9')).year).toBe('987');
+    // The search index has no year for these
+    for (const code of ['ne-8', 'ne-7']) expect((await g.fetchEntityMeta(code)).year).toBeUndefined();
   });
 });
 
