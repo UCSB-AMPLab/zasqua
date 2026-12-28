@@ -412,6 +412,15 @@ describe('deriveChildren — parent_reference_code fallback', () => {
     expect(shards.has(1)).toBe(false);
   });
 
+  it('uses parent_reference_code when no record has the parent_id', () => {
+    const { shards, warnings } = deriveChildren([
+      { id: 1, reference_code: 'f1', title: 'F', description_level: 'fonds' },
+      { id: 2, reference_code: 'f1-1', title: 'S', description_level: 'series', parent_id: '1', parent_reference_code: 'f1' },
+    ]);
+    expect(shards.get(1).results.map(c => c.reference_code)).toEqual(['f1-1']);
+    expect(warnings).toEqual([]);
+  });
+
   it('warns and skips when parent_reference_code resolves to nothing', () => {
     const descs = [
       makeDesc({ id: 1, parent_id: null, reference_code: 'co-ahr-t001' }),

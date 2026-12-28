@@ -17,7 +17,8 @@
     - Right aside: IIIF viewer (TIFY) when iiif_manifest_url is set,
       otherwise a not-digitised notice pointing at the custodial
       repository
-  - Full-width below: Miller-columns children tree when has_children
+  - Full-width below, when has_children: a search link, and the Miller-columns
+    children tree if the hierarchy module is on
 
   The active profile is resolved by partial "resolve-profile.html" from
   the repository's descriptive_standard field (default: isadg). The
@@ -435,10 +436,12 @@
             {{- i18n "description.searchUnit" -}}
           </a>
         </div>
+        {{ if hugo.Data.manifest.modules.hierarchy }}
         <div id="collection-tree"
              data-parent-id="{{ .Params.id }}"
              {{ printf `data-level-labels='%s'` (jsonify $profile.levelsPlural | replaceRE "'" `\u0027`) | safeHTMLAttr }}>
         </div>
+        {{ end }}
       </div>
     {{ end }}
 
@@ -459,7 +462,7 @@
   {{ end }}
   <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
   <script src="{{ partialCached "asset-url.html" "/js/description.js" "/js/description.js" }}"></script>
-  {{ if .Params.has_children }}
+  {{ if and .Params.has_children hugo.Data.manifest.modules.hierarchy }}
     <script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
   {{ end }}
 {{ end }}

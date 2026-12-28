@@ -142,12 +142,13 @@ function deriveChildren(descriptions) {
   const warnings = [];
 
   for (const desc of descriptions) {
-    // Resolve the effective parent id. Prefer an explicit parent_id; fall
-    // back to resolving parent_reference_code through the ref→id map. The
+    // Resolve the effective parent id. Prefer the parent_id of a record in
+    // the export, as generate-content.js does when it counts; else fall back
+    // to resolving parent_reference_code through the ref→id map. The
     // shard is keyed by the parent's numeric id because the tree fetches
     // /data/children/{id}.json (id from the parent's root/child stub).
     let parentId = desc.parent_id;
-    if ((parentId === null || parentId === undefined) && desc.parent_reference_code) {
+    if (!validIds.has(parentId) && desc.parent_reference_code) {
       const resolved = idByRefCode.get(desc.parent_reference_code);
       if (resolved === undefined) {
         warnings.push(

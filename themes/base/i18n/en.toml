@@ -15,7 +15,7 @@
 # Copy discipline: idiomatic US English, no contractions. Agentless passive
 # is acceptable for institutional statements where the actor is irrelevant.
 #
-# Version: v1.8.0
+# Version: v1.8.1
 
 [nav]
 home = "Home"
@@ -278,6 +278,7 @@ noCoordinatesText = "This place does not have geographic coordinates in the auth
 locationTextTitle = "Location description"
 explorerTitle = "Browse places"
 explorerIntro = "Explore the {count} places linked to {{ .Site }}'s archival descriptions. Search by name, filter by type, or select a place on the map."
+explorerIntroNoMap = "Explore the {count} places linked to {{ .Site }}'s archival descriptions. Search by name or filter by type."
 explorerExamplesPrefix = "Try"
 explorerExamplesConj = "or"
 explorerExamplesConjBeforeO = "or"
@@ -519,4 +520,4 @@ other = "Associated with {count} documents"
 one = "{count} entity"
 other = "{count} entities"
 
-# Version: v1.8.0
+# Version: v1.8.1

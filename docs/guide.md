@@ -116,11 +116,11 @@ manifest flag. The other modules are off until you enable them, except
 
 | Module | Flag | What it adds |
 |--------|------|--------------|
-| Hierarchy | `hierarchy = true` | Parent-child breadcrumb navigation and hierarchy pages |
+| Hierarchy | `hierarchy = true` | Collection tree on repository pages and on descriptions that contain others |
 | Entities | `entities = true` | Entity authority records and the entity explorer (`/entidades/`) |
 | Entities graph | `entities_graph = true` | Bipartite co-occurrence graph on entity detail pages |
 | Places | `places = true` | Geographic authority records and the place explorer (`/lugares/`) |
-| Places map | `places_map = true` | Clustered marker map on the place explorer |
+| Places map | `places_map = true` | Map in the place explorer, and on the page of each place with coordinates |
 | IIIF viewer | `iiif = true` | Deep-zoom IIIF viewer on description pages |
 | OCR full text | `ocr = true` | Full-text OCR content indexed for search |
 
@@ -130,8 +130,13 @@ Set them to `false` to leave them out of the site even when the data includes
 them. With `iiif = false`, the page still gives the address of the IIIF
 manifest in its Reuse section.
 
-`hierarchy` and `places_map` have no effect in this version: the collection
-tree is always shown, and so is the map when `places` is on.
+With `hierarchy = false`, the pages of repositories and of descriptions that
+contain others give a link to search their contents instead of the tree. The
+links to the levels above a description are always shown.
+
+`places_map` needs a MapTiler key and style (see section 7). With
+`places_map = false`, the place explorer keeps its search, filters and
+results, and a place's page keeps its coordinates.
 
 Run `zasqua validate` after editing the manifest to confirm the file is
 well-formed and that your data files match the modules you have enabled.

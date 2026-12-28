@@ -534,6 +534,11 @@ async function main() {
   const placeSlice = DEV_LIMIT ? places.slice(0, DEV_LIMIT) : places;
 
   const descStart = Date.now();
+  // The importers give no has_children, and the page of a description needs it
+  // to show what it contains
+  for (const d of descriptions) {
+    if (!d.has_children && rootStub(d).child_count > 0) d.has_children = true;
+  }
   const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale);
   const related = relatedDescriptions(readDescriptionLinks(), byRefCode, new Set(descSlice.map(d => d.reference_code)));
   for (const d of enrichedDescs) {

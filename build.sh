@@ -51,7 +51,7 @@
 #   DEV_LIMIT       — integer cap on records processed by generate-content.js
 #                     (fast local iteration; leave unset for full-corpus)
 #
-# Version: v1.8.0
+# Version: v1.8.1
 set -euo pipefail
 
 # Resolve ENGINE_ROOT: default to the directory that contains this script,
@@ -173,19 +173,18 @@ node "$ENGINE_ROOT/scripts/generate-content.js"
 #
 # Module-aware copy: disabled-module artifacts are skipped so a Core-only
 # build never cp's entity-links/ or place-links/ (which precompute-links
-# did not write). children/ is always copied — derive-children.js runs
-# unconditionally and the hierarchy tree UI is always present.
+# did not write).
 echo "=== Stage 5: populate static/data/ runtime shards ==="
 mkdir -p static/data
 # Remove all optional-module artifact dirs and files before re-populating so
 # that stale artifacts from a previous enabled run do not survive a manifest
-# change to disabled. children/ is always re-derived (derive-children.js runs
-# unconditionally), so it is cleaned and re-copied on every build.
+# change to disabled.
 rm -rf static/data/children \
        static/data/entity-links static/data/doc-entities static/data/entity-index.json \
        static/data/document-relations.json \
        static/data/place-links static/data/place-index.json
-# children/ is always derived at build time (see Stage 2)
+# children/ is copied whatever the hierarchy flag says: a site's own copy of a
+# page can show the tree, and `zasqua dev` serves what the last build copied
 cp -r exports/children static/data/children
 # Entity artifacts: only when entities module is enabled
 if [ "$MODULE_ENTITIES" = "true" ]; then
@@ -262,4 +261,4 @@ echo "=== Build complete ==="
 echo "Pages:     $(find public -name 'index.html' | wc -l)"
 echo "Site size: $(du -sh public | cut -f1)"
 
-# Version: v1.8.0
+# Version: v1.8.1

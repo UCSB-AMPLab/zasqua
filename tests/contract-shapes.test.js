@@ -89,6 +89,11 @@ describe('a CSV import', () => {
     expect(descriptions.map(d => d.id)).toEqual([2, 5, 3, 4]);
   });
 
+  it('gives parent_id in the type of id', async () => {
+    const { descriptions } = await run({ 'descriptions.csv': `id,parent_id,${HEAD}\n1,,a,A,fonds,,r\n2,1,b,B,series,a,r\n` });
+    expect(descriptions.map(d => d.parent_id)).toEqual([null, 1]);
+  });
+
   it('stops at an id that is not a whole number', async () => {
     for (const id of ['abc', '1.5', '1e3']) {
       await expect(run({ 'descriptions.csv': `id,${HEAD}\n,a,A,fonds,,r\n${id},b,B,fonds,,r\n` }))

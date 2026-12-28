@@ -6,7 +6,7 @@
  * partials and i18n together. This helper builds such a site once per call:
  *
  *   - copies tests/fixtures/engine-smoke into a temp directory and turns on
- *     entities, places, the entity graph, IIIF and OCR in its manifest (with
+ *     every module in its manifest (with
  *     an empty entity_links.json, which the entities module requires and the
  *     fixture lacks);
  *   - appends the caller's `[params]` table to hugo.toml;
@@ -63,6 +63,8 @@ export function buildSmokeInstance(paramsToml, { prefix = 'zasqua-smoke-build-',
   // pages show only with their module on
   const manifestPath = path.join(dir, 'zasqua.manifest.toml');
   const manifest = fs.readFileSync(manifestPath, 'utf8')
+    .replace(/^hierarchy = false$/m, 'hierarchy = true')
+    .replace(/^places_map = false$/m, 'places_map = true')
     .replace(/^entities = false$/m, 'entities = true')
     .replace(/^places = false$/m, 'places = true')
     .replace(/^entities_graph = false$/m, 'entities_graph = true')

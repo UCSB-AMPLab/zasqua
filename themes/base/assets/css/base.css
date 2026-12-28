@@ -3571,6 +3571,23 @@
     align-items: start;
   }
 
+  /* Places explorer with places_map off: no panel above the results */
+  @media (min-width: 1025px) {
+    .explorer-grid--no-map {
+      grid-template-areas: "filters results selected";
+      grid-template-rows: auto;
+    }
+
+    .explorer-grid--no-map .explorer-selected-col {
+      position: sticky;
+      top: calc(var(--header-height) + 24px);
+    }
+  }
+
+  .explorer-grid--no-map .selected-entity-card {
+    height: auto;
+  }
+
   .explorer-filters-col {
     grid-area: filters;
     display: flex;
@@ -4072,6 +4089,13 @@
       grid-template-columns: 1fr;
       grid-template-areas:
         "graph"
+        "selected"
+        "filters"
+        "results";
+    }
+
+    .explorer-grid--no-map {
+      grid-template-areas:
         "selected"
         "filters"
         "results";
@@ -4632,4 +4656,4 @@
   border-top-color: rgba(28, 25, 23, 0.95);
 }
 
-/* Version: v1.8.0 */
+/* Version: v1.8.1 */

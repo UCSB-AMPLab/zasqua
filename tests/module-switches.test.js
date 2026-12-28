@@ -1,10 +1,10 @@
 /**
- * Module Switches: IIIF, OCR and the Entity Graph
+ * Module Switches
  *
- * `iiif`, `ocr` and `entities_graph` in zasqua.manifest.toml are applied
+ * `hierarchy`, `places_map`, `iiif`, `ocr` and `entities_graph` in zasqua.manifest.toml are applied
  * where their content is written, not where it is read, so a page or an index
  * can leave one of them out of account without any error. These tests build
- * the smoke instance with the real Hugo twice, with the three off and with
+ * the smoke instance with the real Hugo twice, with them off and with
  * them on, from the same data: one description with a manifest address and
  * OCR text, and one entity linked to it.
  *
@@ -13,7 +13,9 @@
  * no viewer, keeps the manifest address in the Reuse section, and does not
  * say that the document has no digital copy. With `entities_graph = false`
  * the entity page has no graph and does not load the graph library; the
- * timeline stays.
+ * timeline stays. With `hierarchy = false` no page has the tree or its
+ * script, and the search link stays. With `places_map = false` neither
+ * the explorer nor a place page has a map or loads the map library.
  *
  * @version v1.8.1
  */
@@ -34,7 +36,7 @@ function build(on) {
     prepare(root) {
       const manifestPath = path.join(root, 'zasqua.manifest.toml');
       let manifest = fs.readFileSync(manifestPath, 'utf8');
-      for (const [key, value] of [['iiif', on ? '"auto"' : 'false'], ['ocr', on ? '"auto"' : 'false'], ['entities_graph', String(on)]]) {
+      for (const [key, value] of [['iiif', on ? '"auto"' : 'false'], ['ocr', on ? '"auto"' : 'false'], ['entities_graph', String(on)], ['hierarchy', String(on)], ['places_map', String(on)]]) {
         const line = new RegExp(`^${key} = .*$`, 'm');
         expect(manifest).toMatch(line);
         manifest = manifest.replace(line, `${key} = ${value}`);
@@ -42,10 +44,22 @@ function build(on) {
       fs.writeFileSync(manifestPath, manifest);
       const file = path.join(root, 'exports', 'descriptions.json');
       const descriptions = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const leaf = descriptions.find(d => d.parent_reference_code) || descriptions[0];
+      // The fixture has no levels: put its first description in one of its own
+      const leaf = descriptions[0];
+      const parent = { ...leaf, id: 990, reference_code: 'ne-smoke-fonds', title: 'Fonds', description_level: 'fonds', parent_id: null, parent_reference_code: null };
+      // No importer gives these two, so the build has to find the child
+      delete parent.has_children;
+      delete parent.child_count;
+      Object.assign(leaf, { parent_id: parent.id, parent_reference_code: parent.reference_code });
+      descriptions.push(parent);
       Object.assign(leaf, { iiif_manifest_url: MANIFEST_URL, ocr_text: OCR });
       fs.writeFileSync(file, JSON.stringify(descriptions));
-      refs = { description: leaf.reference_code, entity: 'ne-smoke-p1' };
+      const placesFile = path.join(root, 'exports', 'places.json');
+      const places = JSON.parse(fs.readFileSync(placesFile, 'utf8'));
+      const place = places[0];
+      Object.assign(place, { latitude: 4.6, longitude: -74.08 });
+      fs.writeFileSync(placesFile, JSON.stringify(places));
+      refs = { description: leaf.reference_code, parent: parent.reference_code, repository: parent.repository_code, place: place.place_code, entity: 'ne-smoke-p1' };
     },
   });
   const shards = path.join(dir, 'assets', 'hugo-data', 'descriptions');
@@ -53,6 +67,10 @@ function build(on) {
     dir,
     description: readPage(dir, refs.description),
     entity: readPage(dir, refs.entity),
+    parent: readPage(dir, refs.parent),
+    repository: readPage(dir, refs.repository),
+    place: readPage(dir, refs.place),
+    places: readPage(dir, 'lugares'),
     records: fs.readdirSync(shards).map(f => fs.readFileSync(path.join(shards, f), 'utf8')).join(''),
   };
 }
@@ -86,8 +104,41 @@ describe('the modules switched off', () => {
   });
 });
 
+describe('hierarchy and places_map switched off', () => {
+  it('hierarchy: no tree or script, and the search link stays', () => {
+    for (const page of [sites.off.parent, sites.off.repository]) {
+      expect(page).not.toMatch(/collection-tree|tree\.js|root-descriptions-data/);
+      expect(page).toMatch(/\/buscar\/\?ancestor=/);
+    }
+  });
+
+  it('places_map: no map or map library, and the search and the coordinates stay', () => {
+    for (const page of [sites.off.place, sites.off.places]) {
+      expect(page).not.toMatch(/maplibre|maptiler\.com|id="?(place-map|explorer-map|viewport-filter-toggle)/);
+    }
+    expect(sites.off.places).toMatch(/id="?place-search-input/);
+    expect(sites.off.places).toContain('Search by name or filter by type.');
+    expect(sites.off.places).toContain('explorer-grid--no-map');
+    expect(sites.off.place).not.toContain('location_off');
+    expect(sites.off.place).toContain('Coordinates');
+  });
+});
+
 describe('the modules switched on', () => {
-  it('show all three', () => {
+  it('show the tree and the map', () => {
+    for (const page of [sites.on.parent, sites.on.repository]) {
+      expect(page).toMatch(/id="?collection-tree/);
+      expect(page).toMatch(/id="?tree-strings/);
+      expect(page).toMatch(/js\/tree\.js/);
+    }
+    expect(sites.on.place).toMatch(/id="?place-map/);
+    expect(sites.on.places).toMatch(/id="?explorer-map/);
+    expect(sites.on.places).toMatch(/id="?viewport-filter-toggle/);
+    expect(sites.on.places).toContain('select a place on the map');
+    expect(sites.on.places).not.toContain('explorer-grid--no-map');
+  });
+
+  it('show the text, the viewer and the graph', () => {
     expect(sites.on.records).toContain(OCR);
     expect(sites.on.description).toContain('desc-viewer');
     expect(sites.on.description).toContain('tify.js');

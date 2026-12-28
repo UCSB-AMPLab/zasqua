@@ -219,11 +219,11 @@ describe('build.sh module gating — Core-only instance', () => {
     fs.rmSync(instanceDir, { recursive: true });
   });
 
-  it('static/data/children/ is present even on a Core-only instance', () => {
+  it('static/data/children/ is present also with the hierarchy module off', () => {
     const { instanceDir, stubBinDir } = makeInstanceAndStubs();
     runBuildSh(instanceDir, stubBinDir);
 
-    // children/ is derived unconditionally — it must always be copied
+    // A site's own copy of a page can show the tree without reading the flag
     expect(fs.existsSync(path.join(instanceDir, 'static', 'data', 'children'))).toBe(true);
 
     fs.rmSync(instanceDir, { recursive: true });

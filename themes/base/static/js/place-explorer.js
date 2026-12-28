@@ -41,7 +41,7 @@
  *   explorer template slots (`#place-search-input`,
  *   `#sidebar-facets`, `#place-explorer`, `#selected-place-card`).
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 /**
@@ -596,7 +596,7 @@ class PlaceExplorer {
   // ─── Map init ───────────────────────────────────────────────────────────────
 
   initMap() {
-    if (typeof maplibregl === 'undefined') return;
+    if (typeof maplibregl === 'undefined' || !document.getElementById('explorer-map')) return;
 
     // Basemap: custom MapTiler Topo style. Style ID + API key come from
     // hugo.toml [params] via `data-maptiler-*` attributes on the
@@ -878,7 +878,8 @@ class PlaceExplorer {
       this.state.sort = 'name:asc';
     }
     this.state.page = parseInt(params.get('page') || '1', 10);
-    this.state.mapBound = params.get('map_bound') === '1';
+    // A page without the map has no area to filter by
+    this.state.mapBound = params.get('map_bound') === '1' && Boolean(document.getElementById('explorer-map'));
   }
 
   updateUrl() {
@@ -1627,4 +1628,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PlaceExplorer, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, computeMapExtent, parseBounds, resolveInitialBounds, MAP_FIT_MAX_ZOOM, viewportFacetsFromPlaces, scopedFacetCountsPure };
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

@@ -12,11 +12,11 @@
     - Left: Identification, External identifiers (the site's list of
       external resources, through _partials/external-links.html), Control,
       Reuse
-    - Right: Map (when coordinates present), with the circle the place lies
+    - Right: Map (when coordinates present and places_map is on), with the circle the place lies
       within when its uncertainty is recorded; without coordinates, the
       location in words (location_text), or a notice that there is none;
       linked-descriptions list with chronological / alphabetical sort
-  - head block: MapLibre GL CSS+JS (conditional on coordinates)
+  - head block: MapLibre GL CSS+JS (under the same conditions as the map)
   - scripts block: /js/copy-url.js, /js/place.js
 
   The Reuse block links the place's Linked Places record at
@@ -216,6 +216,7 @@
       <div class="desc-aside">
         <div class="detail-section">
           {{ if $hasCoords }}
+            {{ if hugo.Data.manifest.modules.places_map }}
             <h3 class="font-semibold text-stone-400">{{ i18n "place.map" }}</h3>
             <div class="place-map-frame" id="place-map-frame">
               <div class="place-map" id="place-map"
@@ -227,6 +228,7 @@
                    data-maptiler-key="{{ site.Params.maptiler_key }}"
                    data-maptiler-style-id="{{ site.Params.maptiler_style_id }}"></div>
             </div>
+            {{ end }}
           {{ else if $locationText }}
             <div class="desc-notice">
               <span class="material-symbols-outlined desc-notice-icon">location_on</span>
@@ -289,7 +291,7 @@
 {{ end }}
 
 {{ define "head" }}
-  {{ if and (ne .Params.latitude nil) (ne .Params.longitude nil) }}
+  {{ if and hugo.Data.manifest.modules.places_map (ne .Params.latitude nil) (ne .Params.longitude nil) }}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css" />
     <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
   {{ end }}

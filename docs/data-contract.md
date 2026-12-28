@@ -174,7 +174,7 @@ published page.
 | `date_start` | string or null | No | ISO date string representing the start of the date range (e.g. `1573-01-01`); `null` when no date is known. Used as the chronological sort key. |
 | `date_certainty` | string or null | No | How certain the date is: `approximate` when the source gives it as circa, `uncertain` when the source questions it. Null or an empty string when the date is as stated. The site shows an approximate date as "ca. 12 de marzo de 1750" and an uncertain one as "12 de marzo de 1750 [?]" (the forms are the i18n keys `dateCertainty.approximate` and `dateCertainty.uncertain`), on the description page, in the citation, in search results and in the collection tree. Other values get no mark; `zasqua validate` warns about them. |
 | `children_level` | string or null | No | The description level that most of this description's published children have, as a key from the standards profiles (for example `file`, `item`, `subseries`, `collection`); `null` when it has no children. The collection tree uses it to name what the count under a container counts ("12 files"). When absent or null, the tree uses the most common `description_level` among the children it has loaded. |
-| `has_children` | boolean | No | Whether the description has child descriptions in the hierarchy. |
+| `has_children` | boolean | No | Whether the description has child descriptions in the hierarchy. The build sets it to `true` when the export has any. |
 | `has_digital` | boolean | No | Whether digitized images are available for this description. |
 | `scope_content` | string | No | Scope and content note per ISAD(G) 3.3.1. |
 | `extent` | string | No | Extent and medium per ISAD(G) 3.1.5 (e.g. `3 boxes, 450 folios`). |
