@@ -381,7 +381,8 @@ function tallyCorpusTriples(filters, triples, keys) {
 // Called at the sidecar write seam (after tallyCorpusFacets/Pivots/Triples
 // completes, before the sidecar JSON is written). Removes any key whose
 // distinct-value count is 0 or 1 unless the key appears in `forceKeep`
-// (from manifest.facets.force_keep). A suppressed key is completely absent
+// (from manifest.facets.force_keep) or, for places, some of the places have
+// no value for it. A suppressed key is completely absent
 // from the output — not present as an empty object.
 //
 // In a typical corpus all facets are multi-valued so the function
@@ -393,14 +394,18 @@ function tallyCorpusTriples(filters, triples, keys) {
  *
  * @param {Object} tally     — the facet tally map (key → {value: count})
  * @param {string[]|null} forceKeep — keys to preserve regardless of count
+ * @param {number} [total] — how many records the tally covers. When given, a
+ *   key with one value is kept if some records have no value for it, because
+ *   the filter still narrows the list
  * @returns {Object} new object with suppressed keys absent
  */
-function suppressSingleValuedFacets(tally, forceKeep) {
+function suppressSingleValuedFacets(tally, forceKeep, total) {
   const keep = Array.isArray(forceKeep) ? forceKeep : [];
   const result = Object.create(null);
   for (const [key, values] of Object.entries(tally)) {
     const distinctCount = Object.keys(values).length;
-    if (distinctCount <= 1 && !keep.includes(key)) {
+    const narrows = distinctCount > 1 || (distinctCount === 1 && Object.values(values)[0] < total);
+    if (!narrows && !keep.includes(key)) {
       console.log(
         `[generate-pagefind-indices] Suppressing facet '${key}' (${distinctCount} distinct values)`
       );
@@ -909,7 +914,7 @@ async function buildIndex(pagefind, corpus, records, outputSubdir, forceKeep, la
     for (const key of PLACE_SIDEBAR_FACET_KEYS) {
       rawLugarTally[key] = tally[key] || {};
     }
-    const suppressedLugar = suppressSingleValuedFacets(rawLugarTally, forceKeep);
+    const suppressedLugar = suppressSingleValuedFacets(rawLugarTally, forceKeep, records.length);
     const lugarSurvivingKeys = new Set(Object.keys(suppressedLugar));
 
     // Landing-sidecar facets — mirror buscar-facets.json shape.

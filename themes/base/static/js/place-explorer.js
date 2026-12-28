@@ -364,6 +364,10 @@ class PlaceExplorer {
     this.allPlaces = [];      // Loaded from place-index.json — map coordinates only
     this.pagefind = null;
     this.globalFilters = {};
+    // The filters lugares-facets.json gives counts for. The build leaves out
+    // one with a single value, which cannot narrow the list. Null until the
+    // file is read, and when it cannot be: every filter is then offered.
+    this.offeredFacets = null;
     this.pivots = null;       // Pair-wise pivot sidecar (null until fetch)
     this.triples = null;      // Triple-wise pivot sidecar (null until fetch)
     this.lastSearch = null;   // Cached last Pagefind search result (for viewport re-filter)
@@ -443,7 +447,9 @@ class PlaceExplorer {
     // Non-fatal on each failure — the consumer returns null and the caller falls
     // back to globalFilters or to the warm chain.
     const [facetsRes, pivotsRes, triplesRes] = await Promise.allSettled([
-      fetch('/lugares-facets.json', { cache: 'force-cache' })
+      // Checked with the server on every visit: a copy from an earlier build
+      // would hide a filter that has become useful since.
+      fetch('/lugares-facets.json', { cache: 'no-cache' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))),
       fetch('/lugares-pivots.json', { cache: 'force-cache' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))),
@@ -452,6 +458,7 @@ class PlaceExplorer {
     ]);
     if (facetsRes.status === 'fulfilled') {
       this.globalFilters = facetsRes.value;
+      this.offeredFacets = Object.keys(facetsRes.value);
     } else {
       console.warn('Failed to load /lugares-facets.json; landing sidebar will wait for filters() warm.', facetsRes.reason);
     }
@@ -1364,11 +1371,27 @@ class PlaceExplorer {
 
     var pfFilters = filters || this.globalFilters;
 
-    // Group 1: place-type facet (this._i18n.facetType)
+    if (this.offersFacet('place_type')) this.renderTypeFacet(pfFilters.place_type || {});
+    if (this.offersFacet('has_coordinates')) {
+      this.renderFlagFacet('coords', 'hasCoords', this._i18n.facetCoords, this._i18n.facetCoordsOnly, pfFilters.has_coordinates || {});
+    }
+    if (this.offersFacet('has_authority')) {
+      this.renderFlagFacet('authority', 'hasAuthority', this._i18n.facetAuthorities, this._i18n.facetAuthorityOnly, pfFilters.has_authority || {});
+    }
+  }
+
+  // Whether the sidebar has a group for a filter: one the build gives counts
+  // for. The counts of a search cannot tell, since Pagefind has them for a
+  // filter with a single value too.
+  offersFacet(key) {
+    return !this.offeredFacets || this.offeredFacets.includes(key);
+  }
+
+  // The place types, one checkbox for each type that has places.
+  renderTypeFacet(typeCounts) {
     var typeGroup = this.makeFacetGroup(this._i18n.facetType, 'type', this.facetGroupState.type);
     var typeContent = typeGroup.querySelector('.facet-group-content');
 
-    var typeCounts = pfFilters.place_type || {};
     for (var key in this.placeTypes) {
       if (!Object.prototype.hasOwnProperty.call(this.placeTypes, key)) continue;
       var label = this.placeTypes[key];
@@ -1402,64 +1425,36 @@ class PlaceExplorer {
       typeContent.appendChild(lbl);
     }
     this.facetContainer.appendChild(typeGroup);
+  }
 
-    // Group 2: coordinates facet (this._i18n.facetCoords)
-    var coordsGroup = this.makeFacetGroup(this._i18n.facetCoords, 'coords', this.facetGroupState.coords);
-    var coordsContent = coordsGroup.querySelector('.facet-group-content');
-    var coordsCounts = pfFilters.has_coordinates || {};
-    var coordsWithCoords = coordsCounts['true'] || 0;
+  // A group with one checkbox that keeps only the places with a quality:
+  // coordinates or an external authority. `stateField` is true while it is
+  // ticked and null otherwise.
+  renderFlagFacet(groupKey, stateField, title, optionLabel, counts) {
+    var group = this.makeFacetGroup(title, groupKey, this.facetGroupState[groupKey]);
 
-    var coordsLbl = document.createElement('label');
-    coordsLbl.className = 'facet-option';
-    var coordsCb = document.createElement('input');
-    coordsCb.type = 'checkbox';
-    coordsCb.checked = this.state.hasCoords === true;
-    coordsCb.addEventListener('change', () => {
-      this.state.hasCoords = coordsCb.checked ? true : null;
+    var lbl = document.createElement('label');
+    lbl.className = 'facet-option';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = this.state[stateField] === true;
+    cb.addEventListener('change', () => {
+      this.state[stateField] = cb.checked ? true : null;
       this.state.page = 1;
       this.search();
       this.updateUrl();
     });
-    coordsLbl.appendChild(coordsCb);
-    var coordsTxt = document.createElement('span');
-    coordsTxt.className = 'facet-label-text';
-    coordsTxt.textContent = this._i18n.facetCoordsOnly;
-    coordsLbl.appendChild(coordsTxt);
-    var coordsCnt = document.createElement('span');
-    coordsCnt.className = 'facet-count';
-    coordsCnt.textContent = '(' + this._fmt.format(coordsWithCoords) + ')';
-    coordsLbl.appendChild(coordsCnt);
-    coordsContent.appendChild(coordsLbl);
-    this.facetContainer.appendChild(coordsGroup);
-
-    // Group 3: authorities facet (this._i18n.facetAuthorities)
-    var authGroup = this.makeFacetGroup(this._i18n.facetAuthorities, 'authority', this.facetGroupState.authority);
-    var authContent = authGroup.querySelector('.facet-group-content');
-    var authCounts = pfFilters.has_authority || {};
-    var withAuthority = authCounts['true'] || 0;
-
-    var authLbl = document.createElement('label');
-    authLbl.className = 'facet-option';
-    var authCb = document.createElement('input');
-    authCb.type = 'checkbox';
-    authCb.checked = this.state.hasAuthority === true;
-    authCb.addEventListener('change', () => {
-      this.state.hasAuthority = authCb.checked ? true : null;
-      this.state.page = 1;
-      this.search();
-      this.updateUrl();
-    });
-    authLbl.appendChild(authCb);
-    var authTxt = document.createElement('span');
-    authTxt.className = 'facet-label-text';
-    authTxt.textContent = this._i18n.facetAuthorityOnly;
-    authLbl.appendChild(authTxt);
-    var authCnt = document.createElement('span');
-    authCnt.className = 'facet-count';
-    authCnt.textContent = '(' + this._fmt.format(withAuthority) + ')';
-    authLbl.appendChild(authCnt);
-    authContent.appendChild(authLbl);
-    this.facetContainer.appendChild(authGroup);
+    lbl.appendChild(cb);
+    var txt = document.createElement('span');
+    txt.className = 'facet-label-text';
+    txt.textContent = optionLabel;
+    lbl.appendChild(txt);
+    var cnt = document.createElement('span');
+    cnt.className = 'facet-count';
+    cnt.textContent = '(' + this._fmt.format(counts['true'] || 0) + ')';
+    lbl.appendChild(cnt);
+    group.querySelector('.facet-group-content').appendChild(lbl);
+    this.facetContainer.appendChild(group);
   }
 
   makeFacetGroup(title, stateKey, isOpen) {

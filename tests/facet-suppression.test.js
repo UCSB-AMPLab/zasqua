@@ -43,6 +43,12 @@ const { suppressSingleValuedFacets } = require('../scripts/generate-pagefind-ind
 // ---------------------------------------------------------------------------
 
 describe('suppressSingleValuedFacets — 1 distinct value', () => {
+  it('keeps a single value that some of the records lack, when told how many there are', () => {
+    const tally = { place_type: { city: 2 }, has_coordinates: { true: 3 }, has_authority: {} };
+    expect(Object.keys(suppressSingleValuedFacets(tally, [], 3))).toEqual(['place_type']);
+    expect(Object.keys(suppressSingleValuedFacets(tally, []))).toEqual([]);
+  });
+
   it('omits a key with exactly one distinct value entirely (key must be absent)', () => {
     const tally = {
       country: { Colombia: 42 },           // 1 distinct value → suppress
