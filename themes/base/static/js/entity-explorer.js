@@ -462,11 +462,59 @@ function countRoles(links) {
 }
 // role-counts:end
 
+// Redraws the filter groups in `root` and puts back what the reader had in
+// them: the control with the keyboard focus, and the dates opened or closed.
+// A control is known by its group, its kind, its value and its label, since
+// the redraw makes new ones and two values can have the same label; a date
+// also by those above it, as two centuries can have the same decade. When
+// the focused control is gone, the focus goes to the heading of its group. The same function is in search.js, entity-explorer.js and
+// place-explorer.js.
+function redrawFacetGroups(root, redraw) {
+  const controls = () => [...root.querySelectorAll('.facet-group button, .facet-group input')];
+  const textIn = (el, selector) => {
+    const found = el && el.querySelector(selector);
+    return found ? found.textContent : '';
+  };
+  const keyOf = el => {
+    const key = [textIn(el.closest('.facet-group'), '.facet-group-title'), el.className || el.type,
+      el.value, textIn(el.closest('.facet-option'), '.facet-label-text')];
+    for (let li = el.closest('li'); li; li = li.parentElement.closest('li')) key.push(textIn(li, '.date-tree-label'));
+    return key.join('|');
+  };
+  const focused = controls().find(el => el === document.activeElement);
+  const focusKey = focused && keyOf(focused);
+  const focusTitle = focused && textIn(focused.closest('.facet-group'), '.facet-group-title');
+  const arrows = new Map(controls().filter(el => el.className === 'date-tree-toggle').map(el => [keyOf(el), el.textContent]));
+
+  // The page follows a control the redraw moves out of view, unless the
+  // reader had already scrolled away from it or it was under the header.
+  const box = focused && focused.getBoundingClientRect();
+  const inView = !!box &&
+    focused.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+
+  redraw();
+
+  let target = null;
+  for (const el of controls()) {
+    const key = keyOf(el);
+    // Not el.click(), which would reach the page and close an open menu
+    if (arrows.has(key) && arrows.get(key) !== el.textContent) el.dispatchEvent(new Event('click'));
+    if (key === focusKey) target = el;
+  }
+  if (!focused) return;
+  const headings = controls().filter(el => el.className === 'facet-group-toggle');
+  target = target || headings.find(el => textIn(el, '.facet-group-title') === focusTitle) || headings[0];
+  if (target) target.focus({ preventScroll: !inView });
+}
+
 class EntityExplorer {
   constructor(container) {
     this.container = container;
     this.pagefind = null;
     this.globalFilters = null;
+    // The filters whose data is loaded, null until then, and the promise of it
+    this.loadedFilters = null;
+    this.filtersReady = null;
     // pivot + triple sidecars, fetched in init via
     // Promise.allSettled. Null until the fetches resolve; null-safe
     // downstream because buildPivotScopedFiltersPure returns null when
@@ -609,9 +657,8 @@ class EntityExplorer {
     // sidebar counts from this.pivots / this.triples during the pre-warm
     // window so cold first-click cross-facet counts land without waiting
     // on filters().
-    this.pagefind.filters()
+    this.warmFilters()
       .then(gf => {
-        this.globalFilters = gf;
         // Landing-render rescue: on cold no-filter landing, init's
         // first `search()` ran before globalFilters was populated and
         // rendered an empty sidebar + empty `.browse-prompt-count`. The
@@ -650,6 +697,37 @@ class EntityExplorer {
     });
 
     this.search();
+  }
+
+  // Loads the data of every filter, once; a failed load can be tried again.
+  // Until it is in, the counts of a search cover only the filters it used.
+  warmFilters() {
+    if (!this.filtersReady) {
+      this.filtersReady = this.pagefind.filters()
+        .then(gf => { this.loadedFilters = Object.keys(gf); this.globalFilters = gf; return gf; })
+        .catch(e => { this.filtersReady = null; throw e; });
+    }
+    return this.filtersReady;
+  }
+
+  // Whether a search came back with the counts of every filter the site has
+  hasAllCounts(search) {
+    return !!this.loadedFilters && this.loadedFilters.every(key => search.filters && key in search.filters);
+  }
+
+  // Counts a search again once the data of every filter is in, and hands the
+  // counts to `render` if the search is still the one on the page. When the
+  // data cannot be loaded, or the search now finds another number of results
+  // than the `first`, the counts on the page stay.
+  async recountFacets(query, filters, first, current, render) {
+    try {
+      await this.warmFilters();
+      if (!current() || this.hasAllCounts(first)) return;
+      const search = await this.pagefind.search(query, { filters });
+      if (current() && search.results.length === first.results.length) render(this._buildScopedFacetCounts(search));
+    } catch (e) {
+      console.warn('Could not load the filter counts:', e);
+    }
   }
 
   // --- URL state ---
@@ -927,6 +1005,8 @@ class EntityExplorer {
       // thread for tens of seconds; the visible viewport is at most ~100
       // entities, so we just synthesise hit objects from getVisibleEntities.
       const viewportOnly = this.viewportFilter && Object.keys(pfFilters).length === 0 && !this.state.q;
+      const query = this.state.q || null;
+      const filterArg = Object.keys(pfFilters).length ? pfFilters : undefined;
       let search;
       let allResults;
       if (viewportOnly) {
@@ -966,8 +1046,8 @@ class EntityExplorer {
         const scopedFacets = scopedFacetsFromEntities(visible);
         search = { results: allResults, filters: scopedFacets };
       } else {
-        search = await this.pagefind.search(this.state.q || null, {
-          filters: Object.keys(pfFilters).length ? pfFilters : undefined,
+        search = await this.pagefind.search(query, {
+          filters: filterArg,
           sort: pfSort
         });
         if (!current()) return;
@@ -1008,6 +1088,13 @@ class EntityExplorer {
         total_pages: totalPages,
         query: this.state.q
       });
+
+      if (!viewportOnly && !this.hasAllCounts(search)) {
+        this.recountFacets(query, filterArg, search, current, counts => {
+          const el = document.getElementById('sidebar-facets');
+          if (el) redrawFacetGroups(el, () => this.renderSidebarFacets(el, counts));
+        });
+      }
     } catch (error) {
       if (!current()) return;
       console.error('EntityExplorer: search error:', error);
@@ -2812,7 +2899,7 @@ class EntityExplorer {
 // so the block is a no-op. Kept symmetric with the same footer in
 // `static/js/search.js` and `static/js/place-explorer.js`.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, centuryLabel, centuryPivotValue, scopedFacetsFromEntities, scopedFacetCountsPure };
+  module.exports = { EntityExplorer, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, centuryLabel, centuryPivotValue, scopedFacetsFromEntities, scopedFacetCountsPure };
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

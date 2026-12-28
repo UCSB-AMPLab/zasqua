@@ -358,12 +358,60 @@ function buildPivotScopedFiltersPure(args) {
   return scoped;
 }
 
+// Redraws the filter groups in `root` and puts back what the reader had in
+// them: the control with the keyboard focus, and the dates opened or closed.
+// A control is known by its group, its kind, its value and its label, since
+// the redraw makes new ones and two values can have the same label; a date
+// also by those above it, as two centuries can have the same decade. When
+// the focused control is gone, the focus goes to the heading of its group. The same function is in search.js, entity-explorer.js and
+// place-explorer.js.
+function redrawFacetGroups(root, redraw) {
+  const controls = () => [...root.querySelectorAll('.facet-group button, .facet-group input')];
+  const textIn = (el, selector) => {
+    const found = el && el.querySelector(selector);
+    return found ? found.textContent : '';
+  };
+  const keyOf = el => {
+    const key = [textIn(el.closest('.facet-group'), '.facet-group-title'), el.className || el.type,
+      el.value, textIn(el.closest('.facet-option'), '.facet-label-text')];
+    for (let li = el.closest('li'); li; li = li.parentElement.closest('li')) key.push(textIn(li, '.date-tree-label'));
+    return key.join('|');
+  };
+  const focused = controls().find(el => el === document.activeElement);
+  const focusKey = focused && keyOf(focused);
+  const focusTitle = focused && textIn(focused.closest('.facet-group'), '.facet-group-title');
+  const arrows = new Map(controls().filter(el => el.className === 'date-tree-toggle').map(el => [keyOf(el), el.textContent]));
+
+  // The page follows a control the redraw moves out of view, unless the
+  // reader had already scrolled away from it or it was under the header.
+  const box = focused && focused.getBoundingClientRect();
+  const inView = !!box &&
+    focused.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+
+  redraw();
+
+  let target = null;
+  for (const el of controls()) {
+    const key = keyOf(el);
+    // Not el.click(), which would reach the page and close an open menu
+    if (arrows.has(key) && arrows.get(key) !== el.textContent) el.dispatchEvent(new Event('click'));
+    if (key === focusKey) target = el;
+  }
+  if (!focused) return;
+  const headings = controls().filter(el => el.className === 'facet-group-toggle');
+  target = target || headings.find(el => textIn(el, '.facet-group-title') === focusTitle) || headings[0];
+  if (target) target.focus({ preventScroll: !inView });
+}
+
 class PlaceExplorer {
   constructor(container) {
     this.container = container;
     this.allPlaces = [];      // Loaded from place-index.json — map coordinates only
     this.pagefind = null;
     this.globalFilters = {};
+    // The filters whose data is loaded, null until then, and the promise of it
+    this.loadedFilters = null;
+    this.filtersReady = null;
     // The filters lugares-facets.json gives counts for. The build leaves out
     // one with a single value, which cannot narrow the list. Null until the
     // file is read, and when it cannot be: every filter is then offered.
@@ -481,8 +529,7 @@ class PlaceExplorer {
     // resolves. Both read sites are guarded (one uses `|| {}`, the other uses
     // `filters || this.globalFilters`) with the {} constructor default as the
     // ultimate fallback, so no additional inline guards are needed for places.
-    this.pagefind.filters()
-      .then(gf => { this.globalFilters = gf; })
+    this.warmFilters()
       .catch(() => { /* swallowed; surfaces on first user action */ });
 
     this.hideLoadingOverlay();
@@ -506,6 +553,37 @@ class PlaceExplorer {
       this.syncFormToState();
       this.search();
     });
+  }
+
+  // Loads the data of every filter, once; a failed load can be tried again.
+  // Until it is in, the counts of a search cover only the filters it used.
+  warmFilters() {
+    if (!this.filtersReady) {
+      this.filtersReady = this.pagefind.filters()
+        .then(gf => { this.loadedFilters = Object.keys(gf); this.globalFilters = gf; return gf; })
+        .catch(e => { this.filtersReady = null; throw e; });
+    }
+    return this.filtersReady;
+  }
+
+  // Whether a search came back with the counts of every filter the site has
+  hasAllCounts(search) {
+    return !!this.loadedFilters && this.loadedFilters.every(key => search.filters && key in search.filters);
+  }
+
+  // Counts a search again once the data of every filter is in, and hands the
+  // counts to `render` if the search is still the one on the page. When the
+  // data cannot be loaded, or the search now finds another number of results
+  // than the `first`, the counts on the page stay.
+  async recountFacets(query, filters, first, current, render) {
+    try {
+      await this.warmFilters();
+      if (!current() || this.hasAllCounts(first)) return;
+      const search = await this.pagefind.search(query, { filters });
+      if (current() && search.results.length === first.results.length) render(this._buildScopedFacetCounts(search));
+    } catch (e) {
+      console.warn('Could not load the filter counts:', e);
+    }
   }
 
   showLoadingOverlay() {
@@ -935,6 +1013,8 @@ class PlaceExplorer {
   // included because the place-explorer UI only exposes the positive
   // checkbox. Likewise for state.hasAuthority.
   buildPivotScopedFilters() {
+    // The sidecars have no counts for places without coordinates or authority
+    if (this.state.hasCoords === false || this.state.hasAuthority === false) return null;
     const activeByKey = Object.create(null);
     if (this.state.type && this.state.type.length > 0) {
       activeByKey.place_type = this.state.type;
@@ -997,11 +1077,14 @@ class PlaceExplorer {
     var pfSort = {};
     pfSort[pfSortKey] = sortDir;
 
+    var query = this.state.q || null;
+    var filterArg = Object.keys(pfFilters).length ? pfFilters : undefined;
+
     try {
       var searchResult = await this.pagefind.search(
-        this.state.q || null,
+        query,
         {
-          filters: Object.keys(pfFilters).length ? pfFilters : undefined,
+          filters: filterArg,
           sort: pfSort
         }
       );
@@ -1089,8 +1172,18 @@ class PlaceExplorer {
       this.renderResultsInfo(total, allResults.length);
       this.renderResults(hits, total);
       this.renderPagination(total);
-      this.renderFacets(scopedFilters);
+      // A filter whose data is not in yet has no counts here and would be
+      // given 0, so until the recount it keeps those of the sidecars. They
+      // know nothing of a text search, and the map's own counts are complete.
+      var countsComplete = this.hasAllCounts(searchResult);
+      var useSidecars = !countsComplete && pivotScoped && !query && !this.state.mapBound;
+      this.renderFacets(useSidecars ? { ...pivotScoped, ...scopedFilters } : scopedFilters);
       this.renderPills();
+      if (!countsComplete && !this.state.mapBound) {
+        this.recountFacets(query, filterArg, searchResult, () => gen === this._searchGen, counts => {
+          redrawFacetGroups(this.facetContainer, () => this.renderFacets(counts));
+        });
+      }
     } catch (e) {
       console.error('PlaceExplorer search error:', e);
     }
