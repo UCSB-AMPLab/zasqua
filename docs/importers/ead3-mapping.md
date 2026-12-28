@@ -126,18 +126,28 @@ resolved at build time from the active standard profile.
 ## 3. Links-Only Authority Policy
 
 The EAD3 adapter **never mints authority records**. It does not create new entries in
-`entities.json` or `places.json`.
+`entities.json` or `places.json`. When the site already has people and places, the import
+writes them to its output unchanged, so an import into `exports/` keeps them.
 
 ### 3.1 When a link IS emitted
 
-An `entity_link` or `place_link` record is written **only** when all three conditions hold:
+An `entity_link` or `place_link` record is written **only** when these conditions hold:
 
 1. The name element inside `<controlaccess>` (`<persname>`, `<corpname>`, `<famname>` or
    `<geogname>`) carries an `@identifier` attribute.
 2. The `@identifier` value matches an existing `entity_code` (for `persname`, `corpname`,
    `famname`) or `place_code` (for `geogname`) in the instance's authority files.
-3. The instance authority files (`entities.json`, `places.json`) are present in the
-   directory passed as `instanceRoot` to the adapter.
+3. The authority files (`entities.json`, `places.json`) are in one of these folders. The
+   importer uses the first one where the file has records: the output folder (`--out`),
+   the site's data folder (`exports/`, or the one named by `DATA_DIR`), or the folder where
+   you run the command.
+4. The site's `zasqua.manifest.toml` has the module on: `entities` for people and
+   organizations, `places` for places. With the module off the names stay in the notes,
+   as in §3.4.
+
+The file is copied to the output, so its records must follow the
+[data contract](../data-contract.md): with the module on, a list of codes alone does not
+pass the conformance check. If the file cannot be read as a list of records, the import stops and changes nothing.
 
 ### 3.2 Match key
 
@@ -145,8 +155,14 @@ The `@identifier` value is compared directly (string equality) against the autho
 
 ```
 <persname identifier="ne-abc12" relator="creator">López Gutiérrez, Juan</persname>
-  → entity_links: { entity_code: "ne-abc12", reference_code: "...", role: "creator" }
+  → entity_links: { entity_code: "ne-abc12", reference_code: "...", role: "creator",
+                    name_as_recorded: "López Gutiérrez, Juan" }
 ```
+
+The name as the finding aid writes it is kept in `name_as_recorded`; several `<part>`
+elements are joined with commas, except those with `audience="internal"`, which are left
+out. Every link also carries the title, dates and repository of its description. A place link has no
+such field; its name is in the import report, under `access_points.carried_list`.
 
 ### 3.3 Role from `@relator`
 
@@ -259,8 +275,9 @@ contract files.
 | `descriptions_count` | Total description records written. |
 | `repositories_count` | Always 1 (one repository per EAD3 export file). |
 | `access_points.carried` | Number of `<controlaccess>` elements that produced an `entity_link` or `place_link` (matched `@identifier`). |
+| `access_points.carried_list` | Array of `{ element, text, code, reference_code }` objects, one per linked access point, with the name as the finding aid writes it. |
 | `access_points.skipped` | Number of `<controlaccess>` elements that were bare or unmatched — dropped to prose. |
-| `access_points.skipped_list` | Array of `{ element, text, reason }` objects, one per skipped access point. `reason` is `"no @identifier"` or `"@identifier '{code}' not in authority file"`. |
+| `access_points.skipped_list` | Array of `{ element, text, reason }` objects, one per skipped access point. `reason` is `"no @identifier"` or `"@identifier '{code}' not in authority file"`; the second also covers a code whose module is off. |
 | `dialect_quirks` | Array of strings noting non-standard features encountered (numbered components, non-IIIF DAOs, etc.). |
 
 ---
@@ -272,7 +289,8 @@ contract files.
 All text fields from the EAD3 XML are run through `sanitizeField` from
 `lib/sanitize.js` before being written to the output JSON. This strips HTML
 tags, event attributes, and script elements from any untrusted markup that may appear
-in EAD3 exports from third-party systems.
+in EAD3 exports from third-party systems. The site's own people and places are copied as
+they are, also with `--sanitize`.
 
 ### XML external entity / DOCTYPE expansion
 

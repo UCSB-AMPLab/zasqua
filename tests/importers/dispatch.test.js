@@ -35,7 +35,7 @@
  * @version v1.8.1
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -310,6 +310,122 @@ describe('dispatch — the output folder is replaced only by an import that pass
     const before = read(dir, 'descriptions.json');
     await runImport({ format: 'fisqua', src: dir, stagingDir: dir, standard: 'isadg', instanceRoot: root });
     expect(read(dir, 'descriptions.json')).toBe(before);
+  });
+});
+
+describe("dispatch — an EAD3 import keeps the site's people and places", () => {
+  const FIXTURE = path.join(__dirname, '../fixtures/ead3-atom');
+  const src = path.join(FIXTURE, 'export.xml');
+  const NAMES = ['López Gutiérrez, Juan', 'Rionegro (Antioquia)'];
+  const made = [];
+  beforeEach(() => vi.stubEnv('DATA_DIR', ''));
+  afterEach(() => vi.unstubAllEnvs());
+  afterAll(() => made.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
+  // A site with its people and places in `exports/`, as they are published
+  const site = () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-import-site-'));
+    made.push(root);
+    fs.mkdirSync(path.join(root, 'exports'));
+    fs.copyFileSync(path.join(FIXTURE, 'zasqua.manifest.toml'), path.join(root, 'zasqua.manifest.toml'));
+    for (const f of ['entities.json', 'places.json']) fs.copyFileSync(path.join(FIXTURE, f), path.join(root, 'exports', f));
+    return root;
+  };
+  const ead3 = (root, out) => runImport({ format: 'ead3', src, stagingDir: path.join(root, out), standard: 'isadg', instanceRoot: root });
+  const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8');
+
+  it.each(['exports', 'import-out'])('writes them unchanged to %s and links to them', async (out) => {
+    const root = site();
+    await ead3(root, out);
+    for (const f of ['entities.json', 'places.json']) expect(read(root, out, f)).toBe(read(FIXTURE, f));
+    expect(JSON.parse(read(root, out, 'entity_links.json')).map(l => l.entity_code)).toContain('ne-abc12');
+    expect(JSON.parse(read(root, out, 'place_links.json')).map(l => l.place_code)).toContain('nl-qfsbu');
+  });
+
+  it('takes the people of the site and not those of an earlier import', async () => {
+    const root = site();
+    await ead3(root, 'import-out');
+    const file = path.join(root, 'exports', 'entities.json');
+    const people = JSON.parse(fs.readFileSync(file, 'utf8'));
+    people[0].display_name = 'Corregido';
+    fs.writeFileSync(file, JSON.stringify(people));
+    await ead3(root, 'import-out');
+    expect(read(root, 'import-out', 'entities.json')).toBe(JSON.stringify(people));
+  });
+
+  it('keeps the names as the finding aid writes them', async () => {
+    const root = site();
+    await ead3(root, 'exports');
+    const [person] = JSON.parse(read(root, 'exports', 'entity_links.json')).filter(l => l.entity_code === 'ne-abc12');
+    expect(person.name_as_recorded).toBe(NAMES[0]);
+    const { carried_list } = JSON.parse(read(root, 'exports', 'import-report.json')).access_points;
+    expect(carried_list.map(c => c.text)).toEqual(NAMES);
+  });
+
+  it('reads a name written in <part> elements', async () => {
+    const root = site();
+    const xml = fs.readFileSync(src, 'utf8')
+      .replace(NAMES[0], '<part>López <emph>Gutiérrez</emph>, Juan</part><part audience="internal">donante</part><part>1601-1660</part>')
+      .replace(/(<repository>\s*<corpname[^>]*>)([^<]*)/, '$1<part>$2</part>');
+    expect(xml).toMatch(/<repository>\s*<corpname[^>]*><part>/);
+    const file = path.join(root, 'parts.xml');
+    fs.writeFileSync(file, xml);
+    const names = JSON.parse(read(FIXTURE, 'expected/repositories.json')).map(r => r.name);
+    await runImport({ format: 'ead3', src: file, stagingDir: path.join(root, 'exports'), standard: 'isadg', instanceRoot: root });
+    expect(JSON.parse(read(root, 'exports', 'entity_links.json'))[0].name_as_recorded).toBe('López Gutiérrez, Juan, 1601-1660');
+    expect(JSON.parse(read(root, 'exports', 'repositories.json')).map(r => r.name)).toEqual(names);
+  });
+
+  it('gives each link the title, dates and repository of its description', async () => {
+    const root = site();
+    await ead3(root, 'exports');
+    const all = f => JSON.parse(read(root, 'exports', f));
+    const links = [...all('entity_links.json'), ...all('place_links.json')];
+    expect(links.length).toBeGreaterThan(1);
+    for (const link of links) {
+      const d = all('descriptions.json').find(x => x.reference_code === link.reference_code);
+      expect(link.title).toBeTruthy();
+      for (const key of ['title', 'date_expression', 'date_start', 'repository_code']) expect(link[key]).toBe(d[key]);
+    }
+  });
+
+  it('leaves the names in the notes when the modules are off, and keeps the files', async () => {
+    const root = site();
+    const manifest = path.join(root, 'zasqua.manifest.toml');
+    fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replace(/^(entities|places)( +)= true$/gm, '$1$2= false'));
+    await ead3(root, 'exports');
+    expect(read(root, 'exports', 'entity_links.json')).toBe('[]');
+    const notes = JSON.parse(read(root, 'exports', 'descriptions.json')).map(d => d.notes || '').join(' ');
+    for (const name of NAMES) expect(notes).toContain(name);
+    expect(read(root, 'exports', 'entities.json')).toBe(read(FIXTURE, 'entities.json'));
+  });
+
+  it('stops and changes nothing when one of the files cannot be read', async () => {
+    const root = site();
+    fs.writeFileSync(path.join(root, 'exports', 'entities.json'), '[{"entity_code": ');
+    await expect(ead3(root, 'exports')).rejects.toThrow(/entities\.json could not be read[\s\S]*were not changed/);
+    expect(read(root, 'exports', 'entities.json')).toBe('[{"entity_code": ');
+  });
+
+  it('writes empty lists for a site without people and places', async () => {
+    const root = site();
+    for (const f of ['entities.json', 'places.json']) fs.unlinkSync(path.join(root, 'exports', f));
+    await ead3(root, 'exports');
+    expect(read(root, 'exports', 'entities.json')).toBe('[]');
+    expect(read(root, 'exports', 'entity_links.json')).toBe('[]');
+  });
+
+  it('names a file that had records and is empty after an import from spreadsheets', async () => {
+    const root = site();
+    const sheets = path.join(root, 'sheets');
+    fs.mkdirSync(sheets);
+    fs.writeFileSync(path.join(sheets, 'descriptions.csv'), 'reference_code,title,description_level,repository_code\nA-1,One,fonds,A\n');
+    const lines = [];
+    const warn = console.warn;
+    console.warn = line => lines.push(line);
+    try {
+      await runImport({ format: 'csv', src: sheets, stagingDir: path.join(root, 'exports'), standard: 'isadg', instanceRoot: root });
+    } finally { console.warn = warn; }
+    expect(lines.join('\n')).toMatch(/now empty.*entities\.json/);
   });
 });
 

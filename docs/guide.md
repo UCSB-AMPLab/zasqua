@@ -188,7 +188,9 @@ Other importers available in the current release:
 An import replaces the contract files in its output folder only when the
 new ones pass the conformance check. It also removes any contract file that
 the source does not have, such as `vocabulary.json` when you import a
-spreadsheet over a Fisqua export, and names the files it removed. If the
+spreadsheet over a Fisqua export, and names the files it removed. An EAD3
+file has no records of people or places, so that import keeps the ones your
+site already has. If the
 import fails, the files already there are not changed; if the new files fail
 the check, you can find them in `import-failed/` inside the output folder,
 where the next import deletes them.
@@ -204,7 +206,8 @@ Two flags override the default for any format: `--trusted` skips
 sanitisation, and `--sanitize` applies it (programmatically, the `trusted`
 option). Use `--sanitize` on a Fisqua export that did not come from a
 source you control, and `--trusted` on a spreadsheet whose markup you want
-kept.
+kept. The people and places your site already has are copied by the EAD3
+importer as they are, with either flag.
 
 The `zasqua-template` repository ships a small bilingual sample dataset
 in `exports/` to demonstrate a working Core + Hierarchy + Entities +
