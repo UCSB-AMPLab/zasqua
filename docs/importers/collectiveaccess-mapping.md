@@ -22,7 +22,7 @@
   terminology notes that apply when this adapter is used with
   Spanish-language descriptive data.
 
-  Version: v1.6.0
+  Version: v1.8.1
 -->
 
 # CollectiveAccess Import Adapter: DB-Mapping Contract
@@ -62,8 +62,8 @@ Maps `ca_objects` + `ca_object_labels` fields to `descriptions.json` records.
 | _(auto-generated)_ | `id` | Sequential integer (1-based array index + 1). CA object IDs are stored separately; the contract requires a simple integer. |
 | `ca_object_id` | _(not in contract — provenance only)_ | May be stored in a `notes` field if preservation of CA provenance ID is needed. The reference adapter does not emit it. |
 | `idno` | `reference_code` | Direct copy. CA `idno` is the archivist-assigned identifier string. |
-| `preferred_labels[0].name` | `title` | Extract first preferred label for the configured locale (or the single label if only one exists). Run through `sanitizeField`. |
-| `type_id` → resolved type name | `description_level` | CA type names (e.g. `"file"`, `"fonds"`) map directly to contract vocabulary keys. See Level Vocabulary below. |
+| `preferred_labels[0].name` | `title` | The first preferred label, whatever its locale. Run through `sanitizeField`. |
+| `type` (the type name, not `type_id`) | `description_level` | CA type names (e.g. `"file"`, `"fonds"`) map directly to contract vocabulary keys. See Level Vocabulary below. |
 | `ca_objects_x_collections[0].idno` | `parent_reference_code` | The collection that owns this object; `null` for root objects. |
 | `repository.idno` or `repository.code` | `repository_code` | CA repository identifier. |
 | `date_expression` attribute value | `date_expression` | Free-text date field from CA attributes. Run through `sanitizeField`. |
@@ -124,8 +124,8 @@ produces one record in `entities.json`. Deduplication is by `entity_id`.
 | entity prefix + `entity_id` | `entity_code` | Prefix CA integer entity_id with the entity prefix (see Code Prefixes) to produce a string code. In a production integration, use the existing authority record code if one exists. |
 | `displayname` | `display_name` | Run through `sanitizeField`. |
 | `type` | `entity_type` | CA entity type code (`"ind"` → `"person"`, `"org"` → `"corporate"`, `"fam"` → `"family"`). See Entity Type Vocabulary below. |
-| `forename` or parsed from `displayname` | `given_name` | Optional. Run through `sanitizeField`. |
-| `surname` or parsed from `displayname` | `surname` | Optional. Run through `sanitizeField`. |
+| `forename` | `given_name` | Optional; empty when absent, and not taken from `displayname`. Run through `sanitizeField`. |
+| `surname` | `surname` | Optional; empty when absent, and not taken from `displayname`. Run through `sanitizeField`. |
 
 **Entity Type Vocabulary** — CA type → `entity_type`:
 
@@ -271,4 +271,4 @@ are NOT sanitized — they are trusted identifiers, not user-authored text.
 
 ---
 
-<!-- Version: v1.6.0 -->
+<!-- Version: v1.8.1 -->

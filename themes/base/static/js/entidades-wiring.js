@@ -25,7 +25,7 @@
  * This file contains only static JS and no server-rendered values; the
  * i18n strings it reads are blob-only, with no Spanish fallback.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 (function() {
   'use strict';
@@ -92,11 +92,12 @@
   var viewportToggle = document.getElementById('viewport-filter-toggle');
   var viewportLabel = viewportToggle && viewportToggle.querySelector('.viewport-filter-label');
   var rerunDebounced = null;
+  var setViewportFilter = function() {};
   if (viewportToggle) {
     var _i18n = {};
     try { _i18n = JSON.parse(viewportToggle.dataset.i18n || '{}'); } catch (e) {}
-    viewportToggle.addEventListener('click', function() {
-      sidebar.viewportFilter = !sidebar.viewportFilter;
+    setViewportFilter = function(on) {
+      sidebar.viewportFilter = on;
       viewportToggle.classList.toggle('is-active', sidebar.viewportFilter);
       viewportToggle.setAttribute('aria-pressed', sidebar.viewportFilter ? 'true' : 'false');
       if (viewportLabel) {
@@ -104,6 +105,9 @@
           ? (_i18n.viewportFilterActive || '')
           : (_i18n.viewportFilterLabel || '');
       }
+    };
+    viewportToggle.addEventListener('click', function() {
+      setViewportFilter(!sidebar.viewportFilter);
       sidebar.state.page = 1;
       sidebar.search();
     });
@@ -133,6 +137,12 @@
     sidebar.clearFocalCard();
     // The graph has dropped its role filter with the entity
     sidebar.focalRoleFilter = new Set();
+    // An empty graph shows nobody, so its filter would leave an empty list
+    if (sidebar.viewportFilter) {
+      setViewportFilter(false);
+      sidebar.state.page = 1;
+      sidebar.search();
+    }
     if (emptyState) emptyState.classList.add('is-active');
   };
 
@@ -149,4 +159,4 @@
   }
 })();
 
-// Version: v1.8.0
+// Version: v1.8.1

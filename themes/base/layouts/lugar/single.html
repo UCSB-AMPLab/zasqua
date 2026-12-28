@@ -34,7 +34,7 @@
   attributes are single-quoted and their labels can come from the export,
   so each escapes the apostrophe as \u0027 after jsonify.
 
-  Version: v1.8.0
+  Version: v1.8.1
 */}}
 {{ define "title" }}{{ .Params.display_name }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -49,21 +49,22 @@
 {{ $typeLabel := "" }}
 {{ with .Params.place_type }}{{ $typeLabel = index $vocab.placeTypes . | default . }}{{ end }}
 
-{{/* Country name for .Params.country_code (ISO 3166-1 alpha-3): the
-     site's place.countries.<CODE> i18n key when it has one, else the name
+{{/* Country name for .Params.country_code (ISO 3166-1 alpha-3, or alpha-2,
+     which country-alpha3.html turns into alpha-3): the site's place.countries.<CODE> i18n key when it has one, else the name
      in the site's language from data/countries.yaml, else the raw code.
      A missing i18n key renders as "" or, with
      enableMissingTranslationPlaceholders, as "[i18n] <key>"; both count
      as absent. */}}
 {{ $countryName := "" }}
 {{ with .Params.country_code }}
-  {{ $key := printf "place.countries.%s" . }}
+  {{ $code := partialCached "country-alpha3.html" . . }}
+  {{ $key := printf "place.countries.%s" $code }}
   {{ $t := i18n $key }}
   {{ if and $t (ne $t (printf "[i18n] %s" $key)) }}
     {{ $countryName = $t }}
   {{ else }}
     {{ with hugo.Data.countries }}
-      {{ with index . $.Params.country_code }}
+      {{ with index . $code }}
         {{ $countryName = index . $langKey }}
       {{ end }}
     {{ end }}
@@ -298,4 +299,4 @@
   <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
   <script src="{{ partialCached "asset-url.html" "/js/place.js" "/js/place.js" }}"></script>
 {{ end }}
-{{/* Version: v1.8.0 */}}
+{{/* Version: v1.8.1 */}}

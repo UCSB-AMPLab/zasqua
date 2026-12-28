@@ -21,7 +21,7 @@
  *
  * The browser files run under Node with what they use of the page stubbed.
  *
- * Version: v1.8.0
+ * Version: v1.8.1
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -60,7 +60,7 @@ function graph({ search = '', fetchStub = () => Promise.reject(new Error('offlin
   new Function('window', 'document', 'fetch', 'history', 'location', `${SHARED}\n${read('infinite-bipartite-explorer.js')}`)(
     window, { documentElement: { lang: 'en' }, getElementById: () => null }, fetchStub,
     { pushState: (s, t, url) => pushed.push(url) }, { search });
-  const g = new window.InfiniteBipartiteExplorer({ dataset: { i18n: '{}' }, clientWidth: 800 });
+  const g = new window.InfiniteBipartiteExplorer({ dataset: { i18n: '{}' }, clientWidth: 800, clientHeight: 560 });
   g.tooltipEl = { innerHTML: '', style: {}, offsetWidth: 200, offsetHeight: 90, classList: { add() {}, remove() {} } };
   let drawn = { nodes: [], links: [] };
   g.graphInstance = { graphData(d) { if (d) drawn = d; return drawn; }, centerAt() {}, zoom: () => 1, d3ReheatSimulation() {}, linkCurvature() {} };
@@ -169,6 +169,28 @@ describe('Back to an entry without an entity', () => {
   });
 });
 
+describe('Back to the page as it was opened', () => {
+  it('switches off the filter by what the graph shows', () => {
+    const el = () => ({ dataset: { i18n: '{"viewportFilterLabel":"off","viewportFilterActive":"on"}' }, attrs: {}, on: {}, classes: new Set(),
+      classList: { add() {}, remove() {}, toggle(c, v) { toggle.classes[v ? 'add' : 'delete'](c); } },
+      setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(e, f) { this.on[e] = f; },
+      querySelector: () => label, querySelectorAll: () => [] });
+    const label = { textContent: 'off' };
+    let toggle = null;
+    toggle = el();
+    let g, s;
+    class Graph { constructor() { g = this; } init() {} }
+    class Sidebar { constructor() { s = this; this.viewportFilter = false; this.state = {}; this.searches = 0; } init() {} search() { this.searches++; } clearFocalCard() {} }
+    new Function('document', 'location', 'InfiniteBipartiteExplorer', 'EntityExplorer', read('entidades-wiring.js'))(
+      { getElementById: id => (id === 'viewport-filter-toggle' ? toggle : null) }, { search: '' }, Graph, Sidebar);
+    toggle.on.click();
+    expect([s.viewportFilter, label.textContent, toggle.attrs['aria-pressed']]).toEqual([true, 'on', 'true']);
+    g.onEmptied();
+    expect([s.viewportFilter, label.textContent, toggle.attrs['aria-pressed'], toggle.classes.size]).toEqual([false, 'off', 'false', 0]);
+    expect(s.searches).toBe(2);
+  });
+});
+
 describe('the tooltip', () => {
   const placed = (x, y) => {
     const { g } = graph();
@@ -185,6 +207,15 @@ describe('the tooltip', () => {
 
   it('is below the node near the top', () => {
     expect(placed(400, 97)).toEqual(['412px', '117px', 'translate(-50%, 0)']);
+  });
+
+  it('stays inside a graph with no room above or below', () => {
+    const { g } = graph();
+    g.container.clientHeight = 420;
+    g.tooltipEl.offsetHeight = 240;
+    g.graphInstance = { graph2ScreenCoords: (a, b) => ({ x: a, y: b }) };
+    g.positionTooltip({ x: 400, y: 200 });
+    expect([g.tooltipEl.style.top, g.tooltipEl.style.transform]).toEqual(['180px', 'translate(-50%, 0)']);
   });
 
   it('stays within the sides', () => {
@@ -238,4 +269,4 @@ describe('the numbers in the introductions', () => {
   });
 });
 
-// Version: v1.8.0
+// Version: v1.8.1

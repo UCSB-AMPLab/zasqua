@@ -53,6 +53,10 @@ describe('a built site', () => {
     expect(repo.root_descriptions).toHaveLength(1);
     expect(repo.root_descriptions[0]).toMatchObject({ reference_code: root.reference_code, title: root.title, id: root.id });
   });
+
+  it('names the country of a two-letter code', () => {
+    expect(readPage(dir, 'nl-smoke-p1')).toContain('Colombia');
+  });
 });
 
 describe('a CSV import', () => {

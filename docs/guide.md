@@ -12,7 +12,7 @@
   The guide is linear. Follow the numbered legs in order; each step
   produces verified output that the next step consumes.
 
-  Version: v1.8.0
+  Version: v1.8.1
 -->
 
 # Run Your Own Instance
@@ -105,13 +105,14 @@ them from the manifest. Hugo 0.158 renamed `languageCode` to `locale`;
 an older `hugo.toml` that still sets `languageCode` builds, with a
 deprecation warning from Hugo. Without a `language`, the site is in `en-US`.
 
-The place page names a place's country from its ISO 3166-1 alpha-3
-code, using `themes/base/data/countries.yaml` (every assigned code, in
+The place page names a place's country from its ISO 3166-1 code, of three
+letters (`COL`) or two (`CO`), using `themes/base/data/countries.yaml` (every assigned code, in
 English and Spanish). To change a name, add a `place.countries.<CODE>`
-key to your i18n bundle; it takes precedence over the data file.
+key with the three-letter code to your i18n bundle; it takes precedence over the data file.
 
 **Core** (descriptions + repositories) is always required and needs no
-manifest flag. Every optional module must be explicitly enabled:
+manifest flag. The other modules are off until you enable them, except
+`iiif` and `ocr`, explained below the table:
 
 | Module | Flag | What it adds |
 |--------|------|--------------|
@@ -123,6 +124,15 @@ manifest flag. Every optional module must be explicitly enabled:
 | IIIF viewer | `iiif = true` | Deep-zoom IIIF viewer on description pages |
 | OCR full text | `ocr = true` | Full-text OCR content indexed for search |
 
+`iiif` and `ocr` can also be `"auto"`, which is the default and does the same
+as `true`: the viewer and the text are used for each description that has them.
+Set them to `false` to leave them out of the site even when the data includes
+them. With `iiif = false`, the page still gives the address of the IIIF
+manifest in its Reuse section.
+
+`hierarchy` and `places_map` have no effect in this version: the collection
+tree is always shown, and so is the map when `places` is on.
+
 Run `zasqua validate` after editing the manifest to confirm the file is
 well-formed and that your data files match the modules you have enabled.
 
@@ -132,9 +142,10 @@ well-formed and that your data files match the modules you have enabled.
 
 Zasqua consumes a six-file JSON contract: `descriptions.json`,
 `repositories.json`, `entities.json`, `entity_links.json`, `places.json`,
-`place_links.json`. All six files must exist in the `exports/` directory
-of your instance, even if some are empty arrays. Three more files are
-optional: `description_links.json` (links between related descriptions),
+`place_links.json`. The first two must always exist in the `exports/`
+directory of your instance. The entity files are required when the `entities`
+module is on, and the place files when `places` is on; a file may be an empty
+array. Three more files are optional: `description_links.json` (links between related descriptions),
 `publisher.json` and `vocabulary.json`.
 
 You have two paths depending on where your data comes from.
@@ -168,6 +179,14 @@ Other importers available in the current release:
 | `zasqua import ead3 <file>` | EAD3 finding-aid XML |
 | `zasqua import collectiveaccess <file>` | CollectiveAccess web-services JSON file |
 | `zasqua import fisqua <dir>` | Fisqua cataloguing system passthrough |
+
+An import replaces the contract files in its output folder only when the
+new ones pass the conformance check. It also removes any contract file that
+the source does not have, such as `vocabulary.json` when you import a
+spreadsheet over a Fisqua export, and names the files it removed. If the
+import fails, the files already there are not changed; if the new files fail
+the check, you can find them in `import-failed/` inside the output folder,
+where the next import deletes them.
 
 Every importer takes `--out <dir>` (staging directory, default
 `import-out/`) and `--standard <std>` (descriptive standard, default
@@ -209,7 +228,7 @@ referential integrity (for example, that every `repository_code` in
 `descriptions.json` exists in `repositories.json`) is the curator's
 responsibility upstream, handled before data reaches Zasqua. The one
 exception is `description_links.json`: a warning names each code in it that
-`descriptions.json` does not have.
+`descriptions.json` does not have. A pair of a code with itself is ignored.
 
 For full JSON Schema conformance against the versioned contract schemas,
 add `--strict`:
@@ -251,11 +270,17 @@ The build runs seven stages in order:
 1. **Precompute links** — builds the entity and place link shards
 2. **Derive children** — computes `children/` hierarchy shards from
    `descriptions.json`
-3. **Install** — runs `npm ci` inside the instance directory
+3. **Install** — runs `npm ci` inside the instance directory, unless its
+   packages are already installed
 4. **Generate content** — enriches the raw JSON into Hugo-ready data files
 5. **Populate static data** — copies runtime shards into `static/data/`
 6. **Hugo** — renders all pages; output lands in `public/`
-7. **Pagefind** — builds the search index over the rendered HTML
+7. **Pagefind** — builds the search indexes from the data files of stage 4;
+   text you add only to a page or a template is not searchable
+
+Hugo does not empty `public/` before it writes. When you withdraw a
+description or turn a module off, delete `public/` before you build, so that
+the old pages are not published again.
 
 A successful run prints:
 
@@ -294,9 +319,10 @@ lives in `hugo.toml [params]`:
 - `mets_base_url` — the public URL base for the reuse-section METS link
   (default: `/mets`, served with the site).
 
-`dc:rights` is data-driven: a repository's `image_reproduction_text` for a
-digitised item, else the record's own reproduction/access conditions, else the
-optional house default, else omitted. IIIF manifests, when a record supplies
+`dc:rights` comes from the first of these that has text: for an item with
+`has_digital`, the repository's `attribution` and then its `image_reproduction_text`; the
+record's own reproduction or access conditions; the repository's
+`catalogue_licence`; the optional house default. Otherwise it is omitted. IIIF manifests, when a record supplies
 `iiif_manifest_url`, are referenced from `<fileSec>` — the engine never
 generates IIIF.
 
@@ -454,9 +480,9 @@ directly from a GitHub Actions build job.
 - All pages are static HTML with no runtime server dependency.
 - Pagefind search runs entirely in the browser from the pre-built index
   in `public/pagefind/`.
-- If you enable the places map module (`places_map = true`), the map
-  tiles are served from a separate PMTiles source configured in
-  `zasqua.manifest.toml`.
+- The maps of places use a MapTiler style. Set `maptiler_key` and
+  `maptiler_style_id` in `hugo.toml [params]`; without them the maps cannot be
+  drawn.
 
 ---
 
@@ -718,9 +744,17 @@ before 1.6.0; that default is deprecated, and from 2.0.0 the engine loads
 no brand fonts unless you name them. The Material Symbols icon font is
 always loaded, because the templates draw their icons with it.
 
-For a hero image, add a `static/img/hero.jpg` file to your theme
-directory. If no hero image is present, the base theme renders the hero
-area in the `--color-primary-dark` tone.
+For a hero image, add the file to your theme directory, for example as
+`static/img/hero.jpg`, and name it in your theme's CSS:
+
+```css
+.hero {
+  background-image: url('/img/hero.jpg');
+  background-size: cover;
+}
+```
+
+Without it, the hero area has the `--color-primary-dark` tone.
 
 ### Colophon
 

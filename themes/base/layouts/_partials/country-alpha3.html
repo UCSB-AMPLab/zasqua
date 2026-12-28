@@ -1,0 +1,14 @@
+{{/*
+  The three-letter country code (ISO 3166-1 alpha-3) of a two-letter one,
+  from data/countries.yaml. Any other value is returned as it is.
+
+  Input: the code. Usage: {{ partialCached "country-alpha3.html" $code $code }}
+*/}}
+{{ $code := . }}
+{{ if eq (len $code) 2 }}
+  {{ range $alpha3, $country := hugo.Data.countries }}
+    {{ if eq $country.alpha2 (upper $) }}{{ $code = $alpha3 }}{{ end }}
+  {{ end }}
+{{ end }}
+{{ return $code }}
+{{/* Version: v1.8.1 */}}

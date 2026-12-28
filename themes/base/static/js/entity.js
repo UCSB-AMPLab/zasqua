@@ -384,13 +384,16 @@ document.addEventListener('DOMContentLoaded', async function() {
   // Fetch the entity-links shard + doc-entities sidecar in parallel.
   // The sidecar is optional (graph still renders without it; every doc
   // node just falls back to hollow), so a fetch failure on the sidecar
-  // is non-fatal. The entity-links shard is mandatory.
+  // is non-fatal, and it is not fetched when the template leaves the graph
+  // out because the entities_graph module is off. The entity-links shard is
+  // mandatory.
+  var hasGraph = !!document.getElementById('entity-graph-frame');
   var linksPromise = fetch('/data/entity-links/' + entityCode + '.json')
     .then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     });
-  var docEntitiesPromise = fetch('/data/doc-entities/' + entityCode + '.json')
+  var docEntitiesPromise = !hasGraph ? {} : fetch('/data/doc-entities/' + entityCode + '.json')
     .then(function (res) { return res.ok ? res.json() : {}; })
     .catch(function () { return {}; });
   try {
@@ -406,8 +409,6 @@ document.addEventListener('DOMContentLoaded', async function() {
   // State
   var activeRoles = new Set();
   var currentView = 'timeline';
-  // The template leaves the graph out when the entities_graph module is off
-  var hasGraph = !!document.getElementById('entity-graph-frame');
   var graphInstance = null;
 
   // Initial render
@@ -811,11 +812,19 @@ document.addEventListener('DOMContentLoaded', async function() {
       color: entityColors[mappedType] || entityColors.person
     });
 
-    // Document nodes from this entity's links
+    // Document nodes from this entity's links. A document's title and date
+    // come from any of its links, as on its timeline card.
+    var linksByDocument = new Map();
+    allLinks.forEach(function (l) {
+      if (!linksByDocument.has(l.reference_code)) linksByDocument.set(l.reference_code, []);
+      linksByDocument.get(l.reference_code).push(l);
+    });
     for (var i = 0; i < filtered.length; i++) {
       var link = filtered[i];
       if (!graphNodes.has(link.reference_code)) {
-        graphNodes.set(link.reference_code, documentNode(link));
+        var shown = cardDescription(linksByDocument.get(link.reference_code));
+        shown.role = link.role;
+        graphNodes.set(link.reference_code, documentNode(shown));
         graphEdges.push({ source: entityCode, target: link.reference_code, role: link.role });
       }
       var docNode = graphNodes.get(link.reference_code);

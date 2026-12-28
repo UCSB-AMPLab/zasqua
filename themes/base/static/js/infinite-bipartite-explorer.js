@@ -59,7 +59,7 @@
  * legend.* items. Numbers, plurals, sorting and dates follow the page's <html lang> through Intl ("March
  * 15, 1723" under en-US, "15 de marzo de 1723" under es-CO).
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 (function () {
   'use strict';
@@ -953,8 +953,9 @@
   // -----------------------------------------------------------------------
 
   // Above the node, or below it when the frame, which hides what falls
-  // outside it, has no room above; and within its sides. The tooltip must be
-  // displayed when this is called, since a hidden one has no size.
+  // outside it, has no room above; and within its sides. With no room below
+  // either, it ends at the bottom of the frame. The tooltip must be displayed
+  // when this is called, since a hidden one has no size.
   InfiniteBipartiteExplorer.prototype.positionTooltip = function (node) {
     var tooltip = this.tooltipEl;
     if (!tooltip || !this.graphInstance || node.x === undefined) return;
@@ -963,7 +964,8 @@
     var x = Math.max(half, Math.min(coords.x + 12, this.container.clientWidth - half));
     var above = coords.y - TOOLTIP_GAP_ABOVE >= tooltip.offsetHeight;
     tooltip.style.left = x + 'px';
-    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : coords.y + TOOLTIP_GAP_BELOW) + 'px';
+    var lowest = Math.max(0, this.container.clientHeight - tooltip.offsetHeight);
+    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : Math.min(coords.y + TOOLTIP_GAP_BELOW, lowest)) + 'px';
     tooltip.style.transform = above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
   };
 
@@ -1872,4 +1874,4 @@
 
 })();
 
-// Version: v1.8.0
+// Version: v1.8.1
