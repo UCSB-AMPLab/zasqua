@@ -13,7 +13,7 @@
 
   Contract version: 1.3 (independent of engine package version)
 
-  Version: v1.8.0
+  Version: v1.8.1
 -->
 
 # Zasqua Data Contract v1.3
@@ -244,7 +244,7 @@ the `code` field via `repository_code`.
 | `created_at`, `updated_at` | string or null | No | ISO 8601 timestamps of the repository record. |
 | `description_count` | integer | No | Total number of descriptions held by this repository. Used on repository landing pages. |
 | `image_reproduction_text` | string or null | No | Repository-specific reproduction-rights text. Fisqua still writes it beside `attribution` while instances move to engine 1.6.0. Feeds METS `dc:rights` for that repository's **digitised** descriptions (`has_digital = true`) and stands in for `attribution` when that is absent. |
-| `root_descriptions` | array | No | Array of top-level fonds codes for this repository's landing page. |
+| `root_descriptions` | array | No | The `reference_code` of each description in the first column of the collection tree on the repository's page, in order. A code that `descriptions.json` does not have is left out. When absent or empty, the first column has every description of the repository without a parent. |
 | `modified_at` | string or null | No | ISO date (YYYY-MM-DD) of the last backend modification, from older exports; `updated_at` takes its place. |
 | `descriptive_standard` | string or null | No | The descriptive standard applied to this repository's holdings (e.g. `isadg`, `dacs`, `rad`). |
 | `external_ids` | object | No | The record's identifiers in external resources, keyed by resource key (e.g. `{"viaf": "9776644"}`); each value a string, an integer from 0 to 9007199254740991, or null. Shown and linked as the site's list of external resources says; keys it does not name are ignored. See [External identifiers](#external-identifiers). |
@@ -286,7 +286,7 @@ families). `entity_code` is the primary identifier and becomes the URL slug.
 | `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Read as `external_ids.wikidata` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
 | `dbe_id` | integer or null | No | DBE (Diccionario Biográfico Español) identifier; `null` when absent. Read as `external_ids.dbe` when `external_ids` lacks it, so it is shown only when the site's list names `dbe`, which the engine's default does not; deprecated, to be removed in 2.0. |
 | `modified_at` | string | No | ISO date (YYYY-MM-DD) of the last backend modification; used for per-page ETag stability. |
-| `known_only_from_relation` | boolean or null | No | `true` for a person the archive knows only through a relation to someone else. One linked to fewer distinct descriptions than the site's `thin_record_min_descriptions` (default 2) gets no page, no entry in the entities explorer and search, and no EAC-CPF record; the descriptions still name them, without a link. |
+| `known_only_from_relation` | boolean or null | No | `true` for a person the archive knows only through a relation to someone else. Their page says which relation when the person has a link of their own with `related_to`; a link from the other person's side alone does not give it. One linked to fewer distinct descriptions than the site's `thin_record_min_descriptions` (default 2) gets no page, no entry in the entities explorer and search, and no EAC-CPF record; the descriptions still name them, without a link. |
 | `qualified_name` | string or null | No | The name with what tells the person apart, for someone known only by a given name (e.g. `Juana, hija de Ana de Lugo`). Shown where the person stands alone: the page's heading and title, the explorer's cards and graphs, and search. Relation phrases and description pages keep `display_name`. |
 | `gender` | string or null | No | The person's gender as recorded: a code from `genders` in `vocabulary.json` (`female`, `male`). It chooses the form of a relation phrase ("wife of", "husband of"); the page does not state it. Null when it is not recorded, or for an entity that is not a person: the phrase then takes the `unrecorded` form. |
 | `former_codes` | array of strings | No | Codes the entity was published under before, each as it appeared in the page address. The engine does not build pages for them; a deployment can redirect them to the current address. |
@@ -380,7 +380,7 @@ identifier and becomes the URL slug.
 | `longitude` | number or null | No | WGS 84 longitude; `null` for places without known coordinates. Feeds the Linked Places Point geometry. |
 | `uncertainty_m` | number or null | No | Radius in meters, above 0, of the circle the place lies within, around its coordinates; `null` when none is recorded. The place page draws the circle on its map and writes the radius after the coordinates; the places explorer writes it in the marker's tooltip. It is shown in kilometers, to one decimal below 10 km and never as less than 1 km ("± 1.5 km", "± 40 km"). Above 10 km the map shows the circle without a marker. Ignored for a place without coordinates. |
 | `location_text` | string or null | No | Where the place is, in words, for a place whose coordinates are not known. The place page shows it in place of the map. Ignored for a place with coordinates. |
-| `country_code` | string or null | No | ISO 3166-1 alpha-2 or alpha-3 country code; resolved to a country name via the Intl API. Not yet exported; would feed Linked Places `ccodes` when populated. |
+| `country_code` | string or null | No | ISO 3166-1 alpha-2 or alpha-3 country code; the place page shows the country's name in the site's language. Not yet exported; would feed Linked Places `ccodes` when populated. |
 | `name_variants` | array | No | Array of name variant strings; included in Pagefind metadata. Each distinct variant feeds a further Linked Places name. |
 | `wikidata_id` | string or null | No | Wikidata identifier (e.g. `Q12345`). Read as `external_ids.wikidata` when `external_ids` lacks it; deprecated, to be removed in 2.0. |
 | `tgn_id` | string or null | No | Getty Thesaurus of Geographic Names identifier. Read as `external_ids.tgn` when `external_ids` lacks it; deprecated, to be removed in 2.0. |

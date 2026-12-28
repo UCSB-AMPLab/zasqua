@@ -437,6 +437,8 @@ async function runGuardedMain(instanceRoot) {
 
     // Write per-place shards
     const placeShardsDir = path.join(dataDir, 'place-links');
+    // Those of an earlier export go first, since the build publishes them all
+    fs.rmSync(placeShardsDir, { recursive: true, force: true });
     fs.mkdirSync(placeShardsDir, { recursive: true });
 
     const placeCodes = Array.from(byPlace.keys());

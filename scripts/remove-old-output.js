@@ -11,8 +11,9 @@
  * It runs in `build.sh` after Hugo, so a build that fails leaves the earlier
  * output as it was. Two things go: `public/{code}/index.html` for each
  * entity without a page, with its directory when nothing else is in it,
- * and each file in `public/data/entity-links/` and `public/data/doc-entities/`,
- * the entity index and the file of relations, that `static/data/` does not
+ * and each file in `entity-links/`, `doc-entities/`, `children/` and
+ * `place-links/` under `public/data/`, the entity index and the file of
+ * relations, that `static/data/` does not
  * have. A page stays when the site supplies that file itself in `static/` (a
  * redirect), or when it is not the entity's: a description, a place or a page
  * of the site can have the same address.
@@ -20,7 +21,7 @@
  * Env: INSTANCE_ROOT (default: the working directory), DATA_DIR (default:
  * `exports/` in it).
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 'use strict';
@@ -62,13 +63,22 @@ function removeOldShards(publicDir, staticDir) {
   // Never through a link to a directory outside the site
   const real = dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory();
   if (!real(path.join(publicDir, 'data'))) return removed;
-  for (const kind of ['entity-links', 'doc-entities']) {
+  for (const kind of ['entity-links', 'doc-entities', 'children', 'place-links']) {
     const dir = path.join(publicDir, 'data', kind);
     const source = path.join(staticDir, 'data', kind);
     if (!real(dir)) continue;
     const current = new Set(fs.existsSync(source) ? fs.readdirSync(source) : []);
+    // Where the disk ignores case, "nl-Cali.json" can be the file Hugo has
+    // just written as "nl-cali.json"
+    const byLower = new Map([...current].map(f => [f.toLowerCase(), f]));
+    const isCurrent = file => {
+      if (current.has(file)) return true;
+      const same = byLower.get(file.toLowerCase());
+      const now = same && fs.statSync(path.join(dir, same), { throwIfNoEntry: false });
+      return Boolean(now) && now.ino === fs.statSync(path.join(dir, file)).ino;
+    };
     for (const file of fs.readdirSync(dir)) {
-      if (!file.endsWith('.json') || current.has(file)) continue;
+      if (!file.endsWith('.json') || isCurrent(file)) continue;
       fs.unlinkSync(path.join(dir, file));
       removed++;
     }
@@ -107,4 +117,4 @@ if (require.main === module) {
   }
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

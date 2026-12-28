@@ -11,7 +11,7 @@
  * of the pages, the shards, the index, the graph files, the search filter
  * and the EAC-CPF files, while the second has all of them.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -86,6 +86,23 @@ describe('removeOldShards', () => {
     fs.writeFileSync(path.join(stat, 'data', 'entity-index.json'), '[]');
     expect(removeOldShards(pub, stat)).toBe(1);
     expect(fs.readdirSync(path.join(pub, 'data')).sort()).toEqual(['entity-index.json', 'place-index.json']);
+    for (const root of [pub, stat]) fs.rmSync(root, { recursive: true });
+  });
+
+  it('deletes the children and place links that the site no longer has', () => {
+    const [pub, stat] = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'zasqua-old-')));
+    const ignoresCase = fs.existsSync(pub.toUpperCase());
+    for (const kind of ['children', 'place-links']) {
+      for (const root of [pub, stat]) fs.mkdirSync(path.join(root, 'data', kind), { recursive: true });
+      for (const f of ['1.json', '2.json']) fs.writeFileSync(path.join(pub, 'data', kind, f), '[]');
+      fs.writeFileSync(path.join(stat, 'data', kind, '2.json'), '[]');
+    }
+    // The same code in another case: one file where the disk ignores case
+    fs.writeFileSync(path.join(pub, 'data', 'children', 'A.json'), '[]');
+    fs.writeFileSync(path.join(stat, 'data', 'children', 'a.json'), '[]');
+    expect(removeOldShards(pub, stat)).toBe(ignoresCase ? 2 : 3);
+    if (ignoresCase) fs.unlinkSync(path.join(pub, 'data', 'children', 'A.json'));
+    for (const kind of ['children', 'place-links']) expect(fs.readdirSync(path.join(pub, 'data', kind))).toEqual(['2.json']);
     for (const root of [pub, stat]) fs.rmSync(root, { recursive: true });
   });
 });
@@ -295,4 +312,4 @@ describe('a site with people known only from a relation', () => {
   });
 });
 
-// Version: v1.8.0
+// Version: v1.8.1
