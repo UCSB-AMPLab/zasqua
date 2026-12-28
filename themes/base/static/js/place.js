@@ -31,7 +31,7 @@
  * of 10 km, since on a larger circle a dot suggests a precision the
  * identification does not have.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 // Main page logic — shard loading, role filters, description list with sort
@@ -112,6 +112,13 @@ function groupRolesByLabel(links, labels) {
   } catch (err) {
     console.error('[place] Failed to load shard:', err);
     timelineEl.innerHTML = '<p class="text-stone-500 text-sm">' + escapeHtml(i18n.shardError) + '</p>';
+    return;
+  }
+
+  if (!links.length) {
+    timelineEl.innerHTML = '<p class="text-stone-500 text-sm">' + escapeHtml(i18n.noLinkedDescriptions) + '</p>';
+    var sortEl = document.getElementById('place-description-sort');
+    if (sortEl) sortEl.style.display = 'none';
     return;
   }
 
@@ -515,4 +522,4 @@ function ringBounds(ring) {
   }
 })();
 
-// Version: v1.8.0
+// Version: v1.8.1

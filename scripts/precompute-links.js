@@ -88,7 +88,7 @@
  * if the manifest was toggled between runs. Now both sides agree: the lookup
  * file is absent if and only if its module is disabled.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 const fs = require('fs');
@@ -133,6 +133,23 @@ function compactLink(link, displayName, derivedFrom) {
   if (derivedFrom) out.derived_from = derivedFrom;
   if (typeof link.sequence === 'number' && link.sequence !== 0) out.sequence = link.sequence;
   return out;
+}
+
+/**
+ * Write a file with no links for each record that has none, since its page
+ * asks for one. A code that is not a file name is left out, and so is one
+ * whose file is there: where the disk ignores case, it is that of another.
+ */
+function writeEmptyShards(dir, codes, content, limit) {
+  let written = 0;
+  for (const code of codes) {
+    if (written >= limit) break;
+    const file = path.join(dir, `${code}.json`);
+    if (typeof code !== 'string' || !code || /[\\/]/.test(code) || fs.existsSync(file)) continue;
+    fs.writeFileSync(file, content);
+    written++;
+  }
+  if (written) console.log(`[precompute-links] Wrote ${written} empty shards to ${dir}`);
 }
 
 /**
@@ -321,6 +338,11 @@ async function runGuardedMain(instanceRoot) {
     }
     console.log(`[precompute-links] Wrote ${docEntitiesShardCount} doc-entities shards to ${docEntitiesShardsDir}`);
 
+    const unlinked = [...recordCodes].filter(code => !byEntity.has(code) && !withoutPage.has(code));
+    const room = devMode ? Math.max(0, devLimit - entityShardCount) : Infinity;
+    writeEmptyShards(entityShardsDir, unlinked, '[]', room);
+    writeEmptyShards(docEntitiesShardsDir, unlinked, '{}', room);
+
     // -----------------------------------------------------------------------
     // 2. Build entity-index.json (fields)
     // -----------------------------------------------------------------------
@@ -469,6 +491,9 @@ async function runGuardedMain(instanceRoot) {
     console.log(`[precompute-links] Reading ${placesPath}`);
     const placesRaw = fs.readFileSync(placesPath, 'utf8');
     places = JSON.parse(placesRaw);
+
+    writeEmptyShards(placeShardsDir, places.map(p => p.place_code).filter(code => !byPlace.has(code)), '[]',
+      devMode ? Math.max(0, devLimit - placeShardCount) : Infinity);
     console.log(`[precompute-links] places.json: ${places.length} records`);
 
     const externalResources = loadExternalResources({ dataDir, instanceRoot: root });
@@ -628,7 +653,7 @@ async function runGuardedMain(instanceRoot) {
 
 module.exports = { runGuardedMain };
 
-// Version: v1.8.0
+// Version: v1.8.1
 
 if (require.main === module) {
   runGuardedMain().catch(err => {

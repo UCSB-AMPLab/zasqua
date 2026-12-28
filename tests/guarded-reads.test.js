@@ -123,6 +123,26 @@ describe('precompute-links guarded-reads — Tier 1: entities=false skips entity
   });
 });
 
+describe('precompute-links — people and places without links', () => {
+  it('writes an empty shard for each, since their pages ask for one', async () => {
+    const { runGuardedMain } = require('../scripts/precompute-links.js');
+    const link = { reference_code: 'd1', role: 'mentioned', title: 'Carta', date_expression: '1723' };
+    const instanceRoot = makeInstance({ entities: true, places: true }, {
+      'descriptions.json': [{ id: 1, reference_code: 'd1', title: 'Carta', repository_code: 'r' }],
+      'repositories.json': [{ id: 1, code: 'r', name: 'R' }],
+      'entities.json': [{ entity_code: 'e1', display_name: 'Ana' }, { entity_code: 'e2', display_name: 'Luz' }, { entity_code: 'E1', display_name: 'Eva' }, { entity_code: 'e/3', display_name: 'Sol' }],
+      'entity_links.json': [{ ...link, entity_code: 'e1' }],
+      'places.json': [{ place_code: 'p1', label: 'Tunja' }, { place_code: 'p2', label: 'Mompox' }],
+      'place_links.json': [{ ...link, place_code: 'p1' }],
+    });
+    await runGuardedMain(instanceRoot);
+    const shard = (dir, code) => JSON.parse(fs.readFileSync(path.join(instanceRoot, 'exports', dir, `${code}.json`), 'utf8'));
+    expect([shard('entity-links', 'e1').length, shard('entity-links', 'e2').length]).toEqual([1, 0]);
+    expect([shard('place-links', 'p1').length, shard('place-links', 'p2').length]).toEqual([1, 0]);
+    expect(shard('doc-entities', 'e2')).toEqual({});
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Behavior 2: Tier 2 — entities=true but file missing throws with module name + path
 // ---------------------------------------------------------------------------

@@ -271,6 +271,7 @@
                  {{ printf `data-place-role-labels='%s'` (replace (jsonify $vocab.placeRoles) "'" `\u0027`) | safeHTMLAttr }}
                  {{ printf `data-i18n='%s'` (jsonify (dict
                    "shardError"    (i18n "place.shardError")
+                   "noLinkedDescriptions" (i18n "place.noLinkedDescriptions")
                    "filteredEmpty" (i18n "place.filteredEmpty")
                    "selectedClose" (i18n "ui.selectedClose")
                    "dateConnector" (i18n "ui.dateConnector")

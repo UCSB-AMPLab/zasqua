@@ -8,7 +8,7 @@
  * lifting single functions out of the file, as other suites do, does not
  * show that.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 import { describe, it, expect } from 'vitest';
@@ -19,13 +19,13 @@ const SRC = fs.readFileSync(new URL('../themes/base/static/js/place.js', import.
 async function page(links) {
   const element = (dataset = {}) => ({
     dataset, innerHTML: '', textContent: '', children: [],
-    addEventListener() {}, appendChild(c) { this.children.push(c); }, classList: { add() {}, remove() {} },
+    style: {}, addEventListener() {}, appendChild(c) { this.children.push(c); }, classList: { add() {}, remove() {} },
   });
   const timeline = element({
-    placeId: 'nl-1', placeCode: 'nl-1', noDateLabel: 'Sin fecha', i18n: '{}',
+    placeId: 'nl-1', placeCode: 'nl-1', noDateLabel: 'Sin fecha', i18n: JSON.stringify({ noLinkedDescriptions: 'Ninguna' }),
     placeRoleLabels: JSON.stringify({ mentioned: 'Mencionado' }),
   });
-  const byId = { 'place-timeline': timeline, 'place-role-filters': element(), 'place-desc-count': element() };
+  const byId = { 'place-timeline': timeline, 'place-role-filters': element(), 'place-desc-count': element(), 'place-description-sort': element() };
   const document = {
     documentElement: { lang: 'es-CO' }, readyState: 'complete', addEventListener() {},
     getElementById: id => byId[id] || null, querySelector: () => null, querySelectorAll: () => [],
@@ -34,7 +34,7 @@ async function page(links) {
   const fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(links) });
   new Function('window', 'document', 'fetch', 'maplibregl', SRC)({}, document, fetch, undefined);
   await new Promise(resolve => setTimeout(resolve, 0));
-  return { list: timeline.innerHTML, filters: byId['place-role-filters'].children };
+  return { list: timeline.innerHTML, filters: byId['place-role-filters'].children, sort: byId['place-description-sort'].style };
 }
 
 const link = (reference_code, date_expression) => ({ reference_code, title: `Carta ${reference_code}`, role: 'mentioned', date_expression });
@@ -48,6 +48,12 @@ describe('the place page', () => {
     expect(list.match(/timeline-title/g)).toHaveLength(3);
     expect(filters).toHaveLength(1);
   });
+
+  it('says so when no description is linked, without the sort buttons', async () => {
+    const { list, sort } = await page([]);
+    expect(list).toContain('Ninguna');
+    expect(sort.display).toBe('none');
+  });
 });
 
-// Version: v1.8.0
+// Version: v1.8.1

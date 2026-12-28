@@ -406,6 +406,13 @@ document.addEventListener('DOMContentLoaded', async function() {
     return;
   }
 
+  if (!links.length) {
+    timelineEl.innerHTML = '<p class="text-stone-500 text-sm">' + escapeHtml(_entityI18n.noLinkedDescriptions || '') + '</p>';
+    var viewToggle = document.getElementById('entity-view-toggle');
+    if (viewToggle) viewToggle.style.display = 'none';
+    return;
+  }
+
   // State
   var activeRoles = new Set();
   var currentView = 'timeline';
