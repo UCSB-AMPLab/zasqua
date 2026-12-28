@@ -26,13 +26,16 @@
  *      valid format but a staging directory that would fail validateInputs
  *      must throw an Error beginning with '[import validate]'.
  *
+ *   6. A failed import leaves the files of the output folder as they were:
+ *      they are replaced only after the new ones pass the conformance check.
+ *
  * These are fast unit tests against the registry and error paths. Each
  * adapter's own test file covers its conformance.
  *
- * @version v0.2.0
+ * @version v1.8.1
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -177,4 +180,137 @@ describe('dispatch — runImport throws on adapter/conformance failure', () => {
   });
 });
 
-// Version: v0.2.0
+// ---------------------------------------------------------------------------
+// A failed import changes nothing
+// ---------------------------------------------------------------------------
+
+describe('dispatch — the output folder is replaced only by an import that passes', () => {
+  const FIXTURE = path.join(__dirname, '../fixtures/csv-import');
+  const made = [];
+  const tmp = (name) => {
+    made.push(fs.mkdtempSync(path.join(os.tmpdir(), name)));
+    return made[made.length - 1];
+  };
+  afterAll(() => made.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
+  const sheets = () => {
+    const src = tmp('zasqua-import-src-');
+    for (const f of fs.readdirSync(FIXTURE)) {
+      if (f.endsWith('.csv') || f.endsWith('.toml')) fs.copyFileSync(path.join(FIXTURE, f), path.join(src, f));
+    }
+    return src;
+  };
+  const filled = () => {
+    const out = tmp('zasqua-import-out-');
+    for (const f of ['descriptions.json', 'entities.json', 'vocabulary.json', 'notes.txt']) {
+      fs.writeFileSync(path.join(out, f), `old ${f}`);
+    }
+    return out;
+  };
+  const read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
+  const csv = (src, out) => runImport({ format: 'csv', src, stagingDir: out, standard: 'isadg', instanceRoot: src });
+
+  it('keeps every file when the source cannot be read', async () => {
+    const [src, out] = [sheets(), filled()];
+    fs.unlinkSync(path.join(src, 'descriptions.csv'));
+    await expect(csv(src, out)).rejects.toThrow(/descriptions\.csv not found[\s\S]*were not changed/);
+    expect(fs.readdirSync(out).sort()).toEqual(['descriptions.json', 'entities.json', 'notes.txt', 'vocabulary.json']);
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+  });
+
+  it('keeps every file when the new ones fail the check, and puts those in import-failed', async () => {
+    const [src, out] = [sheets(), filled()];
+    // A description without a reference code fails the conformance check.
+    fs.writeFileSync(path.join(src, 'descriptions.csv'), 'title\nWithout a code\n');
+    await expect(csv(src, out)).rejects.toThrow(/^\[import validate\][\s\S]*import-failed/);
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+    expect(read(out, 'vocabulary.json')).toBe('old vocabulary.json');
+    expect(read(out, 'import-failed/descriptions.json')).toContain('Without a code');
+
+    // An import that passes replaces the old files and clears the failed ones.
+    await csv(sheets(), out);
+    expect(fs.existsSync(path.join(out, 'import-failed'))).toBe(false);
+    expect(JSON.parse(read(out, 'descriptions.json')).length).toBeGreaterThan(0);
+  });
+
+  it('replaces the contract files, removes those the source does not have and leaves the rest', async () => {
+    const [src, out] = [sheets(), filled()];
+    const lines = [];
+    const log = console.log;
+    console.log = (line) => lines.push(line);
+    try { await csv(src, out); } finally { console.log = log; }
+    expect(fs.readdirSync(out).sort()).toEqual([
+      'descriptions.json', 'entities.json', 'entity_links.json', 'notes.txt',
+      'place_links.json', 'places.json', 'repositories.json',
+    ]);
+    expect(lines.join('\n')).toMatch(/removed.*vocabulary\.json/);
+  });
+
+  it('changes nothing when a directory has the name of a contract file', async () => {
+    const [src, out] = [sheets(), filled()];
+    fs.unlinkSync(path.join(out, 'vocabulary.json'));
+    fs.mkdirSync(path.join(out, 'vocabulary.json'));
+    await expect(csv(src, out)).rejects.toThrow(/vocabulary\.json is a directory/);
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+  });
+
+  it('puts every old file back when one cannot be replaced', async () => {
+    const [src, out] = [sheets(), filled()];
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (from.includes(`${path.sep}new${path.sep}`) && to.endsWith('places.json')) throw new Error('EPERM');
+      return rename(from, to);
+    };
+    try { await expect(csv(src, out)).rejects.toThrow(/EPERM[\s\S]*were not changed/); } finally { fs.renameSync = rename; }
+    expect(fs.readdirSync(out).sort()).toEqual(['descriptions.json', 'entities.json', 'notes.txt', 'vocabulary.json']);
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+  });
+
+  it('keeps the old files that cannot be put back, and says where they are', async () => {
+    const [src, out] = [sheets(), filled()];
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (to === path.join(out, 'entities.json')) throw new Error('EPERM');
+      return rename(from, to);
+    };
+    let message;
+    try { await csv(src, out); } catch (err) { message = err.message; } finally { fs.renameSync = rename; }
+    const backup = message.match(/They are in (.*); move/)[1];
+    expect(read(backup, 'entities.json')).toBe('old entities.json');
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+    expect(read(out, 'vocabulary.json')).toBe('old vocabulary.json');
+  });
+
+  it('puts the old files back also when a new one cannot be removed', async () => {
+    const [src, out] = [sheets(), filled()];
+    const { renameSync: rename, rmSync: rm } = fs;
+    fs.renameSync = (from, to) => {
+      if (from.includes(`${path.sep}new${path.sep}`) && to.endsWith('repositories.json')) throw new Error('EPERM');
+      return rename(from, to);
+    };
+    fs.rmSync = (file, options) => {
+      if (path.dirname(file) === out && file.endsWith('.json')) throw new Error('EBUSY');
+      return rm(file, options);
+    };
+    try { await expect(csv(src, out)).rejects.toThrow(/EPERM/); } finally { Object.assign(fs, { renameSync: rename, rmSync: rm }); }
+    for (const f of ['descriptions.json', 'entities.json', 'vocabulary.json']) expect(read(out, f)).toBe(`old ${f}`);
+  });
+
+  it('deletes nothing through a link named import-failed', async () => {
+    const [src, out, other] = [sheets(), filled(), filled()];
+    fs.symlinkSync(other, path.join(out, 'import-failed'));
+    await expect(csv(src, out)).rejects.toThrow(/import-failed is not a directory/);
+    expect(read(other, 'descriptions.json')).toBe('old descriptions.json');
+    expect(read(out, 'descriptions.json')).toBe('old descriptions.json');
+  });
+
+  it('can read from the folder it writes to', async () => {
+    const root = sheets();
+    const dir = path.join(root, 'exports');
+    await csv(root, dir);
+    const before = read(dir, 'descriptions.json');
+    await runImport({ format: 'fisqua', src: dir, stagingDir: dir, standard: 'isadg', instanceRoot: root });
+    expect(read(dir, 'descriptions.json')).toBe(before);
+  });
+});
+
+// Version: v1.8.1
