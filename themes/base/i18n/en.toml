@@ -116,6 +116,14 @@ rulesConventionsLabel = "Rules or conventions"
 approximate = "ca. {date}"
 uncertain = "{date} [?]"
 
+# What a METS record says in dc:description about a date that the source gives
+# as approximate or uncertain. dateSign follows when dc:date carries the sign,
+# "~" or "?".
+[mets]
+dateApproximate = "Approximate date."
+dateUncertain = "Uncertain date."
+dateSign = "It is marked with \"{sign}\" in dc:date, as in the Extended Date/Time Format (EDTF, ISO 8601-2)."
+
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.

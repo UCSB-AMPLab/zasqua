@@ -314,8 +314,19 @@ descriptive metadata) to `METS_DIR`, which defaults to `public/mets/` — so a
 single-bucket deployment runs `zasqua build` then `zasqua mets` and serves both
 together at `/mets/{reference_code}.xml`. A deployment that hosts METS on a
 separate domain sets `METS_DIR` to a staging directory outside `public/` and
-points the reuse-section link at it with `mets_base_url`. METS configuration
-lives in `hugo.toml [params]`:
+points the reuse-section link at it with `mets_base_url`.
+
+When a description's `date_certainty` is `approximate` or `uncertain`,
+`dc:date` carries the sign of the Extended Date/Time Format (EDTF, ISO
+8601-2): `1750~` is approximate and `1750?` is uncertain. An interval takes
+the sign on both dates, `1750~/1760~`. A second `dc:description` says in the
+site's language that the date is approximate or uncertain and explains the
+sign. A date written as text, such as `12 de marzo de 1750`, stays as it is
+and has only the explanation. You can change the wording with the `mets.*`
+keys of your i18n bundle. All other dates are written as they are in
+`date_expression`.
+
+METS configuration lives in `hugo.toml [params]`:
 
 - `mets_creator_name` / `mets_creator_url` — the METS CREATOR agent (default:
   the site `title`, and `about_url`/`source_url`).
