@@ -16,7 +16,7 @@
   terminology notes that apply when this adapter is used with Spanish-language
   descriptive standards.
 
-  Version: v0.1.0
+  Version: v1.8.1
 -->
 
 # EAD3 Import Adapter: Element-to-Field Mapping
@@ -56,18 +56,18 @@ Both dialects are handled transparently.
 | `<archdesc>/<did>/<unitdate>` text | `date_expression` | Free-text date label as written in the XML. |
 | `<archdesc>/<did>/<unitdate @normal>` | `date_start` | `@normal` start portion (before `/`). ISO date preferred. Empty if `@normal` absent. |
 | `<archdesc>/<did>/<repository>/<corpname>` | `repository_code` | Derived from eadid, propagated to all child descriptions. |
-| `<archdesc>/<scopecontent>/<p>` | `scope_content` | `<p>` elements joined with `\|` (pipe). Renders as a bullet list on description pages. |
-| `<archdesc>/<accessrestrict>/<p>` | `access_conditions` | First `<p>` text; pipe-joined if multiple. |
-| `<archdesc>/<userestrict>/<p>` | `reproduction_conditions` | First `<p>` text; pipe-joined if multiple. |
-| `<archdesc>/<arrangement>/<p>` | `arrangement` | Pipe-joined `<p>` texts. |
+| `<archdesc>/<scopecontent>/<p>` | `scope_content` | `<p>` elements joined with `\|` (pipe), which the description page shows as a bullet list. |
+| `<archdesc>/<accessrestrict>/<p>` | `access_conditions` | `<p>` texts, separated by a blank line. |
+| `<archdesc>/<userestrict>/<p>` | `reproduction_conditions` | `<p>` texts, separated by a blank line. |
+| `<archdesc>/<arrangement>/<p>` | `arrangement` | `<p>` texts, separated by a blank line. |
 | `<archdesc>/<did>/<physdesc>/<extent>` | `extent` | Text content of `<extent>`. |
 | `<archdesc>/<did>/<langmaterial>/<language>` | `language` | Text content. If `<language>` is absent, falls back to `<langmaterial>` text. |
-| `<archdesc>/<originalsloc>/<p>` | `location_of_originals` | Pipe-joined. |
-| `<archdesc>/<altformavail>/<p>` | `location_of_copies` | Pipe-joined. |
-| `<archdesc>/<relatedmaterial>/<p>` or `<separatedmaterial>/<p>` | `related_materials` | First match wins; pipe-joined. |
-| `<archdesc>/<otherfindaid>/<p>` | `finding_aids` | Pipe-joined. |
+| `<archdesc>/<originalsloc>/<p>` | `location_of_originals` | Separated by a blank line. |
+| `<archdesc>/<altformavail>/<p>` | `location_of_copies` | Separated by a blank line. |
+| `<archdesc>/<relatedmaterial>/<p>` or `<separatedmaterial>/<p>` | `related_materials` | First match wins; separated by a blank line. |
+| `<archdesc>/<otherfindaid>/<p>` | `finding_aids` | Separated by a blank line. |
 | `<archdesc>/<odd>/<p>` or `<note>/<p>` | `notes` | Pipe-joined. Bare access-point names (see the links-only authority policy in §3) are appended to this field. |
-| `<archdesc>/<did>/<dao @href>` or `@xlink:href` | `iiif_manifest_url` | **Only** when the URL ends in `/manifest.json` or contains `/manifest` (IIIF-shaped). Otherwise: added to `notes`; flagged in the reconciliation report. See §4.4. |
+| `<archdesc>/<did>/<dao @href>` or `@xlink:href` | `iiif_manifest_url` | The first address that contains `manifest.json` or `/manifest`. Other addresses are not imported; the reconciliation report lists those that come before it, or all when none matches. See §4.4. |
 | `--standard` flag | `descriptive_standard` | Applied to all descriptions. Default: `isadg`. |
 | (auto-generated) | `id` | Sequential integer starting at 1 across all descriptions (fonds, then components in document order). |
 | parent element's `<unitid>` | `parent_reference_code` | `null` for the root `<archdesc>`. Set to the direct parent's `reference_code` for all `<c>` / `<c01>–<c12>` elements. |
@@ -82,6 +82,13 @@ these as plain text).
 Each `<c>` / `<c01>`–`<c12>` child element within `<dsc>` (or within another component)
 produces one description record. The `parent_reference_code` is set to the `reference_code`
 of the enclosing component, enabling `zasqua build` to derive the `children/` shards.
+
+A component without a `<unitid>` is left out, because a description needs a
+reference code. The components inside it are kept, under the nearest enclosing
+component that has a code. `import-report.json` lists each component left out,
+with its title and level, in `components_without_unitid`. When a component has several
+`<unitid>` elements, the code is the first one without a `@localtype`, or the first with text when all have one. When the `<archdesc>`
+itself has no `<unitid>`, the import stops.
 
 **Example (AtoM c01/c02 nesting):**
 
@@ -125,7 +132,8 @@ The EAD3 adapter **never mints authority records**. It does not create new entri
 
 An `entity_link` or `place_link` record is written **only** when all three conditions hold:
 
-1. The `<controlaccess>` element carries an `@identifier` attribute.
+1. The name element inside `<controlaccess>` (`<persname>`, `<corpname>`, `<famname>` or
+   `<geogname>`) carries an `@identifier` attribute.
 2. The `@identifier` value matches an existing `entity_code` (for `persname`, `corpname`,
    `famname`) or `place_code` (for `geogname`) in the instance's authority files.
 3. The instance authority files (`entities.json`, `places.json`) are present in the
@@ -281,4 +289,4 @@ bare names produce zero `entity_links` records, and the test suite asserts this 
 
 ---
 
-<!-- Version: v0.1.0 -->
+<!-- Version: v1.8.1 -->
