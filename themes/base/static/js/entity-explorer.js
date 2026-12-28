@@ -1092,7 +1092,7 @@ class EntityExplorer {
       if (!viewportOnly && !this.hasAllCounts(search)) {
         this.recountFacets(query, filterArg, search, current, counts => {
           const el = document.getElementById('sidebar-facets');
-          if (el) redrawFacetGroups(el, () => this.renderSidebarFacets(el, counts));
+          if (el) redrawFacetGroups(el, () => this.renderSidebarFacets(el, counts, false));
         });
       }
     } catch (error) {
@@ -1787,13 +1787,20 @@ class EntityExplorer {
     return scopedFacetCountsPure(searchResult, this.state, this.globalFilters);
   }
 
-  renderSidebarFacets(containerEl, filtersArg) {
+  renderSidebarFacets(containerEl, filtersArg, keepFocus = true) {
     if (!containerEl) return;
     // Null-guard: globalFilters may be null during the filters()
     // pre-warm window. If no filtersArg is supplied AND globalFilters
     // hasn't landed, bail — the warm chain (or the pivot sidecar
     // consumer) will re-trigger a render once counts are available.
     if (!filtersArg && !(this.globalFilters || false)) return;
+
+    // A heading with the keyboard focus keeps it, as the redraw makes new ones.
+    // redrawFacetGroups does this itself, and also scrolls to the heading.
+    const titleOf = heading => heading.querySelector('.facet-group-title').textContent;
+    const active = document.activeElement;
+    const focusTitle = keepFocus && active && active.className === 'facet-group-toggle' && containerEl.contains(active)
+      ? titleOf(active) : null;
 
     containerEl.innerHTML = '';
 
@@ -1826,6 +1833,11 @@ class EntityExplorer {
         null,
         10
       ));
+    }
+
+    if (focusTitle !== null) {
+      const heading = [...containerEl.querySelectorAll('.facet-group-toggle')].find(el => titleOf(el) === focusTitle);
+      if (heading) heading.focus({ preventScroll: true });
     }
   }
 
@@ -2213,13 +2225,14 @@ class EntityExplorer {
     }
 
     // "Ver todos" button when there are more items than maxVisible
-    if (maxVisible && !hasActive && entries.length > maxVisible) {
+    const available = entries.filter(entry => entry[1] > 0);
+    if (maxVisible && !hasActive && available.length > maxVisible) {
       const showAllBtn = document.createElement('button');
       showAllBtn.type = 'button';
       showAllBtn.className = 'facet-show-all-btn';
-      showAllBtn.textContent = `${this._i18n.viewAll} (${this._fmt.format(entries.length)})`;
+      showAllBtn.textContent = `${this._i18n.viewAll} (${this._fmt.format(available.length)})`;
       showAllBtn.addEventListener('click', () => {
-        this.openFacetModal(title, stateKey, entries, activeValues, labelFn);
+        this.openFacetModal(title, stateKey, available, activeValues, labelFn);
       });
       content.appendChild(showAllBtn);
     }
@@ -2229,9 +2242,8 @@ class EntityExplorer {
   }
 
   openFacetModal(title, stateKey, entries, activeValues, labelFn) {
-    // Remove any existing modal
-    var existing = document.getElementById('facet-modal-overlay');
-    if (existing) existing.remove();
+    if (this._closeFacetModal) this._closeFacetModal();
+    var opener = document.activeElement;
 
     var overlay = document.createElement('div');
     overlay.id = 'facet-modal-overlay';
@@ -2239,6 +2251,9 @@ class EntityExplorer {
 
     var modal = document.createElement('div');
     modal.className = 'facet-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', title);
 
     // Header
     var header = document.createElement('div');
@@ -2249,7 +2264,7 @@ class EntityExplorer {
     closeBtn.type = 'button';
     closeBtn.className = 'facet-modal-close';
     closeBtn.innerHTML = '&times;';
-    closeBtn.addEventListener('click', () => overlay.remove());
+    closeBtn.addEventListener('click', () => close());
     header.appendChild(titleEl);
     header.appendChild(closeBtn);
     modal.appendChild(header);
@@ -2274,6 +2289,7 @@ class EntityExplorer {
 
     function renderModalEntries(filter) {
       list.innerHTML = '';
+      var boxes = [];
       var filterLower = (filter || '').toLowerCase();
       var isFiltering = filterLower.length > 0;
       var shown = 0;
@@ -2308,13 +2324,12 @@ class EntityExplorer {
         (function(v, cb) {
           cb.addEventListener('change', function() {
             self.handleFilterChange(stateKey, v, cb.checked);
-            if (cb.checked && !activeValues.includes(v)) activeValues.push(v);
-            else if (!cb.checked) {
-              var idx = activeValues.indexOf(v);
-              if (idx !== -1) activeValues.splice(idx, 1);
-            }
+            // A filter has one value at a time
+            activeValues = cb.checked ? [v] : [];
+            boxes.forEach(function(box) { box.checked = box === cb && cb.checked; });
           });
         })(value, checkbox);
+        boxes.push(checkbox);
         label.appendChild(checkbox);
 
         var text = document.createElement('span');
@@ -2324,7 +2339,7 @@ class EntityExplorer {
 
         var countSpan = document.createElement('span');
         countSpan.className = 'facet-count';
-        countSpan.textContent = '(' + this._fmt.format(Number(count)) + ')';
+        countSpan.textContent = '(' + self._fmt.format(Number(count)) + ')';
         label.appendChild(countSpan);
 
         list.appendChild(label);
@@ -2349,14 +2364,36 @@ class EntityExplorer {
 
     // Close on overlay click (outside modal)
     overlay.addEventListener('click', function(e) {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) close();
     });
 
-    // Close on Escape
-    var escHandler = function(e) {
-      if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', escHandler); }
+    // Escape closes the window, and Tab stays inside it
+    var onKey = function(e) {
+      if (e.key === 'Escape') return close();
+      if (e.key !== 'Tab') return;
+      var controls = modal.querySelectorAll('button, input');
+      var edge = e.shiftKey ? controls[0] : controls[controls.length - 1];
+      if (document.activeElement !== edge && modal.contains(document.activeElement)) return;
+      e.preventDefault();
+      (e.shiftKey ? controls[controls.length - 1] : controls[0]).focus();
     };
-    document.addEventListener('keydown', escHandler);
+
+    // The browser's Back changes the filters, and the list would not follow.
+    // Choosing a value draws the sidebar again, without the button that opened
+    // the window, and Safari does not focus a button that is clicked; the focus
+    // then goes to the heading of the group.
+    var close = this._closeFacetModal = () => {
+      this._closeFacetModal = null;
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', close);
+      var headings = Array.from(document.querySelectorAll('#sidebar-facets .facet-group-toggle'));
+      var back = opener && opener !== document.body && opener.isConnected ? opener
+        : headings.find(el => el.querySelector('.facet-group-title').textContent === title);
+      if (back) back.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('popstate', close);
 
     document.body.appendChild(overlay);
     searchInput.focus();
