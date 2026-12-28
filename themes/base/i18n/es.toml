@@ -124,6 +124,11 @@ dateApproximate = "Fecha aproximada."
 dateUncertain = "Fecha incierta."
 dateSign = "Se marca con \"{sign}\" en dc:date, según el formato EDTF (Extended Date/Time Format, ISO 8601-2)."
 
+# Written by zasqua import into the notes of a description. {names} is a list
+# separated by semicolons.
+[import]
+otherNames = "Otros nombres que figuran en el instrumento de descripción: {names}"
+
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.

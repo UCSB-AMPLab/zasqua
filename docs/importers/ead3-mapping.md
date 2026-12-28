@@ -160,8 +160,7 @@ The `@identifier` value is compared directly (string equality) against the autho
 ```
 
 The name as the finding aid writes it is kept in `name_as_recorded`; several `<part>`
-elements are joined with commas, except those with `audience="internal"`, which are left
-out. Every link also carries the title, dates and repository of its description. A place link has no
+elements are joined with commas. Every link also carries the title, dates and repository of its description. A place link has no
 such field; its name is in the import report, under `access_points.carried_list`.
 
 ### 3.3 Role from `@relator`
@@ -177,12 +176,23 @@ A `<controlaccess>` element is **bare** if it carries no `@identifier`, or if it
 
 - **Not** added to `entity_links` or `place_links`.
 - **Not** used to mint new authority records.
-- **Appended** to the parent description's `notes` field as:
-  `Bare name (no @identifier) dropped to prose: {name text}`
+- **Added** to the description's `notes` field as one note in the site's language, with
+  the names separated by semicolons: `Other names in the finding aid: {names}`. The text
+  is `otherNames` in the `[import]` section of `i18n/`, where a site can change it.
 - **Tallied** in the reconciliation report under `access_points.skipped`.
 
 This preserves the information in the record without contaminating the authority graph
 with unverified names.
+
+---
+
+### 3.5 Internal elements
+
+An element with `audience="internal"` is for the staff of the repository. The importer
+leaves it out with all it contains, whether it is a note, a name or a whole component, and
+says how many it left out. An `<ead>` or `<archdesc>` marked this way stops the import. The
+mark is ignored on the header (`<eadheader>`, `<control>`), from which only the code of
+the repository is read.
 
 ---
 
@@ -260,6 +270,7 @@ contract files.
       }
     ]
   },
+  "internal_elements": 0,
   "dialect_quirks": [
     "numbered component elements (c01/c02) detected — treated as <c> per EAD3 recommendation",
     "dao xlink:href detected on 1 component(s)"
@@ -278,6 +289,7 @@ contract files.
 | `access_points.carried_list` | Array of `{ element, text, code, reference_code }` objects, one per linked access point, with the name as the finding aid writes it. |
 | `access_points.skipped` | Number of `<controlaccess>` elements that were bare or unmatched — dropped to prose. |
 | `access_points.skipped_list` | Array of `{ element, text, reason }` objects, one per skipped access point. `reason` is `"no @identifier"` or `"@identifier '{code}' not in authority file"`; the second also covers a code whose module is off. |
+| `internal_elements` | Number of elements with `audience="internal"` that were left out (section 3.5). One inside another is not counted. |
 | `dialect_quirks` | Array of strings noting non-standard features encountered (numbered components, non-IIIF DAOs, etc.). |
 
 ---

@@ -375,6 +375,33 @@ describe("dispatch — an EAD3 import keeps the site's people and places", () =>
     expect(JSON.parse(read(root, 'exports', 'repositories.json')).map(r => r.name)).toEqual(names);
   });
 
+  it('leaves out what is marked as internal, with all it contains', async () => {
+    const root = site();
+    const head = fs.readFileSync(src, 'utf8').replace(/<eadheader/, '<eadheader audience="internal"');
+    const extra = '<c01 level="file" audience="internal"><did><unitid>INT-1</unitid><unittitle>Reservado</unittitle></did><c02 level="item"><did><unitid>INT-2</unitid></did></c02></c01>'
+      + '<!-- <c01 audience="internal"> --><c01 level="file"><did><unitid>PUB-1</unitid><unittitle>Abierto</unittitle><note audience="internal "/></did>'
+      + '<odd label="Sobre audience=\'internal\' en EAD"><p>Se queda</p></odd>'
+      + '<odd audience=\'internal\'><p>Para el personal</p></odd><odd><p>Para todos</p></odd></c01>';
+    const xml = head.replace('</dsc>', `${extra}</dsc>`);
+    expect(xml).toContain('INT-1');
+    const from = path.join(root, 'internal.xml');
+    fs.writeFileSync(from, xml);
+    await runImport({ format: 'ead3', src: from, stagingDir: path.join(root, 'exports'), standard: 'isadg', instanceRoot: root });
+    const text = read(root, 'exports', 'descriptions.json');
+    for (const gone of ['INT-1', 'INT-2', 'Reservado', 'personal']) expect(text).not.toContain(gone);
+    expect(JSON.parse(text).find(d => d.reference_code === 'PUB-1')).toMatchObject({ title: 'Abierto', notes: 'Se queda|Para todos' });
+    expect(JSON.parse(read(root, 'exports', 'repositories.json'))[0].code).toBe('co-test-ahr');
+    expect(JSON.parse(read(root, 'exports', 'import-report.json')).internal_elements).toBe(3);
+  });
+
+  it('does not import a finding aid that is internal as a whole', async () => {
+    const root = site();
+    const from = path.join(root, 'internal.xml');
+    fs.writeFileSync(from, fs.readFileSync(src, 'utf8').replace('\n  <archdesc', '\n  <archdesc audience="internal"'));
+    await expect(runImport({ format: 'ead3', src: from, stagingDir: path.join(root, 'exports'), standard: 'isadg', instanceRoot: root }))
+      .rejects.toThrow(/marked as internal/);
+  });
+
   it('gives each link the title, dates and repository of its description', async () => {
     const root = site();
     await ead3(root, 'exports');

@@ -73,7 +73,8 @@
 const fs = require('fs');
 const path = require('path');
 const { parse: parseToml } = require('smol-toml');
-const { loadStandardData, themeChain } = require('../lib/standards');
+const { loadStandardData } = require('../lib/standards');
+const { bundleTexts } = require('../lib/bundle-texts');
 const { loadManifest } = require('../lib/manifest');
 const { siteLanguage } = require('../lib/site-language');
 const { edtfDate } = require('./enrichment/edtf-date.js');
@@ -83,7 +84,6 @@ const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
 const METS_DIR = process.env.METS_DIR || path.join(INSTANCE_ROOT, 'public', 'mets');
 
-const I18N_DIR = path.join(__dirname, '..', 'themes', 'base', 'i18n');
 
 // ---------------------------------------------------------------------------
 // Namespaces (declared once on the root element)
@@ -204,41 +204,8 @@ function catalogueLicenceText(repo, lang) {
   return uri || label;
 }
 
-// One run reads the same bundles for every record, so their texts are kept.
-const metsTextsCache = new Map();
-
-/** The `[mets]` texts of one bundle file; a plural table gives its `other` form. */
-function readMetsTexts(file) {
-  if (!fs.existsSync(file)) return {};
-  const texts = {};
-  for (const [key, value] of Object.entries(parseToml(fs.readFileSync(file, 'utf8')).mets || {})) {
-    const text = value && typeof value === 'object' ? value.other : value;
-    if (typeof text === 'string') texts[key] = text;
-  }
-  return texts;
-}
-
-/**
- * The `[mets]` texts for a language, found as Hugo finds the texts of the
- * pages: the bundle of the full locale (`es-CO.toml`) before the one of its
- * language (`es.toml`), and for each of them the site's own `i18n/` before
- * those of its themes, in the order `hugo.toml` lists them. The engine's
- * bundle stands where the site lists `base`, and last when it does not. A text
- * found in none of them is given in English.
- */
-function metsTexts({ language = 'es', locale = language, instanceRoot }) {
-  const key = JSON.stringify([language, locale, instanceRoot]);
-  if (!metsTextsCache.has(key)) {
-    const chain = (instanceRoot ? themeChain(instanceRoot) : []);
-    if (!chain.includes('base')) chain.push('base');
-    const dirs = chain.map(name => (name === 'base' ? I18N_DIR : path.join(instanceRoot, 'themes', name, 'i18n')));
-    if (instanceRoot) dirs.unshift(path.join(instanceRoot, 'i18n'));
-    // Lowest precedence first, so that a later file replaces an earlier one.
-    const files = [locale, language].flatMap(name => dirs.map(dir => path.join(dir, `${name}.toml`))).reverse();
-    metsTextsCache.set(key, Object.assign({}, ...[path.join(I18N_DIR, 'en.toml'), ...files].map(readMetsTexts)));
-  }
-  return metsTextsCache.get(key);
-}
+/** The `[mets]` texts in the site's language. */
+const metsTexts = opts => bundleTexts('mets', opts);
 
 /**
  * The sentence that explains a date's certainty, or '' when the date is as

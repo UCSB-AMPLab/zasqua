@@ -124,6 +124,11 @@ dateApproximate = "Approximate date."
 dateUncertain = "Uncertain date."
 dateSign = "It is marked with \"{sign}\" in dc:date, as in the Extended Date/Time Format (EDTF, ISO 8601-2)."
 
+# Written by zasqua import into the notes of a description. {names} is a list
+# separated by semicolons.
+[import]
+otherNames = "Other names in the finding aid: {names}"
+
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
 # notesHeader, controlHeader, reuseHeader moved to the standards profiles.
