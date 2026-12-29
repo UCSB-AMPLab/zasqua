@@ -1764,7 +1764,15 @@
   // belongs to a document and is filtered on the focal card instead.
   InfiniteBipartiteExplorer.prototype.applyFilters = function (filters) {
     this._lastSidebarFilters = filters || null;
-    this._recomputeVisibility();
+    // A search that hides and shows nobody leaves the layout at rest. Moving
+    // it could take entities in or out of view, for which the list under the
+    // viewport filter is made again, by another search
+    var shown = function (graph) {
+      return Array.from(graph.graphNodes.values(), function (n) { return n._visible !== false; }).join();
+    };
+    var before = shown(this);
+    var self = this;
+    this._recomputeVisibility(function () { return shown(self) !== before; });
   };
 
   // Focal-card filter: which roles (relative to the focal entity) should
@@ -1780,7 +1788,7 @@
     return (new URLSearchParams(location.search).get('q') || '').trim().toLowerCase();
   }
 
-  InfiniteBipartiteExplorer.prototype._recomputeVisibility = function () {
+  InfiniteBipartiteExplorer.prototype._recomputeVisibility = function (changed) {
     var filters = this._lastSidebarFilters || {};
     var hasTypes = filters.entityTypes && filters.entityTypes.size > 0;
     var hasFunctions = filters.functions && filters.functions.size > 0;
@@ -1856,8 +1864,10 @@
     // The node under the pointer may be hidden now
     if (this.hoveredNode && this.hoveredNode._visible === false) this.handleHover(null);
 
-    this._redraw();
-    if (this.graphInstance) this.graphInstance.d3ReheatSimulation();
+    if (!changed || changed()) {
+      this._redraw();
+      if (this.graphInstance) this.graphInstance.d3ReheatSimulation();
+    }
 
     // Notify observers whether the focal entity is currently included
     // in the filtered set so the right-column card can shade itself.

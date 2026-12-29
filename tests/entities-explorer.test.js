@@ -118,6 +118,15 @@ describe('the function and the date', () => {
     expect(await drawn({})).toHaveLength(7);
   });
 
+  it('move the graph only when they hide or show somebody', () => {
+    const { g } = graph();
+    let moves = 0;
+    g.graphInstance.d3ReheatSimulation = () => { moves++; };
+    for (const [id, entity_type] of [['ne-1', 'person'], ['ne-2', 'family']]) g.graphNodes.set(id, { id, type: 'entity', entity_type });
+    const after = types => { g.applyFilters({ entityTypes: new Set(types) }); return moves; };
+    expect([after([]), after(['person']), after(['person']), after([]), after([])]).toEqual([0, 1, 1, 2, 2]);
+  });
+
   it('leave out of the list an entity drawn only for a picked relation', () => {
     const { g } = graph();
     g._getViewportBounds = () => ({ minX: -9, maxX: 9, minY: -9, maxY: 9 });
