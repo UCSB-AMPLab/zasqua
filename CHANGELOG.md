@@ -10,7 +10,7 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
-## [1.8.1-rc.1] — 2026-12-28
+## [1.8.1-rc.2] — 2026-12-28
 
 Corrections to importing, building, searching and the two explorers. Two of the
 changes can alter your site when you update it:
