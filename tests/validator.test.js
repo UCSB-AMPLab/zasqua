@@ -722,7 +722,7 @@ describe('validateInputs — codes the vocabulary does not define', () => {
 });
 
 
-describe('validateInputs — former codes that are also live codes', () => {
+describe('validateInputs — two records with the same address', () => {
   const manifest = { modules: { entities: true, places: true } };
   const BASE = {
     'descriptions.json': [makeDesc()],
@@ -739,7 +739,7 @@ describe('validateInputs — former codes that are also live codes', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       const errors = validateInputs(m, dataDir);
-      return { errors, warnings: warn.mock.calls.map((c) => c.join(' ')).filter((w) => /former/.test(w)) };
+      return { errors, warnings: warn.mock.calls.map((c) => c.join(' ')).filter((w) => /former|same address/.test(w)) };
     } finally {
       warn.mockRestore();
       log.mockRestore();
@@ -790,13 +790,28 @@ describe('validateInputs — former codes that are also live codes', () => {
     });
     expect(warnings).toEqual([
       "validate module=descriptions status=warn warning=\"descriptions.json reference_code 'co-former-1#a' and 'co-former-1a' have the same address, /co-former-1a/; only one of the two pages is built\"",
-      "validate module=descriptions status=warn warning=\"descriptions.json former_reference_codes 'co-former-1?a' of 'co-ahrb-003' is the reference_code of another record; that address shows the other record, not a redirect\"",
+      "validate module=descriptions status=warn warning=\"descriptions.json former_reference_codes 'co-former-1?a' of 'co-ahrb-003' has the same address as the reference_code 'co-former-1#a' of another record; that address shows the other record, not a redirect\"",
+    ]);
+  });
+
+  it('warns when records of two kinds have the same address', () => {
+    const { errors, warnings } = run({
+      'descriptions.json': [makeDesc({ reference_code: 'same?01' })],
+      'repositories.json': [makeRepo({ code: 'repo-1' })],
+      'entities.json': [makeEntity({ entity_code: 'same01' })],
+      'places.json': [makePlace({ place_code: 'repo-1', former_codes: ['same01'] })],
+    });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      "validate module=entities status=warn warning=\"descriptions.json reference_code 'same?01' and entities.json entity_code 'same01' have the same address, /same01/; only one of the two pages is built\"",
+      "validate module=places status=warn warning=\"repositories.json code 'repo-1' and places.json place_code 'repo-1' have the same address, /repo-1/; only one of the two pages is built\"",
+      "validate module=places status=warn warning=\"places.json former_codes 'same01' of 'repo-1' has the same address as the reference_code 'same?01' of another record in descriptions.json; that address shows the other record, not a redirect\"",
     ]);
   });
 
   it('checks entities and places only when their modules are enabled', () => {
     const { warnings } = run(
-      { 'entities.json': [makeEntity({ former_codes: ['ne-abc12'] })] },
+      { 'entities.json': [makeEntity({ entity_code: 'co-ahrb-001', former_codes: ['ne-abc12'] })], 'descriptions.json': [makeDesc({ reference_code: 'co-ahrb-001' })] },
       { modules: {} }
     );
     expect(warnings).toEqual([]);

@@ -2,6 +2,10 @@
   {
     "place_code": "nl-qfsbu",
     "reference_code": "co-test-ahr-f001",
-    "role": "place_of_creation"
+    "role": "place_of_creation",
+    "title": "Fondo Notarial de Prueba",
+    "date_expression": "1780–1850",
+    "date_start": "1780",
+    "repository_code": "co-test-ahr"
   }
 ]

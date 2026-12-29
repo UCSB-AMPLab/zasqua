@@ -41,7 +41,7 @@
  *   explorer template slots (`#place-search-input`,
  *   `#sidebar-facets`, `#place-explorer`, `#selected-place-card`).
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 /**
@@ -358,12 +358,64 @@ function buildPivotScopedFiltersPure(args) {
   return scoped;
 }
 
+// Redraws the filter groups in `root` and puts back what the reader had in
+// them: the control with the keyboard focus, and the dates opened or closed.
+// A control is known by its group, its kind, its value and its label, since
+// the redraw makes new ones and two values can have the same label; a date
+// also by those above it, as two centuries can have the same decade. When
+// the focused control is gone, the focus goes to the heading of its group. The same function is in search.js, entity-explorer.js and
+// place-explorer.js.
+function redrawFacetGroups(root, redraw) {
+  const controls = () => [...root.querySelectorAll('.facet-group button, .facet-group input')];
+  const textIn = (el, selector) => {
+    const found = el && el.querySelector(selector);
+    return found ? found.textContent : '';
+  };
+  const keyOf = el => {
+    const key = [textIn(el.closest('.facet-group'), '.facet-group-title'), el.className || el.type,
+      el.value, textIn(el.closest('.facet-option'), '.facet-label-text')];
+    for (let li = el.closest('li'); li; li = li.parentElement.closest('li')) key.push(textIn(li, '.date-tree-label'));
+    return key.join('|');
+  };
+  const focused = controls().find(el => el === document.activeElement);
+  const focusKey = focused && keyOf(focused);
+  const focusTitle = focused && textIn(focused.closest('.facet-group'), '.facet-group-title');
+  const arrows = new Map(controls().filter(el => el.className === 'date-tree-toggle').map(el => [keyOf(el), el.textContent]));
+
+  // The page follows a control the redraw moves out of view, unless the
+  // reader had already scrolled away from it or it was under the header.
+  const box = focused && focused.getBoundingClientRect();
+  const inView = !!box &&
+    focused.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+
+  redraw();
+
+  let target = null;
+  for (const el of controls()) {
+    const key = keyOf(el);
+    // Not el.click(), which would reach the page and close an open menu
+    if (arrows.has(key) && arrows.get(key) !== el.textContent) el.dispatchEvent(new Event('click'));
+    if (key === focusKey) target = el;
+  }
+  if (!focused) return;
+  const headings = controls().filter(el => el.className === 'facet-group-toggle');
+  target = target || headings.find(el => textIn(el, '.facet-group-title') === focusTitle) || headings[0];
+  if (target) target.focus({ preventScroll: !inView });
+}
+
 class PlaceExplorer {
   constructor(container) {
     this.container = container;
     this.allPlaces = [];      // Loaded from place-index.json — map coordinates only
     this.pagefind = null;
     this.globalFilters = {};
+    // The filters whose data is loaded, null until then, and the promise of it
+    this.loadedFilters = null;
+    this.filtersReady = null;
+    // The filters lugares-facets.json gives counts for. The build leaves out
+    // one with a single value, which cannot narrow the list. Null until the
+    // file is read, and when it cannot be: every filter is then offered.
+    this.offeredFacets = null;
     this.pivots = null;       // Pair-wise pivot sidecar (null until fetch)
     this.triples = null;      // Triple-wise pivot sidecar (null until fetch)
     this.lastSearch = null;   // Cached last Pagefind search result (for viewport re-filter)
@@ -443,7 +495,9 @@ class PlaceExplorer {
     // Non-fatal on each failure — the consumer returns null and the caller falls
     // back to globalFilters or to the warm chain.
     const [facetsRes, pivotsRes, triplesRes] = await Promise.allSettled([
-      fetch('/lugares-facets.json', { cache: 'force-cache' })
+      // Checked with the server on every visit: a copy from an earlier build
+      // would hide a filter that has become useful since.
+      fetch('/lugares-facets.json', { cache: 'no-cache' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))),
       fetch('/lugares-pivots.json', { cache: 'force-cache' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))),
@@ -452,6 +506,7 @@ class PlaceExplorer {
     ]);
     if (facetsRes.status === 'fulfilled') {
       this.globalFilters = facetsRes.value;
+      this.offeredFacets = Object.keys(facetsRes.value);
     } else {
       console.warn('Failed to load /lugares-facets.json; landing sidebar will wait for filters() warm.', facetsRes.reason);
     }
@@ -474,8 +529,7 @@ class PlaceExplorer {
     // resolves. Both read sites are guarded (one uses `|| {}`, the other uses
     // `filters || this.globalFilters`) with the {} constructor default as the
     // ultimate fallback, so no additional inline guards are needed for places.
-    this.pagefind.filters()
-      .then(gf => { this.globalFilters = gf; })
+    this.warmFilters()
       .catch(() => { /* swallowed; surfaces on first user action */ });
 
     this.hideLoadingOverlay();
@@ -499,6 +553,37 @@ class PlaceExplorer {
       this.syncFormToState();
       this.search();
     });
+  }
+
+  // Loads the data of every filter, once; a failed load can be tried again.
+  // Until it is in, the counts of a search cover only the filters it used.
+  warmFilters() {
+    if (!this.filtersReady) {
+      this.filtersReady = this.pagefind.filters()
+        .then(gf => { this.loadedFilters = Object.keys(gf); this.globalFilters = gf; return gf; })
+        .catch(e => { this.filtersReady = null; throw e; });
+    }
+    return this.filtersReady;
+  }
+
+  // Whether a search came back with the counts of every filter the site has
+  hasAllCounts(search) {
+    return !!this.loadedFilters && this.loadedFilters.every(key => search.filters && key in search.filters);
+  }
+
+  // Counts a search again once the data of every filter is in, and hands the
+  // counts to `render` if the search is still the one on the page. When the
+  // data cannot be loaded, or the search now finds another number of results
+  // than the `first`, the counts on the page stay.
+  async recountFacets(query, filters, first, current, render) {
+    try {
+      await this.warmFilters();
+      if (!current() || this.hasAllCounts(first)) return;
+      const search = await this.pagefind.search(query, { filters });
+      if (current() && search.results.length === first.results.length) render(this._buildScopedFacetCounts(search));
+    } catch (e) {
+      console.warn('Could not load the filter counts:', e);
+    }
   }
 
   showLoadingOverlay() {
@@ -596,7 +681,7 @@ class PlaceExplorer {
   // ─── Map init ───────────────────────────────────────────────────────────────
 
   initMap() {
-    if (typeof maplibregl === 'undefined') return;
+    if (typeof maplibregl === 'undefined' || !document.getElementById('explorer-map')) return;
 
     // Basemap: custom MapTiler Topo style. Style ID + API key come from
     // hugo.toml [params] via `data-maptiler-*` attributes on the
@@ -878,7 +963,8 @@ class PlaceExplorer {
       this.state.sort = 'name:asc';
     }
     this.state.page = parseInt(params.get('page') || '1', 10);
-    this.state.mapBound = params.get('map_bound') === '1';
+    // A page without the map has no area to filter by
+    this.state.mapBound = params.get('map_bound') === '1' && Boolean(document.getElementById('explorer-map'));
   }
 
   updateUrl() {
@@ -927,6 +1013,8 @@ class PlaceExplorer {
   // included because the place-explorer UI only exposes the positive
   // checkbox. Likewise for state.hasAuthority.
   buildPivotScopedFilters() {
+    // The sidecars have no counts for places without coordinates or authority
+    if (this.state.hasCoords === false || this.state.hasAuthority === false) return null;
     const activeByKey = Object.create(null);
     if (this.state.type && this.state.type.length > 0) {
       activeByKey.place_type = this.state.type;
@@ -989,11 +1077,14 @@ class PlaceExplorer {
     var pfSort = {};
     pfSort[pfSortKey] = sortDir;
 
+    var query = this.state.q || null;
+    var filterArg = Object.keys(pfFilters).length ? pfFilters : undefined;
+
     try {
       var searchResult = await this.pagefind.search(
-        this.state.q || null,
+        query,
         {
-          filters: Object.keys(pfFilters).length ? pfFilters : undefined,
+          filters: filterArg,
           sort: pfSort
         }
       );
@@ -1081,8 +1172,18 @@ class PlaceExplorer {
       this.renderResultsInfo(total, allResults.length);
       this.renderResults(hits, total);
       this.renderPagination(total);
-      this.renderFacets(scopedFilters);
+      // A filter whose data is not in yet has no counts here and would be
+      // given 0, so until the recount it keeps those of the sidecars. They
+      // know nothing of a text search, and the map's own counts are complete.
+      var countsComplete = this.hasAllCounts(searchResult);
+      var useSidecars = !countsComplete && pivotScoped && !query && !this.state.mapBound;
+      this.renderFacets(useSidecars ? { ...pivotScoped, ...scopedFilters } : scopedFilters);
       this.renderPills();
+      if (!countsComplete && !this.state.mapBound) {
+        this.recountFacets(query, filterArg, searchResult, () => gen === this._searchGen, counts => {
+          redrawFacetGroups(this.facetContainer, () => this.renderFacets(counts));
+        });
+      }
     } catch (e) {
       console.error('PlaceExplorer search error:', e);
     }
@@ -1363,11 +1464,27 @@ class PlaceExplorer {
 
     var pfFilters = filters || this.globalFilters;
 
-    // Group 1: place-type facet (this._i18n.facetType)
+    if (this.offersFacet('place_type')) this.renderTypeFacet(pfFilters.place_type || {});
+    if (this.offersFacet('has_coordinates')) {
+      this.renderFlagFacet('coords', 'hasCoords', this._i18n.facetCoords, this._i18n.facetCoordsOnly, pfFilters.has_coordinates || {});
+    }
+    if (this.offersFacet('has_authority')) {
+      this.renderFlagFacet('authority', 'hasAuthority', this._i18n.facetAuthorities, this._i18n.facetAuthorityOnly, pfFilters.has_authority || {});
+    }
+  }
+
+  // Whether the sidebar has a group for a filter: one the build gives counts
+  // for. The counts of a search cannot tell, since Pagefind has them for a
+  // filter with a single value too.
+  offersFacet(key) {
+    return !this.offeredFacets || this.offeredFacets.includes(key);
+  }
+
+  // The place types, one checkbox for each type that has places.
+  renderTypeFacet(typeCounts) {
     var typeGroup = this.makeFacetGroup(this._i18n.facetType, 'type', this.facetGroupState.type);
     var typeContent = typeGroup.querySelector('.facet-group-content');
 
-    var typeCounts = pfFilters.place_type || {};
     for (var key in this.placeTypes) {
       if (!Object.prototype.hasOwnProperty.call(this.placeTypes, key)) continue;
       var label = this.placeTypes[key];
@@ -1401,64 +1518,36 @@ class PlaceExplorer {
       typeContent.appendChild(lbl);
     }
     this.facetContainer.appendChild(typeGroup);
+  }
 
-    // Group 2: coordinates facet (this._i18n.facetCoords)
-    var coordsGroup = this.makeFacetGroup(this._i18n.facetCoords, 'coords', this.facetGroupState.coords);
-    var coordsContent = coordsGroup.querySelector('.facet-group-content');
-    var coordsCounts = pfFilters.has_coordinates || {};
-    var coordsWithCoords = coordsCounts['true'] || 0;
+  // A group with one checkbox that keeps only the places with a quality:
+  // coordinates or an external authority. `stateField` is true while it is
+  // ticked and null otherwise.
+  renderFlagFacet(groupKey, stateField, title, optionLabel, counts) {
+    var group = this.makeFacetGroup(title, groupKey, this.facetGroupState[groupKey]);
 
-    var coordsLbl = document.createElement('label');
-    coordsLbl.className = 'facet-option';
-    var coordsCb = document.createElement('input');
-    coordsCb.type = 'checkbox';
-    coordsCb.checked = this.state.hasCoords === true;
-    coordsCb.addEventListener('change', () => {
-      this.state.hasCoords = coordsCb.checked ? true : null;
+    var lbl = document.createElement('label');
+    lbl.className = 'facet-option';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = this.state[stateField] === true;
+    cb.addEventListener('change', () => {
+      this.state[stateField] = cb.checked ? true : null;
       this.state.page = 1;
       this.search();
       this.updateUrl();
     });
-    coordsLbl.appendChild(coordsCb);
-    var coordsTxt = document.createElement('span');
-    coordsTxt.className = 'facet-label-text';
-    coordsTxt.textContent = this._i18n.facetCoordsOnly;
-    coordsLbl.appendChild(coordsTxt);
-    var coordsCnt = document.createElement('span');
-    coordsCnt.className = 'facet-count';
-    coordsCnt.textContent = '(' + this._fmt.format(coordsWithCoords) + ')';
-    coordsLbl.appendChild(coordsCnt);
-    coordsContent.appendChild(coordsLbl);
-    this.facetContainer.appendChild(coordsGroup);
-
-    // Group 3: authorities facet (this._i18n.facetAuthorities)
-    var authGroup = this.makeFacetGroup(this._i18n.facetAuthorities, 'authority', this.facetGroupState.authority);
-    var authContent = authGroup.querySelector('.facet-group-content');
-    var authCounts = pfFilters.has_authority || {};
-    var withAuthority = authCounts['true'] || 0;
-
-    var authLbl = document.createElement('label');
-    authLbl.className = 'facet-option';
-    var authCb = document.createElement('input');
-    authCb.type = 'checkbox';
-    authCb.checked = this.state.hasAuthority === true;
-    authCb.addEventListener('change', () => {
-      this.state.hasAuthority = authCb.checked ? true : null;
-      this.state.page = 1;
-      this.search();
-      this.updateUrl();
-    });
-    authLbl.appendChild(authCb);
-    var authTxt = document.createElement('span');
-    authTxt.className = 'facet-label-text';
-    authTxt.textContent = this._i18n.facetAuthorityOnly;
-    authLbl.appendChild(authTxt);
-    var authCnt = document.createElement('span');
-    authCnt.className = 'facet-count';
-    authCnt.textContent = '(' + this._fmt.format(withAuthority) + ')';
-    authLbl.appendChild(authCnt);
-    authContent.appendChild(authLbl);
-    this.facetContainer.appendChild(authGroup);
+    lbl.appendChild(cb);
+    var txt = document.createElement('span');
+    txt.className = 'facet-label-text';
+    txt.textContent = optionLabel;
+    lbl.appendChild(txt);
+    var cnt = document.createElement('span');
+    cnt.className = 'facet-count';
+    cnt.textContent = '(' + this._fmt.format(counts['true'] || 0) + ')';
+    lbl.appendChild(cnt);
+    group.querySelector('.facet-group-content').appendChild(lbl);
+    this.facetContainer.appendChild(group);
   }
 
   makeFacetGroup(title, stateKey, isOpen) {
@@ -1627,4 +1716,4 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = { PlaceExplorer, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, computeMapExtent, parseBounds, resolveInitialBounds, MAP_FIT_MAX_ZOOM, viewportFacetsFromPlaces, scopedFacetCountsPure };
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

@@ -51,7 +51,7 @@
 #   DEV_LIMIT       — integer cap on records processed by generate-content.js
 #                     (fast local iteration; leave unset for full-corpus)
 #
-# Version: v1.8.0
+# Version: v1.8.1
 set -euo pipefail
 
 # Resolve ENGINE_ROOT: default to the directory that contains this script,
@@ -173,19 +173,18 @@ node "$ENGINE_ROOT/scripts/generate-content.js"
 #
 # Module-aware copy: disabled-module artifacts are skipped so a Core-only
 # build never cp's entity-links/ or place-links/ (which precompute-links
-# did not write). children/ is always copied — derive-children.js runs
-# unconditionally and the hierarchy tree UI is always present.
+# did not write).
 echo "=== Stage 5: populate static/data/ runtime shards ==="
 mkdir -p static/data
 # Remove all optional-module artifact dirs and files before re-populating so
 # that stale artifacts from a previous enabled run do not survive a manifest
-# change to disabled. children/ is always re-derived (derive-children.js runs
-# unconditionally), so it is cleaned and re-copied on every build.
+# change to disabled.
 rm -rf static/data/children \
        static/data/entity-links static/data/doc-entities static/data/entity-index.json \
        static/data/document-relations.json \
        static/data/place-links static/data/place-index.json
-# children/ is always derived at build time (see Stage 2)
+# children/ is copied whatever the hierarchy flag says: a site's own copy of a
+# page can show the tree, and `zasqua dev` serves what the last build copied
 cp -r exports/children static/data/children
 # Entity artifacts: only when entities module is enabled
 if [ "$MODULE_ENTITIES" = "true" ]; then
@@ -235,21 +234,32 @@ if [ -n "$LINK_HOOK" ]; then
   export HUGO_MARKUP_GOLDMARK_RENDERHOOKS_LINK_USEEMBEDDED="$LINK_HOOK"
 fi
 echo "=== Stage 6: hugo --minify ==="
-hugo --minify
-
-# Hugo writes into public/ without deleting what is there. This removes the
-# entity pages and shards of an earlier build that the site no longer has,
-# once Hugo has succeeded, so a failed build leaves the earlier one alone.
-node "$ENGINE_ROOT/scripts/remove-old-output.js"
+# Hugo deletes nothing from the folder it writes to, so the site is built in a
+# new one, and replace-output.js puts it in place of the earlier site at the
+# end. When a stage fails the new folder is deleted, and the earlier site stays
+# as it was. The command that starts Hugo reports success also when Hugo is
+# killed, for lack of memory for example, so the build looks for the line
+# Hugo prints last, which --quiet would leave out.
+export SITE_OUT_DIR="public/.zasqua-build"
+HUGO_LOG=$(mktemp)
+trap 'rm -rf "$SITE_OUT_DIR" "$HUGO_LOG"' EXIT
+rm -rf "$SITE_OUT_DIR"
+hugo --minify --quiet=false --destination "$SITE_OUT_DIR" | tee "$HUGO_LOG"
+if ! grep -q "^Total in " "$HUGO_LOG"; then
+  echo "ERROR: Hugo stopped before it finished the site. It may have run out of memory." >&2
+  exit 1
+fi
 
 # ---- Stage 7: Pagefind indices (Node API) ----
 # The Node-API generator reads enriched JSON under assets/hugo-data/ and
-# writes three corpus-pure bundles to public/pagefind*/ via Pagefind's
+# writes three corpus-pure bundles to pagefind*/ in SITE_OUT_DIR via Pagefind's
 # addCustomRecord. The JSON is the search contract — empirical parity was
 # verified against a side-by-side HTML-scan baseline during v1.0.0
 # development.
 echo "=== Stage 7: generate-pagefind-indices.js (Node API, 3 bundles) ==="
 node "$ENGINE_ROOT/scripts/generate-pagefind-indices.js"
+
+node "$ENGINE_ROOT/scripts/replace-output.js"
 
 # ---- Done ----
 # Note: METS generation is NOT a build stage. It is the separate `zasqua mets`
@@ -262,4 +272,4 @@ echo "=== Build complete ==="
 echo "Pages:     $(find public -name 'index.html' | wc -l)"
 echo "Site size: $(du -sh public | cut -f1)"
 
-# Version: v1.8.0
+# Version: v1.8.1

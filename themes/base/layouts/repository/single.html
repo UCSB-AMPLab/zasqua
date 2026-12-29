@@ -35,7 +35,7 @@
 
   <title> falls back to site.Title because no "title" block is defined.
 
-  Version: v1.8.0
+  Version: v1.8.1
 */}}
 {{ define "main" }}
 
@@ -327,7 +327,10 @@
         </a>
       </div>
 
-      {{ if and .Params.root_descriptions (gt (len .Params.root_descriptions) 0) }}
+      {{/* With the hierarchy module off, the link above is the way in */}}
+      {{ if not .Params.root_descriptions }}
+        <p class="text-muted text-center">{{ i18n "repository.noCollections" }}</p>
+      {{ else if hugo.Data.manifest.modules.hierarchy }}
         <div id="collection-tree"
              data-repo-code="{{ .Params.code }}"
              {{ printf `data-level-labels='%s'` (jsonify $defaultProfile.levelsPlural | replaceRE "'" `\u0027`) | safeHTMLAttr }}>
@@ -336,13 +339,11 @@
         <script type="application/json" id="root-descriptions-data">
           {{ jsonify .Params.root_descriptions | safeJS }}
         </script>
-      {{ else }}
-        <p class="text-muted text-center">{{ i18n "repository.noCollections" }}</p>
       {{ end }}
     </div>
   </div>
 </section>
 
-<script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
+{{ if hugo.Data.manifest.modules.hierarchy }}<script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>{{ end }}
 {{ end }}
-{{/* Version: v1.8.0 */}}
+{{/* Version: v1.8.1 */}}

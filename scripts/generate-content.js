@@ -124,7 +124,7 @@
  * the script throws an actionable Error naming the module and the missing
  * path rather than letting a raw ENOENT stack escape.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 'use strict';
@@ -273,28 +273,13 @@ function enrichDescriptions(descriptions, byRefCode, reposByCode, descEntityLook
 }
 
 /**
- * Auto-derive root_descriptions per repository.
- *
- * The repository landing page renders its top-level descriptions (fonds, etc.)
- * as the first Miller column. A "root" is a description with no parent —
- * neither parent_id nor parent_reference_code. For each repository this
- * collects its roots as small stubs {id, reference_code, title,
- * description_level, child_count}, plus children_level and local_identifier
- * when the record carries them (the tree reads both; an absent
- * local_identifier tells it the export predates the field). child_count is the number of direct
- * children, computed from the same parent relationships derive-children.js
- * keys on (including the parent_reference_code fallback), so a root's expand
- * affordance in the first column agrees with the children shards.
- *
- * A deployer may set root_descriptions on a repository explicitly; the caller
- * respects that and does not overwrite it. This derivation only fills the gap
- * when it is absent or empty, so a fresh contract export renders a working
- * tree without hand-authoring the first column.
+ * A function that gives a description as the stub the first column of the
+ * collection tree reads, with its number of direct children.
  *
  * @param {Array} descriptions — the flat contract array
- * @returns {Map<string, Array>} repository_code → array of root stubs
+ * @returns {(d: object) => object}
  */
-function deriveRootDescriptions(descriptions) {
+function rootStubber(descriptions) {
   const byId = new Map();
   const byRef = new Map();
   for (const d of descriptions) {
@@ -319,14 +304,7 @@ function deriveRootDescriptions(descriptions) {
     }
   }
 
-  const byRepo = new Map();
-  for (const d of descriptions) {
-    const hasParent =
-      (d.parent_id !== null && d.parent_id !== undefined) ||
-      (d.parent_reference_code !== null && d.parent_reference_code !== undefined && d.parent_reference_code !== '');
-    if (hasParent) continue;
-    const repoCode = d.repository_code;
-    if (!byRepo.has(repoCode)) byRepo.set(repoCode, []);
+  return d => {
     const stub = {
       id: d.id,
       reference_code: d.reference_code,
@@ -337,7 +315,42 @@ function deriveRootDescriptions(descriptions) {
     for (const key of ['children_level', 'local_identifier']) {
       if (Object.prototype.hasOwnProperty.call(d, key)) stub[key] = d[key];
     }
-    byRepo.get(repoCode).push(stub);
+    return stub;
+  };
+}
+
+/**
+ * Auto-derive root_descriptions per repository.
+ *
+ * The repository landing page renders its top-level descriptions (fonds, etc.)
+ * as the first Miller column. A "root" is a description with no parent —
+ * neither parent_id nor parent_reference_code. For each repository this
+ * collects its roots as small stubs {id, reference_code, title,
+ * description_level, child_count}, plus children_level and local_identifier
+ * when the record carries them (the tree reads both; an absent
+ * local_identifier tells it the export predates the field). child_count is the number of direct
+ * children, computed from the same parent relationships derive-children.js
+ * keys on (including the parent_reference_code fallback), so a root's expand
+ * affordance in the first column agrees with the children shards.
+ *
+ * A deployer may set root_descriptions on a repository explicitly; the caller
+ * respects that and does not overwrite it. This derivation only fills the gap
+ * when it is absent or empty, so a fresh contract export renders a working
+ * tree without hand-authoring the first column.
+ *
+ * @param {Array} descriptions — the flat contract array
+ * @returns {Map<string, Array>} repository_code → array of root stubs
+ */
+function deriveRootDescriptions(descriptions, rootStub = rootStubber(descriptions)) {
+  const byRepo = new Map();
+  for (const d of descriptions) {
+    const hasParent =
+      (d.parent_id !== null && d.parent_id !== undefined) ||
+      (d.parent_reference_code !== null && d.parent_reference_code !== undefined && d.parent_reference_code !== '');
+    if (hasParent) continue;
+    const repoCode = d.repository_code;
+    if (!byRepo.has(repoCode)) byRepo.set(repoCode, []);
+    byRepo.get(repoCode).push(rootStub(d));
   }
 
   // Stable shelf order within each repository's first column.
@@ -480,13 +493,22 @@ async function main() {
   // Miller column works straight from a fresh six-file contract export. Roots
   // are derived from the FULL descriptions array (never the DEV_LIMIT slice)
   // so the first column is complete even during truncated local iteration.
-  const rootsByRepo = deriveRootDescriptions(descriptions);
+  const rootStub = rootStubber(descriptions);
+  const rootsByRepo = deriveRootDescriptions(descriptions, rootStub);
   const enrichedRepositories = repositories.map(r => {
     if (Array.isArray(r.root_descriptions) && r.root_descriptions.length > 0) {
-      // Deployer-supplied roots are respected; a root without a
-      // date_certainty of its own takes its description's, so the tree
-      // marks its date as the description page does.
-      const roots = r.root_descriptions.map(root => {
+      // Deployer-supplied roots are respected. The contract gives them as
+      // reference codes, and the tree reads records, so each code is looked
+      // up. A root without a date_certainty of its own takes its
+      // description's, so the tree marks its date as the description page
+      // does.
+      const roots = r.root_descriptions.flatMap(root => {
+        if (typeof root !== 'string') return [root];
+        const desc = byRefCode.get(root);
+        if (desc) return [rootStub(desc)];
+        console.warn(`[generate-content] root_descriptions of repository '${r.code}' names '${root}', which descriptions.json does not have; it is left out`);
+        return [];
+      }).map(root => {
         if (!root || typeof root !== 'object' || root.date_certainty) return root;
         const desc = byRefCode.get(root.reference_code);
         return desc && desc.date_certainty ? { ...root, date_certainty: desc.date_certainty } : root;
@@ -512,6 +534,11 @@ async function main() {
   const placeSlice = DEV_LIMIT ? places.slice(0, DEV_LIMIT) : places;
 
   const descStart = Date.now();
+  // The importers give no has_children, and the page of a description needs it
+  // to show what it contains
+  for (const d of descriptions) {
+    if (!d.has_children && rootStub(d).child_count > 0) d.has_children = true;
+  }
   const enrichedDescs = enrichDescriptions(descSlice, byRefCode, reposByCode, descEntityLookup, descPlaceLookup, linkCtx, metsBaseUrl, locale);
   const related = relatedDescriptions(readDescriptionLinks(), byRefCode, new Set(descSlice.map(d => d.reference_code)));
   for (const d of enrichedDescs) {
@@ -545,6 +572,9 @@ async function main() {
   // shards of an earlier, larger export must not stay in it.
   fs.rmSync(path.join(OUT_DIR, 'descriptions'), { recursive: true, force: true });
   fs.mkdirSync(path.join(OUT_DIR, 'descriptions'), { recursive: true });
+  // The search index is built from these shards, so this is where `ocr = false`
+  // keeps the text off the site.
+  if (manifest.modules.ocr === false) for (const d of enrichedDescs) delete d.ocr_text;
   const sortedDescs = [...enrichedDescs].sort((a, b) => {
     const ra = a.repository_code || '_unknown';
     const rb = b.repository_code || '_unknown';
@@ -621,4 +651,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

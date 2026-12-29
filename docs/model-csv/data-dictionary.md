@@ -14,7 +14,7 @@
   translations. The matching CSV template is at
   `templates/model-csv/descriptions.csv` (version v0.1.0).
 
-  Version: v1.7.0
+  Version: v1.8.1
 -->
 
 # Model-CSV Data Dictionary
@@ -26,8 +26,8 @@ and any controlled vocabulary or special convention that applies.
 
 ## How to use the model-CSV format
 
-1. Copy `templates/model-csv/descriptions.csv` and rename it for your
-   collection.
+1. Copy `templates/model-csv/descriptions.csv` into a folder of its own.
+   Keep the file name: the importer reads `descriptions.csv`.
 2. Fill each row with one archival description. Use canonical column names
    exactly as listed below — the importer performs a strict header check and
    warns on any unrecognised column name.
@@ -57,7 +57,7 @@ Hierarchy + IIIF + OCR in a single file.
 | `access_conditions` | No | string | Conditions governing access (ISAD(G) 3.4.1). |
 | `reproduction_conditions` | No | string | Conditions governing reproduction (ISAD(G) 3.4.2). |
 | `extent` | No | string | Extent and medium (ISAD(G) 3.1.5). Example: `3 cajas, 450 folios`. |
-| `language` | No | string | Language(s) of the material (ISAD(G) 3.4.3). Pipe-separated if multiple: `español\|latín`. |
+| `language` | No | string | Language(s) of the material (ISAD(G) 3.4.3). Pipe-separated if multiple: `español\|latín`, which the importer writes as `español, latín`. |
 | `arrangement` | No | string | System of arrangement (ISAD(G) 3.3.4). |
 | `location_of_originals` | No | string | Existence and location of originals (ISAD(G) 3.5.1). |
 | `location_of_copies` | No | string | Existence and location of copies (ISAD(G) 3.5.2). |
@@ -151,7 +151,7 @@ One row per geographic place authority record.
 | `place_code` | Yes | string | Unique code, must start with `nl-`. Example: `nl-qfsbu`. |
 | `display_name` | Yes | string | Place name as displayed to users. |
 | `place_type` | No | string | Type of place. Examples: `city`, `region`, `country`. |
-| `country_code` | No | string | ISO 3166-1 alpha-2 country code. Example: `CO`. |
+| `country_code` | No | string | ISO 3166-1 country code, of two or three letters. Example: `CO` or `COL`. |
 | `latitude` | No | number | Decimal latitude. Leave empty for coordinate-free records (these are still valid). |
 | `longitude` | No | number | Decimal longitude. |
 | `<key>_id` | No | string | The place's identifier in the external resource `<key>`, e.g. `wikidata_id` (`Q2841`), `tgn_id`, `whg_id`. See [Identifier columns](#identifier-columns). |
@@ -213,13 +213,15 @@ site's list; see the External identifiers section of
 
 ## Pipe-separated multi-value fields
 
-Several fields accept multiple values separated by a pipe character (`|`).
-The engine renders pipe-separated text as a bullet list on description pages.
-Use this convention for fields such as `language`, `name_variants`, and
-multi-value `scope_content` entries.
+Some fields accept multiple values separated by a pipe character (`|`):
 
-Example: a description in both Spanish and Latin would have `language` set to
-`español|latín`.
+- `scope_content`, `extent` and `notes` are shown as a bullet list on
+  description pages.
+- `name_variants` becomes a list of names.
+- `language` becomes one line with commas: `español|latín` is written as
+  `español, latín`.
+
+In any other field the character is shown as it is.
 
 Do not use HTML markup in pipe-separated lists — the importer strips all HTML
 tags from text fields at import time.
@@ -231,8 +233,8 @@ tags from text fields at import time.
 | Error | Cause | Fix |
 |-------|-------|-----|
 | `missing required key: title at record 0` | Column name `Title` (capital T) instead of `title` | Use canonical lowercase column names |
-| `wrong type for key 'id' at record 0: expected number` | `id` column contains a non-numeric value | Let the importer auto-generate ids (omit the `id` column) |
+| `the id "abc" of record 0 is not a whole number` | `id` column contains another value | Let the importer auto-generate ids (omit the `id` column) |
 | `@file: path must not escape the CSV directory` | `ocr_text` cell contains `@file:../../etc/...` | Use a relative path inside the CSV directory |
 | `@file: path must be relative (absolute path rejected)` | `ocr_text` cell contains `@file:/absolute/path` | Use a relative path |
 
-<!-- Version: v1.7.0 -->
+<!-- Version: v1.8.1 -->

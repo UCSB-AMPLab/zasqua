@@ -21,12 +21,13 @@
  *   6. IIIF passthrough — fileSec/fptr iff iiif_manifest_url.
  *   7. XML escaping.
  *   8. metsSlug.
+ *  11. Certainty of the date — EDTF sign in dc:date, explained in dc:description.
  *  10. institution records — attribution, catalogue licence, publisher creator,
  *      and the byte-identical 1.0 output
  *   9. readMetsConfig — reads the [params] METS config from hugo.toml, with
  *      fallbacks, and degrades gracefully when hugo.toml is absent.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -104,6 +105,109 @@ describe('buildMets — document structure', () => {
     const xml = buildMets(makeDesc(), REPO, OPTS);
     expect(xml).toContain('<metsHdr>');
     expect(xml).not.toContain('CREATEDATE');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Certainty of the date
+// ---------------------------------------------------------------------------
+
+describe('buildMets — approximate and uncertain dates', () => {
+  const lines = (overrides, language) =>
+    buildMets(makeDesc({ scope_content: 'Contenido', ...overrides }), REPO, { ...OPTS, language })
+      .match(/<dc:(date|description)>.*(?=<\/dc)/g);
+
+  it('signs the date and explains the sign in a dc:description after the scope', () => {
+    expect(lines({ date_expression: '1750', date_certainty: 'approximate' }, 'en')).toEqual([
+      '<dc:date>1750~',
+      '<dc:description>Contenido',
+      '<dc:description>Approximate date. It is marked with "~" in dc:date, as in the Extended Date/Time Format (EDTF, ISO 8601-2).',
+    ]);
+    expect(lines({ date_expression: '1750 .. 1760', date_certainty: 'uncertain' }, 'es')).toEqual([
+      '<dc:date>1750?/1760?',
+      '<dc:description>Contenido',
+      expect.stringMatching(/^<dc:description>Fecha incierta\. .*"\?"/),
+    ]);
+  });
+
+  it('explains the certainty of a free-text date, which carries no sign', () => {
+    expect(lines({ date_expression: '12 de marzo de 1750', date_certainty: 'approximate', scope_content: '' }, 'es'))
+      .toEqual(['<dc:date>12 de marzo de 1750', '<dc:description>Fecha aproximada.']);
+  });
+
+  it('uses the English text for a language the engine has no bundle for', () => {
+    expect(lines({ date_certainty: 'uncertain' }, 'fr').at(-1)).toContain('Uncertain date.');
+  });
+
+  describe("the site's own bundles", () => {
+    let root;
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    // files: { 'path/under/the/site': content }
+    const note = (files, opts = { language: 'es', locale: 'es-CO' }) => {
+      root = fs.mkdtempSync(join(os.tmpdir(), 'zasqua-mets-i18n-'));
+      for (const [name, content] of Object.entries(files)) {
+        fs.mkdirSync(dirname(join(root, name)), { recursive: true });
+        fs.writeFileSync(join(root, name), content);
+      }
+      const xml = buildMets(makeDesc({ date_expression: '1750', date_certainty: 'approximate', scope_content: '' }),
+        REPO, { ...OPTS, ...opts, instanceRoot: root });
+      return /<dc:description>(.*)<\/dc/.exec(xml)[1];
+    };
+    const bundle = (approximate, sign) =>
+      `[mets]\ndateApproximate = "${approximate}"\n${sign ? `dateSign = "${sign}"\n` : ''}`;
+
+    it("puts the root bundle before a theme's, text by text", () => {
+      expect(note({
+        'hugo.toml': 'theme = ["own", "base"]\n',
+        'i18n/es.toml': bundle('Raíz.'),
+        'themes/own/i18n/es.toml': bundle('Tema.', 'Signo {sign}.'),
+      })).toBe('Raíz. Signo ~.');
+    });
+
+    it('puts the bundle of the full locale before the one of the language', () => {
+      expect(note({
+        'hugo.toml': 'theme = ["own", "base"]\n',
+        'i18n/es.toml': bundle('Idioma.', 'Signo {sign}.'),
+        'themes/own/i18n/es-CO.toml': bundle('Variante.'),
+      })).toBe('Variante. Signo ~.');
+    });
+
+    it('follows the place of base in the theme chain', () => {
+      expect(note({
+        'hugo.toml': 'theme = ["base", "own"]\n',
+        'themes/own/i18n/es.toml': bundle('Tema.'),
+      })).toMatch(/^Fecha aproximada\./);
+    });
+
+    it('puts base last when the config lists no themes', () => {
+      expect(note({ 'themes/base/theme.toml': '', 'themes/own/i18n/es.toml': bundle('Tema.') })).toMatch(/^Tema\./);
+    });
+
+    it('reads the theme setting in any letter case, as Hugo does', () => {
+      expect(note({
+        'hugo.toml': 'Theme = ["zeta", "alfa"]\n',
+        'themes/alfa/i18n/es.toml': bundle('Alfa.'),
+        'themes/zeta/i18n/es.toml': bundle('Zeta.'),
+      })).toMatch(/^Zeta\./);
+    });
+
+    it('reads a text written as a plural table', () => {
+      expect(note({ 'i18n/es.toml': '[mets.dateSign]\nother = "Signo {sign}."\n' }))
+        .toBe('Fecha aproximada. Signo ~.');
+    });
+  });
+
+  it('writes a date as stated, and adds no note, without a certainty the site marks', () => {
+    for (const date_certainty of [undefined, null, '', 'exact']) {
+      expect(lines({ date_expression: '1750 .. 1760', date_certainty })).toEqual([
+        '<dc:date>1750 .. 1760', '<dc:description>Contenido',
+      ]);
+    }
+  });
+
+  it('adds no note to a record without a date', () => {
+    expect(lines({ date_expression: null, date_certainty: 'uncertain' })).toEqual(['<dc:description>Contenido']);
   });
 });
 
@@ -519,4 +623,4 @@ describe('institution records in METS', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.1

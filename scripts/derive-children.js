@@ -48,7 +48,7 @@
  * `[derive-children] WARN` line is emitted for each orphan so operators can
  * investigate data integrity issues without a build crash.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 const fs = require('fs');
@@ -142,12 +142,13 @@ function deriveChildren(descriptions) {
   const warnings = [];
 
   for (const desc of descriptions) {
-    // Resolve the effective parent id. Prefer an explicit parent_id; fall
-    // back to resolving parent_reference_code through the ref→id map. The
+    // Resolve the effective parent id. Prefer the parent_id of a record in
+    // the export, as generate-content.js does when it counts; else fall back
+    // to resolving parent_reference_code through the ref→id map. The
     // shard is keyed by the parent's numeric id because the tree fetches
     // /data/children/{id}.json (id from the parent's root/child stub).
     let parentId = desc.parent_id;
-    if ((parentId === null || parentId === undefined) && desc.parent_reference_code) {
+    if (!validIds.has(parentId) && desc.parent_reference_code) {
       const resolved = idByRefCode.get(desc.parent_reference_code);
       if (resolved === undefined) {
         warnings.push(
@@ -207,6 +208,12 @@ function deriveChildren(descriptions) {
   // future Unicode codes.
   const shards = new Map();
   for (const [parentId, children] of byParent) {
+    // child_count is not in the contract, and the tree opens a level only
+    // when it is above zero, so a record without one gets the number of its
+    // children in this export.
+    for (const child of children) {
+      if (!child.child_count) child.child_count = (byParent.get(child.id) || []).length;
+    }
     children.sort((a, b) => {
       if (a.reference_code === null && b.reference_code === null) return 0;
       if (a.reference_code === null) return 1;
@@ -255,7 +262,10 @@ async function main() {
   // Write one shard per parent. The serialization must match Python's
   // json.dumps default format (", " and ": " separators, raw UTF-8) to
   // stay byte-identical to the earlier Python-generated shards.
+  // The shards of an earlier export go first: the build publishes the whole
+  // directory, and one of them can describe a record since withdrawn.
   const childrenDir = path.join(DATA_DIR, 'children');
+  fs.rmSync(childrenDir, { recursive: true, force: true });
   fs.mkdirSync(childrenDir, { recursive: true });
 
   let shardCount = 0;
@@ -285,4 +295,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

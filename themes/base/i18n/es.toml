@@ -15,7 +15,7 @@
 # entity types, place types) are not in this bundle — they live in the data
 # files under data/.
 #
-# Version: v1.8.0
+# Version: v1.8.1
 
 [nav]
 home = "Inicio"
@@ -115,6 +115,19 @@ rulesConventionsLabel = "Reglas o normas"
 [dateCertainty]
 approximate = "ca. {date}"
 uncertain = "{date} [?]"
+
+# What a METS record says in dc:description about a date that the source gives
+# as approximate or uncertain. dateSign follows when dc:date carries the sign,
+# "~" or "?".
+[mets]
+dateApproximate = "Fecha aproximada."
+dateUncertain = "Fecha incierta."
+dateSign = "Se marca con \"{sign}\" en dc:date, según el formato EDTF (Extended Date/Time Format, ISO 8601-2)."
+
+# Written by zasqua import into the notes of a description. {names} is a list
+# separated by semicolons.
+[import]
+otherNames = "Otros nombres que figuran en el instrumento de descripción: {names}"
 
 [description]
 # metadataHeader, bibliographicHeader, accessConditionsHeader, relatedMaterialsHeader,
@@ -278,6 +291,7 @@ noCoordinatesText = "Este lugar no cuenta con coordenadas geográficas en el reg
 locationTextTitle = "Descripción de la ubicación"
 explorerTitle = "Explorar lugares"
 explorerIntro = "Explora los {count} lugares vinculados a las descripciones de {{ .Site }}. Busca por nombre, filtra por tipo o selecciona un lugar en el mapa."
+explorerIntroNoMap = "Explora los {count} lugares vinculados a las descripciones de {{ .Site }}. Busca por nombre o filtra por tipo."
 explorerExamplesPrefix = "Prueba con"
 explorerExamplesConj = "o"
 explorerExamplesConjBeforeO = "u"
@@ -522,4 +536,4 @@ other = "Asociado a {count} documentos"
 one = "{count} entidad"
 other = "{count} entidades"
 
-# Version: v1.8.0
+# Version: v1.8.1

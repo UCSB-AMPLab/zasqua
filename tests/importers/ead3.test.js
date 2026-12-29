@@ -25,8 +25,11 @@
  *   6. run() on ead3-archivesspace fixture (unnumbered <c>) produces conformant
  *      descriptions with correct hierarchy.
  *   7. descriptive_standard on output reflects the --standard argument.
+ *   8. A component without <unitid> is skipped and reported, and the
+ *      components inside it are kept under the nearest one that has a code;
+ *      a finding aid whose root has none is refused.
  *
- * @version v0.1.0
+ * @version v1.8.1
  */
 
 import { describe, it, expect } from 'vitest';
@@ -247,4 +250,87 @@ describe('ead3 adapter — ArchivesSpace fixture (unnumbered <c>)', () => {
   });
 });
 
-// Version: v0.1.0
+// ---------------------------------------------------------------------------
+// Components without <unitid>
+// ---------------------------------------------------------------------------
+
+describe('ead3 adapter — components without a unitid', () => {
+  const ead = (rootId, dsc) => `<?xml version="1.0"?>
+<ead><eadheader><eadid countrycode="co" mainagencycode="test">t</eadid></eadheader>
+<archdesc level="fonds"><did>${rootId}<unittitle>Root</unittitle></did><dsc>${dsc}</dsc></archdesc></ead>`;
+  const run = async (xml) => {
+    const dir = makeStagingDir('unitid');
+    const src = path.join(dir, 'in.xml');
+    fs.writeFileSync(src, xml);
+    await runEad3Import({ src, stagingDir: dir, standard: 'isadg', instanceRoot: dir });
+    return {
+      descriptions: readJson(path.join(dir, 'descriptions.json')),
+      report: readJson(path.join(dir, 'import-report.json')),
+    };
+  };
+  const ROOT = '<unitid>f1</unitid>';
+
+  it('keeps the components inside one that has none, under the nearest code', async () => {
+    const { descriptions, report } = await run(ead(ROOT, `
+      <c01 level="series"><did><unittitle>No code</unittitle></did>
+        <c02 level="subseries"><did><unittitle>None here either</unittitle></did>
+          <c03 level="item"><did><unitid>i1</unitid><unittitle>Letter</unittitle></did></c03>
+        </c02>
+        <c02 level="item"><did><unitid>i2</unitid><unittitle>Deed</unittitle></did></c02>
+      </c01>
+      <c01 level="series"><did><unitid>s1</unitid><unittitle>Coded</unittitle></did>
+        <c02 level="file"><did><unittitle>Bundle</unittitle></did>
+          <dsc><c03 level="item"><did><unitid>i3</unitid><unittitle>Will</unittitle></did></c03></dsc>
+        </c02>
+      </c01>`));
+    expect(descriptions.map(d => [d.reference_code, d.parent_reference_code])).toEqual([
+      ['f1', null], ['i1', 'f1'], ['i2', 'f1'], ['s1', 'f1'], ['i3', 's1'],
+    ]);
+    expect(report.descriptions_count).toBe(5);
+    expect(report.components_without_unitid).toEqual([
+      { title: 'No code', level: 'series', parent_reference_code: 'f1' },
+      { title: 'None here either', level: 'subseries', parent_reference_code: 'f1' },
+      { title: 'Bundle', level: 'file', parent_reference_code: 's1' },
+    ]);
+  });
+
+  it('keeps the zeros of a code, and takes the first of several that is not a local one', async () => {
+    const { descriptions } = await run(ead('<unitid localtype="former">old</unitid><unitid>1</unitid>', `
+      <c01 level="item"><did><unitid>001</unitid><unitid localtype="former">x</unitid></did></c01>`));
+    expect(descriptions.map(d => [d.reference_code, d.parent_reference_code])).toEqual([['1', null], ['001', '1']]);
+  });
+
+  it('separates paragraphs with `|` only where the page makes a list of them', async () => {
+    const { descriptions: [root] } = await run(ead(ROOT, '').replace('<dsc>',
+      '<scopecontent><p>A</p><p>B</p></scopecontent><accessrestrict><p>C</p><p>D</p></accessrestrict><dsc>'));
+    expect([root.scope_content, root.access_conditions]).toEqual(['A|B', 'C\n\nD']);
+  });
+
+  it('keeps the words inside emphasis and names, and the paragraphs of repeated blocks', async () => {
+    const { descriptions: [root] } = await run(ead(ROOT, '').replace('Root</unittitle>', 'Papers of <persname>Ana &amp; Co</persname> (copy)</unittitle>')
+      .replace('<dsc>', `<accessrestrict><p>By <emph render="italic">appointment</emph> only.</p><p/></accessrestrict>
+        <scopecontent><p>One</p></scopecontent><scopecontent><p>Two<lb/>lines</p></scopecontent><dsc>`));
+    expect([root.title, root.access_conditions, root.scope_content]).toEqual(
+      ['Papers of Ana & Co (copy)', 'By appointment only.', 'One|Two\nlines']);
+  });
+
+  it('reads markup with a tag in a comment or a `>` in an attribute', async () => {
+    const { descriptions } = await run(ead(ROOT, '<c01 level="item"><did><unitid>i1</unitid></did></c01>').replace('Root</unittitle>',
+      'Box <emph>one<!-- </unittitle> --> and two</emph> <ref linktitle="A > B">index</ref></unittitle>'));
+    expect(descriptions.map(d => [d.reference_code, d.title])).toEqual([['f1', 'Box one and two index'], ['i1', '']]);
+  });
+
+  it('refuses a finding aid whose root has none', async () => {
+    await expect(run('<ead><eadheader><eadid>t</eadid></eadheader><archdesc>no code</archdesc></ead>'))
+      .rejects.toThrow(/<archdesc>.*<unitid>/);
+    await expect(run(ead('', '<c01 level="item"><did><unitid>i1</unitid></did></c01>')))
+      .rejects.toThrow(/<archdesc>.*<unitid>/);
+  });
+
+  it('adds nothing to the report when every component has one', async () => {
+    const { report } = await run(ead(ROOT, ''));
+    expect(report).not.toHaveProperty('components_without_unitid');
+  });
+});
+
+// Version: v1.8.1

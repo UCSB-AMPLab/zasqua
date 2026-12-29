@@ -58,7 +58,8 @@ for (const [name, mod] of Object.entries(files)) {
 
     it('holds no Spanish century word', () => {
       const src = fs.readFileSync(path.join(JS_DIR, name), 'utf8');
-      expect(src).not.toMatch(/siglo/i);
+      // fecha_siglo is a name in the address, not a label
+      expect(src.replaceAll('fecha_siglo', '')).not.toMatch(/siglo/i);
     });
   });
 }

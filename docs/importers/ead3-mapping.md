@@ -16,7 +16,7 @@
   terminology notes that apply when this adapter is used with Spanish-language
   descriptive standards.
 
-  Version: v0.1.0
+  Version: v1.8.1
 -->
 
 # EAD3 Import Adapter: Element-to-Field Mapping
@@ -56,18 +56,18 @@ Both dialects are handled transparently.
 | `<archdesc>/<did>/<unitdate>` text | `date_expression` | Free-text date label as written in the XML. |
 | `<archdesc>/<did>/<unitdate @normal>` | `date_start` | `@normal` start portion (before `/`). ISO date preferred. Empty if `@normal` absent. |
 | `<archdesc>/<did>/<repository>/<corpname>` | `repository_code` | Derived from eadid, propagated to all child descriptions. |
-| `<archdesc>/<scopecontent>/<p>` | `scope_content` | `<p>` elements joined with `\|` (pipe). Renders as a bullet list on description pages. |
-| `<archdesc>/<accessrestrict>/<p>` | `access_conditions` | First `<p>` text; pipe-joined if multiple. |
-| `<archdesc>/<userestrict>/<p>` | `reproduction_conditions` | First `<p>` text; pipe-joined if multiple. |
-| `<archdesc>/<arrangement>/<p>` | `arrangement` | Pipe-joined `<p>` texts. |
+| `<archdesc>/<scopecontent>/<p>` | `scope_content` | `<p>` elements joined with `\|` (pipe), which the description page shows as a bullet list. |
+| `<archdesc>/<accessrestrict>/<p>` | `access_conditions` | `<p>` texts, separated by a blank line. |
+| `<archdesc>/<userestrict>/<p>` | `reproduction_conditions` | `<p>` texts, separated by a blank line. |
+| `<archdesc>/<arrangement>/<p>` | `arrangement` | `<p>` texts, separated by a blank line. |
 | `<archdesc>/<did>/<physdesc>/<extent>` | `extent` | Text content of `<extent>`. |
 | `<archdesc>/<did>/<langmaterial>/<language>` | `language` | Text content. If `<language>` is absent, falls back to `<langmaterial>` text. |
-| `<archdesc>/<originalsloc>/<p>` | `location_of_originals` | Pipe-joined. |
-| `<archdesc>/<altformavail>/<p>` | `location_of_copies` | Pipe-joined. |
-| `<archdesc>/<relatedmaterial>/<p>` or `<separatedmaterial>/<p>` | `related_materials` | First match wins; pipe-joined. |
-| `<archdesc>/<otherfindaid>/<p>` | `finding_aids` | Pipe-joined. |
+| `<archdesc>/<originalsloc>/<p>` | `location_of_originals` | Separated by a blank line. |
+| `<archdesc>/<altformavail>/<p>` | `location_of_copies` | Separated by a blank line. |
+| `<archdesc>/<relatedmaterial>/<p>` or `<separatedmaterial>/<p>` | `related_materials` | First match wins; separated by a blank line. |
+| `<archdesc>/<otherfindaid>/<p>` | `finding_aids` | Separated by a blank line. |
 | `<archdesc>/<odd>/<p>` or `<note>/<p>` | `notes` | Pipe-joined. Bare access-point names (see the links-only authority policy in §3) are appended to this field. |
-| `<archdesc>/<did>/<dao @href>` or `@xlink:href` | `iiif_manifest_url` | **Only** when the URL ends in `/manifest.json` or contains `/manifest` (IIIF-shaped). Otherwise: added to `notes`; flagged in the reconciliation report. See §4.4. |
+| `<archdesc>/<did>/<dao @href>` or `@xlink:href` | `iiif_manifest_url` | The first address that contains `manifest.json` or `/manifest`. Other addresses are not imported; the reconciliation report lists those that come before it, or all when none matches. See §4.4. |
 | `--standard` flag | `descriptive_standard` | Applied to all descriptions. Default: `isadg`. |
 | (auto-generated) | `id` | Sequential integer starting at 1 across all descriptions (fonds, then components in document order). |
 | parent element's `<unitid>` | `parent_reference_code` | `null` for the root `<archdesc>`. Set to the direct parent's `reference_code` for all `<c>` / `<c01>–<c12>` elements. |
@@ -82,6 +82,13 @@ these as plain text).
 Each `<c>` / `<c01>`–`<c12>` child element within `<dsc>` (or within another component)
 produces one description record. The `parent_reference_code` is set to the `reference_code`
 of the enclosing component, enabling `zasqua build` to derive the `children/` shards.
+
+A component without a `<unitid>` is left out, because a description needs a
+reference code. The components inside it are kept, under the nearest enclosing
+component that has a code. `import-report.json` lists each component left out,
+with its title and level, in `components_without_unitid`. When a component has several
+`<unitid>` elements, the code is the first one without a `@localtype`, or the first with text when all have one. When the `<archdesc>`
+itself has no `<unitid>`, the import stops.
 
 **Example (AtoM c01/c02 nesting):**
 
@@ -119,17 +126,28 @@ resolved at build time from the active standard profile.
 ## 3. Links-Only Authority Policy
 
 The EAD3 adapter **never mints authority records**. It does not create new entries in
-`entities.json` or `places.json`.
+`entities.json` or `places.json`. When the site already has people and places, the import
+writes them to its output unchanged, so an import into `exports/` keeps them.
 
 ### 3.1 When a link IS emitted
 
-An `entity_link` or `place_link` record is written **only** when all three conditions hold:
+An `entity_link` or `place_link` record is written **only** when these conditions hold:
 
-1. The `<controlaccess>` element carries an `@identifier` attribute.
+1. The name element inside `<controlaccess>` (`<persname>`, `<corpname>`, `<famname>` or
+   `<geogname>`) carries an `@identifier` attribute.
 2. The `@identifier` value matches an existing `entity_code` (for `persname`, `corpname`,
    `famname`) or `place_code` (for `geogname`) in the instance's authority files.
-3. The instance authority files (`entities.json`, `places.json`) are present in the
-   directory passed as `instanceRoot` to the adapter.
+3. The authority files (`entities.json`, `places.json`) are in one of these folders. The
+   importer uses the first one where the file has records: the output folder (`--out`),
+   the site's data folder (`exports/`, or the one named by `DATA_DIR`), or the folder where
+   you run the command.
+4. The site's `zasqua.manifest.toml` has the module on: `entities` for people and
+   organizations, `places` for places. With the module off the names stay in the notes,
+   as in §3.4.
+
+The file is copied to the output, so its records must follow the
+[data contract](../data-contract.md): with the module on, a list of codes alone does not
+pass the conformance check. If the file cannot be read as a list of records, the import stops and changes nothing.
 
 ### 3.2 Match key
 
@@ -137,8 +155,13 @@ The `@identifier` value is compared directly (string equality) against the autho
 
 ```
 <persname identifier="ne-abc12" relator="creator">López Gutiérrez, Juan</persname>
-  → entity_links: { entity_code: "ne-abc12", reference_code: "...", role: "creator" }
+  → entity_links: { entity_code: "ne-abc12", reference_code: "...", role: "creator",
+                    name_as_recorded: "López Gutiérrez, Juan" }
 ```
+
+The name as the finding aid writes it is kept in `name_as_recorded`; several `<part>`
+elements are joined with commas. Every link also carries the title, dates and repository of its description. A place link has no
+such field; its name is in the import report, under `access_points.carried_list`.
 
 ### 3.3 Role from `@relator`
 
@@ -153,12 +176,23 @@ A `<controlaccess>` element is **bare** if it carries no `@identifier`, or if it
 
 - **Not** added to `entity_links` or `place_links`.
 - **Not** used to mint new authority records.
-- **Appended** to the parent description's `notes` field as:
-  `Bare name (no @identifier) dropped to prose: {name text}`
+- **Added** to the description's `notes` field as one note in the site's language, with
+  the names separated by semicolons: `Other names in the finding aid: {names}`. The text
+  is `otherNames` in the `[import]` section of `i18n/`, where a site can change it.
 - **Tallied** in the reconciliation report under `access_points.skipped`.
 
 This preserves the information in the record without contaminating the authority graph
 with unverified names.
+
+---
+
+### 3.5 Internal elements
+
+An element with `audience="internal"` is for the staff of the repository. The importer
+leaves it out with all it contains, whether it is a note, a name or a whole component, and
+says how many it left out. An `<ead>` or `<archdesc>` marked this way stops the import. The
+mark is ignored on the header (`<eadheader>`, `<control>`), from which only the code of
+the repository is read.
 
 ---
 
@@ -236,6 +270,7 @@ contract files.
       }
     ]
   },
+  "internal_elements": 0,
   "dialect_quirks": [
     "numbered component elements (c01/c02) detected — treated as <c> per EAD3 recommendation",
     "dao xlink:href detected on 1 component(s)"
@@ -251,8 +286,10 @@ contract files.
 | `descriptions_count` | Total description records written. |
 | `repositories_count` | Always 1 (one repository per EAD3 export file). |
 | `access_points.carried` | Number of `<controlaccess>` elements that produced an `entity_link` or `place_link` (matched `@identifier`). |
+| `access_points.carried_list` | Array of `{ element, text, code, reference_code }` objects, one per linked access point, with the name as the finding aid writes it. |
 | `access_points.skipped` | Number of `<controlaccess>` elements that were bare or unmatched — dropped to prose. |
-| `access_points.skipped_list` | Array of `{ element, text, reason }` objects, one per skipped access point. `reason` is `"no @identifier"` or `"@identifier '{code}' not in authority file"`. |
+| `access_points.skipped_list` | Array of `{ element, text, reason }` objects, one per skipped access point. `reason` is `"no @identifier"` or `"@identifier '{code}' not in authority file"`; the second also covers a code whose module is off. |
+| `internal_elements` | Number of elements with `audience="internal"` that were left out (section 3.5). One inside another is not counted. |
 | `dialect_quirks` | Array of strings noting non-standard features encountered (numbered components, non-IIIF DAOs, etc.). |
 
 ---
@@ -264,7 +301,8 @@ contract files.
 All text fields from the EAD3 XML are run through `sanitizeField` from
 `lib/sanitize.js` before being written to the output JSON. This strips HTML
 tags, event attributes, and script elements from any untrusted markup that may appear
-in EAD3 exports from third-party systems.
+in EAD3 exports from third-party systems. The site's own people and places are copied as
+they are, also with `--sanitize`.
 
 ### XML external entity / DOCTYPE expansion
 
@@ -281,4 +319,4 @@ bare names produce zero `entity_links` records, and the test suite asserts this 
 
 ---
 
-<!-- Version: v0.1.0 -->
+<!-- Version: v1.8.1 -->

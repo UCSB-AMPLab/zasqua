@@ -17,7 +17,8 @@
     - Right aside: IIIF viewer (TIFY) when iiif_manifest_url is set,
       otherwise a not-digitised notice pointing at the custodial
       repository
-  - Full-width below: Miller-columns children tree when has_children
+  - Full-width below, when has_children: a search link, and the Miller-columns
+    children tree if the hierarchy module is on
 
   The active profile is resolved by partial "resolve-profile.html" from
   the repository's descriptive_standard field (default: isadg). The
@@ -41,7 +42,7 @@
   and the publisher record; each falls back or is omitted when its field is
   empty, so a 1.0 export without them builds as before.
 
-  Version: v1.8.0
+  Version: v1.8.1
 */}}
 {{ define "title" }}{{ .Title }} | {{ site.Title }}{{ end }}
 {{ define "main" }}
@@ -396,10 +397,12 @@
 
       </div>
 
-      {{/* Right column: aside */}}
-      {{ if or .Params.iiif_manifest_url (not .Params.has_children) }}
+      {{/* Right column: aside. With the iiif module off, a digitized      */}}
+      {{/* document has neither the viewer nor the notice that it is not.   */}}
+      {{ $viewer := partial "iiif-viewer-on.html" . }}
+      {{ if or $viewer (not (or .Params.iiif_manifest_url .Params.has_children)) }}
         <div class="desc-aside">
-          {{ if .Params.iiif_manifest_url }}
+          {{ if $viewer }}
             <div class="desc-viewer" data-manifest="{{ .Params.iiif_manifest_url }}"
                  {{ printf `data-i18n='%s'` (jsonify (dict
                    "tifyExpand"          (i18n "description.tifyExpand")
@@ -433,10 +436,12 @@
             {{- i18n "description.searchUnit" -}}
           </a>
         </div>
+        {{ if hugo.Data.manifest.modules.hierarchy }}
         <div id="collection-tree"
              data-parent-id="{{ .Params.id }}"
              {{ printf `data-level-labels='%s'` (jsonify $profile.levelsPlural | replaceRE "'" `\u0027`) | safeHTMLAttr }}>
         </div>
+        {{ end }}
       </div>
     {{ end }}
 
@@ -446,19 +451,19 @@
 {{ end }}
 
 {{ define "head" }}
-  {{ if .Params.iiif_manifest_url }}
+  {{ if partial "iiif-viewer-on.html" . }}
     <link rel="stylesheet" href="{{ partialCached "asset-url.html" "/vendor/tify/tify.css" "/vendor/tify/tify.css" }}">
   {{ end }}
 {{ end }}
 
 {{ define "scripts" }}
-  {{ if .Params.iiif_manifest_url }}
+  {{ if partial "iiif-viewer-on.html" . }}
     <script src="{{ partialCached "asset-url.html" "/vendor/tify/tify.js" "/vendor/tify/tify.js" }}"></script>
   {{ end }}
   <script src="{{ partialCached "asset-url.html" "/js/copy-url.js" "/js/copy-url.js" }}"></script>
   <script src="{{ partialCached "asset-url.html" "/js/description.js" "/js/description.js" }}"></script>
-  {{ if .Params.has_children }}
+  {{ if and .Params.has_children hugo.Data.manifest.modules.hierarchy }}
     <script src="{{ partialCached "asset-url.html" "/js/tree.js" "/js/tree.js" }}"></script>
   {{ end }}
 {{ end }}
-{{/* Version: v1.8.0 */}}
+{{/* Version: v1.8.1 */}}

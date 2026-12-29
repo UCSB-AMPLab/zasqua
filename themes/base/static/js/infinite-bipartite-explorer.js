@@ -59,7 +59,7 @@
  * legend.* items. Numbers, plurals, sorting and dates follow the page's <html lang> through Intl ("March
  * 15, 1723" under en-US, "15 de marzo de 1723" under es-CO).
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 (function () {
   'use strict';
@@ -198,7 +198,7 @@
 
     // Focal-card role filter — set of role strings restricting which focal
     // docs are visible. Empty set = no filter. Composes with applyFilters'
-    // entity-type / search-query visibility flags. Reset on refocus.
+    // visibility flags. Reset on refocus.
     this.focalRoleFilter = new Set();
     // Last filter args from applyFilters, kept so setFocalRoleFilter can
     // recompute visibility consistently with whatever the sidebar last sent.
@@ -388,7 +388,8 @@
       .d3AlphaDecay(0.02)    // Slow decay keeps the layout settling gently rather than snapping
       .d3VelocityDecay(0.3)  // Moderate friction so nodes glide into place without overshooting
       // Do NOT set cooldownTime — omit entirely so the simulation runs continuously
-      // Do NOT set onEngineStop — omit entirely so the layout never freezes
+      // Do NOT fix the nodes in onEngineStop, or the layout freezes. The host
+      // page uses it to list the entities in view once they settle
       .onNodeHover(this.handleHover.bind(this))
       .onNodeClick(this.handleNodeClick.bind(this))
       // Pin a node where the user drops it so a hand-arranged layout stays put
@@ -953,8 +954,9 @@
   // -----------------------------------------------------------------------
 
   // Above the node, or below it when the frame, which hides what falls
-  // outside it, has no room above; and within its sides. The tooltip must be
-  // displayed when this is called, since a hidden one has no size.
+  // outside it, has no room above; and within its sides. With no room below
+  // either, it ends at the bottom of the frame. The tooltip must be displayed
+  // when this is called, since a hidden one has no size.
   InfiniteBipartiteExplorer.prototype.positionTooltip = function (node) {
     var tooltip = this.tooltipEl;
     if (!tooltip || !this.graphInstance || node.x === undefined) return;
@@ -963,7 +965,8 @@
     var x = Math.max(half, Math.min(coords.x + 12, this.container.clientWidth - half));
     var above = coords.y - TOOLTIP_GAP_ABOVE >= tooltip.offsetHeight;
     tooltip.style.left = x + 'px';
-    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : coords.y + TOOLTIP_GAP_BELOW) + 'px';
+    var lowest = Math.max(0, this.container.clientHeight - tooltip.offsetHeight);
+    tooltip.style.top = (above ? coords.y - TOOLTIP_GAP_ABOVE : Math.min(coords.y + TOOLTIP_GAP_BELOW, lowest)) + 'px';
     tooltip.style.transform = above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
   };
 
@@ -1179,6 +1182,15 @@
       }
       if (rec.gender) meta.gender = rec.gender;
       if (rec.relation_count) meta.relation_count = rec.relation_count;
+      if (rec.primary_function) meta.primary_function = rec.primary_function;
+      // The list finds an entity by the year its dates begin in, and by no
+      // other of its years; the search index has the same one
+      var from = rec.date_earliest;
+      if (from) meta.date_earliest = String(from);
+      if (rec.date_latest) meta.date_latest = String(rec.date_latest);
+      var year = typeof from === 'string' ? /^(\d{4})(?:-|$)/.exec(from.trim()) : null;
+      if (typeof from === 'number') meta.year = String(Math.trunc(from));
+      else if (year) meta.year = String(Number(year[1]));
     }
     return meta;
   }
@@ -1245,28 +1257,6 @@
     if (newDocNodes.length > 0) this._resolveExpandability(newDocNodes);
   };
 
-  // -----------------------------------------------------------------------
-  // Visible-viewport entity codes — used by the entity explorer's
-  // "filter to graph viewport" toggle. Returns the set of entity codes
-  // whose nodes currently render inside the canvas viewport rectangle.
-  // -----------------------------------------------------------------------
-
-  InfiniteBipartiteExplorer.prototype.getVisibleEntityCodes = function () {
-    var codes = new Set();
-    var bounds = this._getViewportBounds();
-    if (!bounds) return codes;
-    this.graphNodes.forEach(function (node, id) {
-      if (node.type !== 'entity') return;
-      if (node.x === undefined || node.y === undefined) return;
-      if (node._visible === false) return;
-      if (node.x >= bounds.minX && node.x <= bounds.maxX &&
-          node.y >= bounds.minY && node.y <= bounds.maxY) {
-        codes.add(id);
-      }
-    });
-    return codes;
-  };
-
   // Returns full entity records for nodes currently inside the viewport,
   // including label, type, and linked_count, so the explorer can render
   // result cards without going through Pagefind.
@@ -1278,7 +1268,8 @@
     this.graphNodes.forEach(function (node, id) {
       if (node.type !== 'entity') return;
       if (node.x === undefined || node.y === undefined) return;
-      if (node._visible === false) return;
+      // One drawn only for a picked relation is not among the results
+      if (node._visible === false || node._matches === false) return;
       if (node.x >= bounds.minX && node.x <= bounds.maxX &&
           node.y >= bounds.minY && node.y <= bounds.maxY) {
         var meta = self.entityMeta.get(id) || {};
@@ -1286,6 +1277,10 @@
           entity_code: id,
           label: node.label || meta.label || id,
           entity_type: node.entity_type || meta.entity_type || 'person',
+          primary_function: meta.primary_function,
+          date_earliest: meta.date_earliest,
+          date_latest: meta.date_latest,
+          year: meta.year,
           linked_count: node.linked_count || meta.linked_count || 0,
           thin: !!meta.thin
         });
@@ -1765,11 +1760,19 @@
   // Filter application
   // -----------------------------------------------------------------------
 
-  // Sidebar filters: entity-type / search-query (no longer roles — role
-  // is per-document and lives on the focal-card filter instead).
+  // Sidebar filters: entity type, function, years and search query. A role
+  // belongs to a document and is filtered on the focal card instead.
   InfiniteBipartiteExplorer.prototype.applyFilters = function (filters) {
     this._lastSidebarFilters = filters || null;
-    this._recomputeVisibility();
+    // A search that hides and shows nobody leaves the layout at rest. Moving
+    // it could take entities in or out of view, for which the list under the
+    // viewport filter is made again, by another search
+    var shown = function (graph) {
+      return Array.from(graph.graphNodes.values(), function (n) { return n._visible !== false; }).join();
+    };
+    var before = shown(this);
+    var self = this;
+    this._recomputeVisibility(function () { return shown(self) !== before; });
   };
 
   // Focal-card filter: which roles (relative to the focal entity) should
@@ -1785,9 +1788,11 @@
     return (new URLSearchParams(location.search).get('q') || '').trim().toLowerCase();
   }
 
-  InfiniteBipartiteExplorer.prototype._recomputeVisibility = function () {
+  InfiniteBipartiteExplorer.prototype._recomputeVisibility = function (changed) {
     var filters = this._lastSidebarFilters || {};
     var hasTypes = filters.entityTypes && filters.entityTypes.size > 0;
+    var hasFunctions = filters.functions && filters.functions.size > 0;
+    var hasYears = filters.years && filters.years.size > 0;
     var hasQuery = filters.searchQuery && filters.searchQuery.trim().length > 0;
     var query = hasQuery ? filters.searchQuery.trim().toLowerCase() : '';
     var focalRoles = this.focalRoleFilter || new Set();
@@ -1808,18 +1813,24 @@
           visible = false;
         }
 
+        // Without a record in the index, neither is known
+        var meta = self.entityMeta.get(node.id);
+        if (hasFunctions && meta && !filters.functions.has(meta.primary_function)) visible = false;
+        if (hasYears && meta && !filters.years.has(meta.year)) visible = false;
+
         // The focal entity stays under the search it was chosen in, which can
         // have found it by a name variant the graph's index does not have
         if (visible && hasQuery && !(node.id === self.focalEntityCode && query === self._focalQuery)) {
           // Pagefind has both names of a person with a qualified one
           var label = (node.label || '').toLowerCase();
-          var name = ((self.entityMeta.get(node.id) || {}).name || '').toLowerCase();
+          var name = ((meta || {}).name || '').toLowerCase();
           if (label.indexOf(query) === -1 && name.indexOf(query) === -1 && node.id.indexOf(query) === -1) {
             visible = false;
           }
         }
 
         node._visible = visible || !!(picked && picked.people.has(node.id));
+        node._matches = visible;
       }
     });
 
@@ -1853,8 +1864,10 @@
     // The node under the pointer may be hidden now
     if (this.hoveredNode && this.hoveredNode._visible === false) this.handleHover(null);
 
-    this._redraw();
-    if (this.graphInstance) this.graphInstance.d3ReheatSimulation();
+    if (!changed || changed()) {
+      this._redraw();
+      if (this.graphInstance) this.graphInstance.d3ReheatSimulation();
+    }
 
     // Notify observers whether the focal entity is currently included
     // in the filtered set so the right-column card can shade itself.
@@ -1872,4 +1885,4 @@
 
 })();
 
-// Version: v1.8.0
+// Version: v1.8.1

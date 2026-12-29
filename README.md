@@ -71,11 +71,11 @@ optional and module-gated:
 
 | Module | Flag | What it adds |
 |--------|------|--------------|
-| Hierarchy | `hierarchy = true` | Parent-child breadcrumb navigation and hierarchy pages |
+| Hierarchy | `hierarchy = true` | Collection tree on repository pages and on descriptions that contain others |
 | Entities | `entities = true` | Entity authority records and entity explorer |
 | Entities graph | `entities_graph = true` | Bipartite co-occurrence graph on entity pages |
 | Places | `places = true` | Geographic authority records and place explorer |
-| Places map | `places_map = true` | Clustered marker map on the place explorer |
+| Places map | `places_map = true` | Map in the place explorer, and on the page of each place with coordinates |
 | IIIF viewer | `iiif = true` | Deep-zoom IIIF viewer on description pages |
 | OCR full text | `ocr = true` | Full-text OCR content indexed for search |
 

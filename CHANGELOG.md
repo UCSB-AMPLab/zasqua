@@ -10,6 +10,49 @@ validation tooling. The engine is versioned independently of any deployment; the
 release history of the zasqua.org reference archive lives with that instance, not
 here.
 
+## [1.8.1] — 2026-12-29
+
+Corrections to importing, building, searching and the two explorers. Two of the
+changes can alter your site when you update it:
+
+- The switches `entities_graph`, `hierarchy` and `places_map` in `zasqua.manifest.toml`
+  now do what they say. If one is `false` or missing, your site loses the graph, the
+  collection tree or the maps. Set it to `true` before you build to keep them.
+- A build deletes what earlier builds, or you, left in `public/`, except the METS,
+  EAC-CPF and Linked Places records and hidden files. Move your own files to `static/`.
+
+### Changed
+
+- **`ocr`, `iiif` and `entities_graph` set to `false` are respected.** The OCR text was still included in the public search index, the image viewer was still shown, and every person's page still had its graph. A site whose `zasqua.manifest.toml` has `entities_graph = false`, or does not set it, no longer shows the graph on those pages; set it to `true` to keep it.
+- **`hierarchy` and `places_map` set to `false` are respected.** The collection tree and the maps were always shown. A site whose `zasqua.manifest.toml` has either at `false`, or does not set it, no longer shows them; set it to `true` to keep them. Without the tree, repositories and descriptions that contain others keep the link to search their contents. Without the map, the place explorer has its search, filters and results.
+- **Pages and data of earlier builds.** `zasqua build` left in `public/` the pages of withdrawn descriptions, and the data of modules you had turned off, so they could be published again. A build that succeeds now replaces the earlier site, and one that fails leaves it as it was, also when Hugo or Pagefind is killed for lack of memory. The METS, EAC-CPF and Linked Places records stay, and so do hidden files such as `.git`. Anything else you put in `public/` by hand is deleted: keep your own files in `static/`.
+- **Dates in METS records.** `zasqua mets` wrote an approximate or uncertain date as if it were exact. `dc:date` now carries the sign of the Extended Date/Time Format (EDTF, ISO 8601-2), `1750~` for approximate and `1750?` for uncertain, and a second `dc:description` explains it in the site's language. A date written as text keeps its form and has only the explanation.
+- **Records with the same address.** `zasqua validate` names a description, repository, entity and place that would have the same page address. It compared only records of the same kind, although all their pages are at the root of the site and only one is built.
+
+### Fixed
+
+- **A failed import leaves your files as they were.** `zasqua import` deleted the contract files in its output folder before reading the source, so a failed import into `exports/` left none. It now replaces them only when the new files pass the conformance check. Files that fail it are kept in `import-failed/`, and files the source does not have are named when they are removed.
+- **An EAD3 import keeps your people and places.** `zasqua import ead3` replaced `entities.json` and `places.json` with empty lists. It now writes the ones your site has to its output unchanged, and finds them in `exports/`, so an identifier in the finding aid is linked to its person or place. The link to a person keeps the name as the finding aid writes it. Names written in `<part>` elements, as the standard asks, were read as empty. On the page of a person or place, the documents of an imported finding aid now have their title and dates. An import from spreadsheets or CollectiveAccess says which files had records and are now empty.
+- **EAD3 elements for internal use.** The importer now leaves out what a finding aid marks with `audience="internal"`, such as a note for the staff or a whole component, and says how many elements it left out. It used to import them, and the site published them. If you have imported a finding aid with such marks, import it again and rebuild the site; if you publish METS records, delete `public/mets/` and run `zasqua mets` again. A finding aid marked as internal as a whole is not imported.
+- **Names without a link in EAD3 notes.** The notes of a description said "Bare name (no @identifier) dropped to prose" before each name. They now have one note in the language of the site: "Other names in the finding aid", with the names after it.
+- **EAD3 components without a `<unitid>`.** The importer dropped them together with everything inside them, without a warning. It still leaves the component out, since a description needs a reference code, but keeps those inside it and lists what it left out in `import-report.json`. An `<archdesc>` without a `<unitid>` stops the import; it used to give an empty one.
+- **EAD3 codes and paragraphs.** A code such as `001` was imported as `1`, and a component with several `<unitid>` elements was treated as having none. Words inside `<emph>` and other elements of a paragraph or title were left out, and so was the text of a block given twice. Paragraphs are now separated by a blank line in the fields that are not shown as lists, where the page used to show a `|` between them.
+- **CSV lists and ids.** `name_variants` was written as text, which `zasqua validate --strict` rejects, and is now a list. Several languages are separated by commas instead of `|`. An `id` that is not a whole number stops the import, as the data dictionary says; it was replaced by the row number. A generated `id` no longer repeats one given in another row.
+- **Collection tree.** The tree could not be drawn when a repository gave its `root_descriptions` as reference codes, the form in the contract. Levels below the first could not be opened when the export had no `child_count`. The page of a description did not show what it contains when the export had no `has_children`, a field the CSV, EAD3 and CollectiveAccess importers do not produce. A CSV with a `parent_id` column gave a tree that could not be opened.
+- **People and places without linked descriptions.** The page of one showed "Could not load linked descriptions. Try reloading the page." It now shows "No descriptions linked to this record were found."
+- **Country codes of two letters** give the country's name on the place page, which showed the code.
+- **Search page.** Counting the filters takes about half the time on a site with many descriptions. Every search also counted two filters that are shown only in the advanced mode.
+- **Filter counts on a page opened from a link.** When the link already had a search or a filter, the other filters could have a count of 0 in the places explorer, and be missing from the search page and the entities explorer, until you searched again. The counts are now corrected as soon as they are ready.
+- **Links to a decade.** The 1700s are listed under two centuries, because 1700 is in the 17th and 1701 to 1709 are in the 18th. On the search page and in the entities explorer, the address of either half now has its century and opens the same years again. On the search page, the address of a decade whose first year had no records opened another ten years: 1584 to 1593 instead of the 1580s. A decade or century chosen in the list of dates now stays whole when you remove another filter, and one without records finds nothing instead of everything.
+- **Function and date in the entities explorer.** The filters "Primary function" and "Date" changed the list and left the graph as it was. They now apply to the graph too, as "Entity type" and the search already did.
+- **Entities explorer.** A filter chosen after one with more than 10,000 results, such as "Person", could wait over ten seconds, even after you removed that one. It no longer waits for it, and the total of a type or a function is shown at once instead of "Calculating total…".
+- **Entities explorer.** With "Filter by explorer view" on, any other filter or search gave no entities, or the total of the whole archive, and the list could go on loading without end. It now lists the entities visible in the graph that match.
+- **Entities explorer.** "View all" under "Primary function" did nothing. It opens the list of all the functions, where you can search for one.
+- **Entities explorer.** Going back to the page as it was opened switches off the filter for the entities visible in the graph, which left an empty list. A tall tooltip no longer runs past the bottom of the graph.
+- **Places explorer.** A filter is left out when every place has the same value for it. When all of them had coordinates, for example, "Only places with coordinates" had a count of 0.
+- **Dates in a person's graph** are marked as approximate or uncertain when any of the person's links to the document says so, as in the timeline.
+- **Documentation** corrected where it did not match the engine: required files, build stages, METS rights, map settings, the hero image, and the EAD3 and CollectiveAccess mappings.
+
 ## [1.8.0] — 2026-12-26
 
 ### Added

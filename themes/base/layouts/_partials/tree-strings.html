@@ -4,7 +4,9 @@
   Writes the strings and level labels that tree.js (the Miller-column
   collection tree) needs as one JSON block in the page, on the pages that
   show the tree: a repository landing page and a description page that has
-  children. The script reads the block with the id `tree-strings`.
+  children. The script reads the block with the id `tree-strings`. It is
+  written also with the hierarchy module off, for a site layout that shows the
+  tree without reading the flag.
 
   The block holds three things: the interface strings (`i18n`), the
   lowercase plural level labels (`levelsPlural`) and the lowercase singular
@@ -17,7 +19,7 @@
   the repository or description layout still gets the strings, without
   having to pass them itself.
 
-  Version: v1.6.0
+  Version: v1.8.1
 */}}
 {{ if and (eq .Kind "page") (or (eq .Section "repository") .Params.has_children) }}
   {{ $profile := partial "resolve-profile.html" . }}
@@ -46,4 +48,4 @@
   }}
   <script type="application/json" id="tree-strings">{{ jsonify $strings | safeJS }}</script>
 {{ end }}
-{{/* Version: v1.6.0 */}}
+{{/* Version: v1.8.1 */}}

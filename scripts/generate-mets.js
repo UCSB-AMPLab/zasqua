@@ -26,6 +26,11 @@
  * reproduction/access conditions, else an optional house default, else omit.
  * No institution name, bucket, or rights text is baked into the engine.
  *
+ * An approximate or uncertain date carries its EDTF sign in dc:date (`1750~`,
+ * `1750?`), and a dc:description of its own says so in the site's language, for
+ * readers who do not know the sign and for dates that cannot carry it. The other
+ * dates are written as the contract gives them.
+ *
  * No metsHdr/@CREATEDATE: a build-time creation date is meaningless and would
  * make output non-deterministic; the attribute is optional in METS.
  *
@@ -62,20 +67,23 @@
  *   DATA_DIR       — override the default exports directory (absolute path).
  *   METS_DIR       — override the default public/mets output directory.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 const fs = require('fs');
 const path = require('path');
 const { parse: parseToml } = require('smol-toml');
 const { loadStandardData } = require('../lib/standards');
+const { bundleTexts } = require('../lib/bundle-texts');
 const { loadManifest } = require('../lib/manifest');
 const { siteLanguage } = require('../lib/site-language');
+const { edtfDate } = require('./enrichment/edtf-date.js');
 const { readPublisher, publisherLine, pickLang } = require('../lib/publisher');
 
 const INSTANCE_ROOT = process.env.INSTANCE_ROOT || process.cwd();
 const DATA_DIR = process.env.DATA_DIR || path.join(INSTANCE_ROOT, 'exports');
 const METS_DIR = process.env.METS_DIR || path.join(INSTANCE_ROOT, 'public', 'mets');
+
 
 // ---------------------------------------------------------------------------
 // Namespaces (declared once on the root element)
@@ -196,6 +204,24 @@ function catalogueLicenceText(repo, lang) {
   return uri || label;
 }
 
+/** The `[mets]` texts in the site's language. */
+const metsTexts = opts => bundleTexts('mets', opts);
+
+/**
+ * The sentence that explains a date's certainty, or '' when the date is as
+ * stated.
+ *
+ * @param {{certainty: string, sign: string}} date — from edtfDate
+ * @param {object} opts — { language, locale, instanceRoot }
+ * @returns {string}
+ */
+function dateNote({ certainty, sign }, opts) {
+  if (!certainty) return '';
+  const texts = metsTexts(opts);
+  const note = certainty === 'approximate' ? texts.dateApproximate : texts.dateUncertain;
+  return sign ? `${note} ${texts.dateSign.replaceAll('{sign}', sign)}` : note;
+}
+
 /**
  * Build a METS 1.12.1 XML document for a single description.
  *
@@ -206,6 +232,7 @@ function catalogueLicenceText(repo, lang) {
  * @param {string} [opts.creatorNote] — CREATOR agent note (about/source URL)
  * @param {string} [opts.defaultRights] — optional house dc:rights fallback
  * @param {string} [opts.language] — site language base subtag for bilingual fields
+ * @param {string} [opts.locale] — the site's full language tag, for the i18n texts
  * @returns {string} a complete METS XML document
  */
 function buildMets(desc, repo, opts) {
@@ -250,8 +277,10 @@ function buildMets(desc, repo, opts) {
   xml += `      <xmlData>\n`;
   xml += dcLine('dc:title', title);
   xml += dcLine('dc:identifier', ref);
-  xml += dcLine('dc:date', desc.date_expression);
+  const date = edtfDate(desc.date_expression, desc.date_certainty);
+  xml += dcLine('dc:date', date.date);
   xml += dcLine('dc:description', desc.scope_content);
+  xml += dcLine('dc:description', dateNote(date, opts));
   // dc:creator — flattened display string (may be multi-value, ';'-joined);
   // populated by upstream cataloguing, not by `zasqua import` (plan §4.0).
   xml += dcLine('dc:creator', desc.creator_display);
@@ -331,9 +360,10 @@ function readMetsConfig(instanceRoot) {
   let defaultRights = '';
   let metsBaseUrl = null;
   let language = 'es';
+  let locale = 'es';
   try {
     if (fs.existsSync(path.join(instanceRoot, 'zasqua.manifest.toml'))) {
-      language = siteLanguage(loadManifest(instanceRoot)).base;
+      ({ base: language, locale } = siteLanguage(loadManifest(instanceRoot)));
     }
   } catch (err) {
     console.warn(`[generate-mets] WARN: could not read the site language (${err.message}); using "es"`);
@@ -354,7 +384,7 @@ function readMetsConfig(instanceRoot) {
       `(${err.message}); using neutral defaults`
     );
   }
-  return { creatorName, creatorNote, defaultRights, metsBaseUrl, language };
+  return { creatorName, creatorNote, defaultRights, metsBaseUrl, language, locale };
 }
 
 /**
@@ -416,7 +446,7 @@ async function main() {
   }
 
   const config = readMetsConfig(INSTANCE_ROOT);
-  const { defaultRights, metsBaseUrl, language } = config;
+  const { defaultRights, metsBaseUrl, language, locale } = config;
   let { creatorName, creatorNote } = config;
   // The publisher record names the legal entity behind the site; without a
   // legal_name the hugo.toml settings stand.
@@ -459,7 +489,7 @@ async function main() {
     }
     const slug = metsSlug(ref);
     const repo = reposByCode.get(desc.repository_code) || null;
-    const xml = buildMets(desc, repo, { creatorName, creatorNote, defaultRights, language, instanceRoot: INSTANCE_ROOT });
+    const xml = buildMets(desc, repo, { creatorName, creatorNote, defaultRights, language, locale, instanceRoot: INSTANCE_ROOT });
     fs.writeFileSync(path.join(METS_DIR, `${slug}.xml`), xml, 'utf8');
     written++;
     if (written % 10000 === 0) {
@@ -482,4 +512,4 @@ if (require.main === module) {
   });
 }
 
-// Version: v1.6.0
+// Version: v1.8.1

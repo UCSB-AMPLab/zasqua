@@ -6,8 +6,9 @@
  * partials and i18n together. This helper builds such a site once per call:
  *
  *   - copies tests/fixtures/engine-smoke into a temp directory and turns on
- *     entities and places in its manifest (with an empty entity_links.json,
- *     which the entities module requires and the fixture lacks);
+ *     every module in its manifest (with
+ *     an empty entity_links.json, which the entities module requires and the
+ *     fixture lacks);
  *   - appends the caller's `[params]` table to hugo.toml;
  *   - runs the caller's `prepare(dir)` hook, for extra content files;
  *   - copies the engine's themes/base into the instance (as `zasqua build`
@@ -20,7 +21,7 @@
  *
  * The caller removes the returned directory when done.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 import fs from 'fs';
@@ -58,11 +59,17 @@ export function buildSmokeInstance(paramsToml, { prefix = 'zasqua-smoke-build-',
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   fs.cpSync(FIXTURE, dir, { recursive: true });
 
-  // Enable the entity and place modules
+  // Enable the entity and place modules, and what descriptions and entity
+  // pages show only with their module on
   const manifestPath = path.join(dir, 'zasqua.manifest.toml');
   const manifest = fs.readFileSync(manifestPath, 'utf8')
+    .replace(/^hierarchy = false$/m, 'hierarchy = true')
+    .replace(/^places_map = false$/m, 'places_map = true')
     .replace(/^entities = false$/m, 'entities = true')
-    .replace(/^places = false$/m, 'places = true');
+    .replace(/^places = false$/m, 'places = true')
+    .replace(/^entities_graph = false$/m, 'entities_graph = true')
+    .replace(/^iiif = false$/m, 'iiif = "auto"')
+    .replace(/^ocr = false$/m, 'ocr = "auto"');
   fs.writeFileSync(manifestPath, manifest, 'utf8');
 
   // The entities module requires entity_links.json; the fixture has none
@@ -84,20 +91,32 @@ export function buildSmokeInstance(paramsToml, { prefix = 'zasqua-smoke-build-',
   fs.mkdirSync(stubBinDir, { recursive: true });
   for (const bin of ['npm', 'pagefind', 'b2', 'pip']) writeStub(stubBinDir, bin);
 
+  try {
+    runSmokeBuild(dir);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+  return dir;
+}
+
+/**
+ * Run build.sh in an instance made by buildSmokeInstance, for a test that
+ * changes the instance and builds it again.
+ */
+export function runSmokeBuild(dir) {
   const env = {
     ...process.env,
     ENGINE_ROOT,
     INSTANCE_ROOT: dir,
-    PATH: `${stubBinDir}:${ENGINE_ROOT}/node_modules/.bin:${process.env.PATH}`,
+    PATH: `${path.join(dir, '.stub-bin')}:${ENGINE_ROOT}/node_modules/.bin:${process.env.PATH}`,
   };
   try {
     execFileSync('bash', [BUILD_SH], { cwd: dir, env, stdio: 'pipe' });
   } catch (err) {
     const out = `${(err.stdout || '').toString()}\n${(err.stderr || '').toString()}`;
-    fs.rmSync(dir, { recursive: true, force: true });
     throw new Error(`build.sh failed (exit ${err.status}):\n${out.slice(-4000)}`);
   }
-  return dir;
 }
 
 /**
@@ -119,4 +138,4 @@ export function readPage(dir, slug) {
   return fs.readFileSync(path.join(dir, 'public', slug, 'index.html'), 'utf8');
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

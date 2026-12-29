@@ -46,7 +46,7 @@
  * empty-query landings, and tokenisation of `-term` tokens typed
  * directly into the search box all live in this file too.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 /**
@@ -117,6 +117,10 @@
 // when walking the triples sidecar for the two-active-dimension branch.
 const PIVOT_KEYS = ['century', 'country', 'decade', 'digital_status', 'level', 'repository'];
 
+// The filters with a group in the sidebar; `ancestor` and `entidad` have one
+// only in the advanced mode, which loads them itself.
+const SIDEBAR_FILTERS = [...PIVOT_KEYS, 'year'];
+
 // Digital-status values before 1.6.0 used `zasqua` for "digitised and hosted
 // on this site". Filter URLs saved or shared with that value must still select
 // the same records, so the value is read as `hosted`.
@@ -162,6 +166,28 @@ function centuryRoman(num) {
 
 function centuryLabel(pattern, num) {
   return String(pattern || '{roman}').replace('{roman}', centuryRoman(num));
+}
+
+// Century N covers the years (N-1)*100+1 to N*100: XVIII is 1701 to 1800
+function centuryYears(num) {
+  return Array.from({ length: 100 }, (_, i) => String((num - 1) * 100 + 1 + i));
+}
+
+// The first decade of a hundred lies in two centuries: 1700 is in XVII and
+// 1701-1709 are in XVIII. These give the years of a decade, only those in
+// `century` when it is one of the two, and the century to put in the address,
+// null when the years are in both or the decade lies in one century.
+function decadeYears(base, century) {
+  const years = Array.from({ length: 10 }, (_, i) => base + i);
+  const inCentury = years.filter(y => Math.floor((y - 1) / 100) + 1 === century);
+  return (inCentury.length ? inCentury : years).map(String);
+}
+
+function decadeCentury(years) {
+  const nums = years.map(Number);
+  if (!nums.length || Math.floor(nums[0] / 10) % 10 !== 0) return null;
+  const centuries = new Set(nums.map(y => Math.floor((y - 1) / 100) + 1));
+  return centuries.size === 1 ? [...centuries][0] : null;
 }
 
 // Years Y run in century floor((Y-1)/100)+1 (1601-1700 is XVII), the
@@ -383,10 +409,59 @@ function selectFacetCounts(result, facetKey, value, activeFilters) {
   return group[value] || 0;
 }
 
+// Redraws the filter groups in `root` and puts back what the reader had in
+// them: the control with the keyboard focus, and the dates opened or closed.
+// A control is known by its group, its kind, its value and its label, since
+// the redraw makes new ones and two values can have the same label; a date
+// also by those above it, as two centuries can have the same decade. When
+// the focused control is gone, the focus goes to the heading of its group. The same function is in search.js, entity-explorer.js and
+// place-explorer.js.
+function redrawFacetGroups(root, redraw) {
+  const controls = () => [...root.querySelectorAll('.facet-group button, .facet-group input')];
+  const textIn = (el, selector) => {
+    const found = el && el.querySelector(selector);
+    return found ? found.textContent : '';
+  };
+  const keyOf = el => {
+    const key = [textIn(el.closest('.facet-group'), '.facet-group-title'), el.className || el.type,
+      el.value, textIn(el.closest('.facet-option'), '.facet-label-text')];
+    for (let li = el.closest('li'); li; li = li.parentElement.closest('li')) key.push(textIn(li, '.date-tree-label'));
+    return key.join('|');
+  };
+  const focused = controls().find(el => el === document.activeElement);
+  const focusKey = focused && keyOf(focused);
+  const focusTitle = focused && textIn(focused.closest('.facet-group'), '.facet-group-title');
+  const arrows = new Map(controls().filter(el => el.className === 'date-tree-toggle').map(el => [keyOf(el), el.textContent]));
+
+  // The page follows a control the redraw moves out of view, unless the
+  // reader had already scrolled away from it or it was under the header.
+  const box = focused && focused.getBoundingClientRect();
+  const inView = !!box &&
+    focused.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+
+  redraw();
+
+  let target = null;
+  for (const el of controls()) {
+    const key = keyOf(el);
+    // Not el.click(), which would reach the page and close an open menu
+    if (arrows.has(key) && arrows.get(key) !== el.textContent) el.dispatchEvent(new Event('click'));
+    if (key === focusKey) target = el;
+  }
+  if (!focused) return;
+  const headings = controls().filter(el => el.className === 'facet-group-toggle');
+  target = target || headings.find(el => textIn(el, '.facet-group-title') === focusTitle) || headings[0];
+  if (target) target.focus({ preventScroll: !inView });
+}
+
 class SearchPage {
   constructor(container) {
     this.container = container;
     this.pagefind = null;
+    // The filters whose data is loaded, null until then, and the promise of it
+    this.loadedFilters = null;
+    this.filtersReady = null;
+    this._searchGen = 0;
     this.perPage = 20;
 
     // Locale-aware formatters (read from <html lang>; 'en' covers a page without one)
@@ -506,6 +581,7 @@ class SearchPage {
       try {
         await this.ensurePagefindLoaded();
         this.globalFilters = await this.pagefind.filters();
+        this.loadedFilters = Object.keys(this.globalFilters);
       } catch (e2) {
         this.showError();
         return;
@@ -529,21 +605,48 @@ class SearchPage {
 
     this.search();
 
-    // Eagerly warm Pagefind AND its filter cache in the background
-    // AFTER the landing sidebar has rendered from the static sidecar.
-    // This hides both the WASM init cost and the filter-chunk fetch
-    // (~13s combined cold) behind the user's natural orientation pause
-    // on landing, so the first facet click returns cross-faceted counts
-    // with no perceptible wait. The `await this.pagefind.filters()` call
-    // is load-bearing for the cross-facet contract: without it,
-    // `search.filters` / `search.totalFilters` silently narrow to
-    // active-filter keys only and the sidebar's intersection counts
-    // collapse to global totals. Fire-and-forget with a swallowed
-    // `.catch` — failures surface on first user action.
-    if (!this.pagefind && !this.pagefindLoadPromise) {
-      this.ensurePagefindLoaded()
-        .then(() => this.pagefind.filters())
-        .catch(() => { /* swallowed; surfaces on first user action */ });
+    // Loads Pagefind and the data of the sidebar's filters in the background,
+    // once the first page is drawn, so the next search counts every filter:
+    // Pagefind counts only those whose data is loaded. A failure is met again
+    // by the next search.
+    this.warmFilters().catch(() => { /* swallowed; surfaces on first user action */ });
+  }
+
+  // Loads the data of the sidebar's filters, once; a failed load can be tried
+  // again. Until it is in, the counts of a search cover only the filters it
+  // used. pagefind.filters() would also load `ancestor` and `entidad`, which
+  // have a value for each description and entity: Pagefind would then count
+  // them in every search, and take twice as long. A search that asks for a
+  // value no record has loads only the filters it names.
+  warmFilters() {
+    if (this.loadedFilters) return Promise.resolve();
+    if (!this.filtersReady) {
+      const none = Object.fromEntries(SIDEBAR_FILTERS.map(key => [key, 'none']));
+      this.filtersReady = this.ensurePagefindLoaded()
+        .then(() => this.pagefind.search(null, { filters: none }))
+        .then(search => { this.loadedFilters = Object.keys(search.filters); })
+        .catch(e => { this.filtersReady = null; throw e; });
+    }
+    return this.filtersReady;
+  }
+
+  // Whether a search came back with the counts of every filter the site has
+  hasAllCounts(search) {
+    return !!this.loadedFilters && this.loadedFilters.every(key => search.filters && key in search.filters);
+  }
+
+  // Counts a search again once the data of the sidebar's filters is in, and hands the
+  // counts to `render` if the search is still the one on the page. When the
+  // data cannot be loaded, or the search now finds another number of results
+  // than the `first`, the counts on the page stay.
+  async recountFacets(query, filters, first, current, render) {
+    try {
+      await this.warmFilters();
+      if (!current() || this.hasAllCounts(first)) return;
+      const search = await this.pagefind.search(query, { filters });
+      if (current() && search.results.length === first.results.length) render(this._buildScopedFacetCounts(search));
+    } catch (e) {
+      console.warn('Could not load the filter counts:', e);
     }
   }
 
@@ -556,7 +659,8 @@ class SearchPage {
     this.state.repository = params.getAll('repository');
     this.state.level = params.getAll('level');
     this.state.digital_status = params.getAll('digital_status').map(normalizeDigitalStatus);
-    // Parse date filter from URL (only one active at a time): year=1750, decade=1550, century=16
+    // Parse date filter from URL (only one active at a time): year=1750, decade=1550, century=16.
+    // A decade can have a century beside it: decade=1700&century=18 is 1701-1709.
     this.state.dateFilter = null;
     const urlYear = params.get('year');
     const urlDecade = params.get('decade');
@@ -564,18 +668,16 @@ class SearchPage {
     if (urlYear) {
       this.state.dateFilter = { level: 'year', label: urlYear, years: [urlYear] };
     } else if (urlDecade) {
-      const base = parseInt(urlDecade, 10);
-      const years = [];
-      for (let i = base; i < base + 10; i++) years.push(String(i));
-      this.state.dateFilter = { level: 'decade', label: this._i18n.decadeLabel.replace('{decade}', urlDecade), years };
+      const base = Math.floor(parseInt(urlDecade, 10) / 10) * 10;
+      // An address of an earlier version can have the first year with records
+      // in place of the decade, which names the century too
+      const first = parseInt(urlDecade, 10);
+      const century = urlCentury ? parseInt(urlCentury, 10) : first !== base && Math.floor((first - 1) / 100) + 1;
+      const years = decadeYears(base, century);
+      this.state.dateFilter = { level: 'decade', label: this._i18n.decadeLabel.replace('{decade}', base), years };
     } else if (urlCentury) {
       const num = parseInt(urlCentury, 10);
-      // Strict century span: century N covers years (N-1)*100+1 .. N*100
-      // (e.g. XVIII = 1701..1800), matching the indexer/date-tree convention.
-      const base = (num - 1) * 100 + 1;
-      const years = [];
-      for (let i = base; i < base + 100; i++) years.push(String(i));
-      this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years };
+      this.state.dateFilter = { level: 'century', label: centuryLabel(this._i18n.centuryLabel, num), years: centuryYears(num) };
     }
     this.state.ancestor = params.getAll('ancestor');
     this.state.entidad = params.getAll('entidad');
@@ -604,8 +706,13 @@ class SearchPage {
     if (this.state.dateFilter) {
       const df = this.state.dateFilter;
       if (df.level === 'year') params.set('year', df.years[0]);
-      else if (df.level === 'decade') params.set('decade', df.years[0]);
-      else if (df.level === 'century') {
+      else if (df.level === 'decade') {
+        // years holds only the years in the index, so the first of them need
+        // not be the first of the decade
+        params.set('decade', String(Math.floor(parseInt(df.years[0], 10) / 10) * 10));
+        const century = decadeCentury(df.years);
+        if (century) params.set('century', String(century));
+      } else if (df.level === 'century') {
         const firstYear = parseInt(df.years[0], 10);
         params.set('century', String(Math.floor((firstYear - 1) / 100) + 1));
       }
@@ -623,6 +730,14 @@ class SearchPage {
   }
 
   async search() {
+    // A search that a later one has overtaken draws nothing
+    const gen = ++this._searchGen;
+    const current = () => gen === this._searchGen;
+
+    // "View all" holds for the search it starts, even if that one is overtaken
+    const skipBrowsePrompt = this.skipBrowsePrompt;
+    this.skipBrowsePrompt = false;
+
     // Pagefind is lazy-loaded. init() no longer blocks on
     // pagefind.init(); the landing path uses static this.globalFilters
     // from /buscar-facets.json. Non-landing branches below call
@@ -676,6 +791,7 @@ class SearchPage {
     this.showLoading();
     // Force browser to paint the spinner before Pagefind's WASM blocks the main thread
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (!current()) return;
 
     try {
       if (isLanding) {
@@ -703,7 +819,7 @@ class SearchPage {
       // against this.globalFilters. `this.skipBrowsePrompt` is set by the
       // "Ver todos" click handler so the user can force the full Pagefind
       // path on demand.
-      if (!combinedQuery && hasActiveFilters && !this.skipBrowsePrompt &&
+      if (!combinedQuery && hasActiveFilters && !skipBrowsePrompt &&
           this.estimateFilterCount() > 10000) {
         // Derive scoped intersection counts from the pivot sidecar when
         // exactly one filter dimension is active. Returns null for 0 or
@@ -730,27 +846,24 @@ class SearchPage {
       try {
         await this.ensurePagefindLoaded();
       } catch (e) {
-        this.showError();
+        if (current()) {
+          // Retry makes the same search, "View all" included
+          this.skipBrowsePrompt = skipBrowsePrompt;
+          this.showError();
+        }
         return;
       }
+      if (!current()) return;
 
       // Resolve dateFilter years against actual index data
       // (URL-loaded filters may contain years that don't exist in the index)
       if (this.state.dateFilter && this.globalFilters.year) {
         const indexYears = new Set(Object.keys(this.globalFilters.year));
-        this.state.dateFilter.years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        const years = this.state.dateFilter.years.filter(y => indexYears.has(y));
+        // With none of its years in the index the filter finds nothing; left
+        // without years it would be no filter
+        if (years.length) this.state.dateFilter.years = years;
       }
-
-      // Capture the Ver-todos intent BEFORE the reset on the next line.
-      // The post-Pagefind `shouldBrowsePrompt` predicate below reads this
-      // captured copy so an explicit `Ver todos` click is not wiped
-      // mid-flight by the reset — otherwise the user would pay the
-      // Pagefind WASM tax and still be returned to the prompt they
-      // tried to dismiss.
-      const wasSkipBrowsePrompt = this.skipBrowsePrompt;
-
-      // Reset the override so future filter changes re-evaluate the threshold
-      this.skipBrowsePrompt = false;
 
       // Build Pagefind filters
       // Note: Pagefind arrays are AND (all must match). Use { any: [...] }
@@ -776,10 +889,12 @@ class SearchPage {
       }
 
       // Pass null when no query text (filter-only search)
+      const filterArg = Object.keys(pfFilters).length ? pfFilters : undefined;
       const search = await this.pagefind.search(combinedQuery || null, {
-        filters: Object.keys(pfFilters).length ? pfFilters : undefined,
+        filters: filterArg,
         sort: Object.keys(pfSort).length ? pfSort : undefined
       });
+      if (!current()) return;
 
       const total = search.results.length;
       const totalPages = Math.ceil(total / this.perPage);
@@ -792,7 +907,7 @@ class SearchPage {
       // per-result fragment fetch (r.data() below) is skipped — the
       // Pagefind search itself has already run and computed facet counts.
       const shouldBrowsePrompt = !combinedQuery && hasActiveFilters &&
-        total > 10000 && !wasSkipBrowsePrompt;
+        total > 10000 && !skipBrowsePrompt;
 
       // Lazy-load the current page of result fragments (skipped when
       // browsing-prompt defers materialization).
@@ -801,6 +916,7 @@ class SearchPage {
         : search.results.slice((this.state.page - 1) * this.perPage,
                                (this.state.page - 1) * this.perPage + this.perPage);
       const hits = await Promise.all(pageResults.map(r => r.data()));
+      if (!current()) return;
 
       // Per-value selection via selectFacetCounts: facet keys with NO
       // active filter read from `search.filters` (cross-facet narrowing);
@@ -809,27 +925,7 @@ class SearchPage {
       // count). An earlier single-source `search.filters ||
       // this.globalFilters` flatten was the visible cause of the sidebar
       // appearing to freeze on click.
-      const scopedFilters = {};
-      if (search) {
-        const facetKeys = new Set([
-          ...Object.keys((search.filters) || {}),
-          ...Object.keys((search.totalFilters) || {}),
-        ]);
-        for (const fk of facetKeys) {
-          scopedFilters[fk] = {};
-          const allValues = new Set([
-            ...Object.keys((search.filters && search.filters[fk]) || {}),
-            ...Object.keys((search.totalFilters && search.totalFilters[fk]) || {}),
-          ]);
-          for (const v of allValues) {
-            scopedFilters[fk][v] = selectFacetCounts(search, fk, v, this.state);
-          }
-        }
-      }
-      // Defensive fallback if Pagefind returned no facet payloads at all.
-      if (Object.keys(scopedFilters).length === 0) {
-        Object.assign(scopedFilters, this.globalFilters || {});
-      }
+      const scopedFilters = this._buildScopedFacetCounts(search);
 
       // Normalise into the shape renderSearchResults expects
       const data = {
@@ -843,10 +939,44 @@ class SearchPage {
       };
 
       this.renderSearchResults(data);
+
+      if (!this.hasAllCounts(search)) {
+        this.recountFacets(combinedQuery || null, filterArg, search, current, counts => {
+          this.replaceFacetGroups({ ...data, filters: counts });
+        });
+      }
     } catch (error) {
+      if (!current()) return;
       console.error('Search error:', error);
       this.showError();
     }
+  }
+
+  // The counts of a search as { facetKey: { value: count } }, each chosen by
+  // selectFacetCounts against the active filters.
+  _buildScopedFacetCounts(search) {
+    const scopedFilters = {};
+    if (search) {
+      const facetKeys = new Set([
+        ...Object.keys((search.filters) || {}),
+        ...Object.keys((search.totalFilters) || {}),
+      ]);
+      for (const fk of facetKeys) {
+        scopedFilters[fk] = {};
+        const allValues = new Set([
+          ...Object.keys((search.filters && search.filters[fk]) || {}),
+          ...Object.keys((search.totalFilters && search.totalFilters[fk]) || {}),
+        ]);
+        for (const v of allValues) {
+          scopedFilters[fk][v] = selectFacetCounts(search, fk, v, this.state);
+        }
+      }
+    }
+    // Defensive fallback if Pagefind returned no facet payloads at all.
+    if (Object.keys(scopedFilters).length === 0) {
+      Object.assign(scopedFilters, this.globalFilters || {});
+    }
+    return scopedFilters;
   }
 
   // --- Rendering ---
@@ -1396,6 +1526,18 @@ class SearchPage {
     return sidebar;
   }
 
+  // Puts new filter groups in the sidebar on the page. The rest of it stays:
+  // a term being typed, and the panel a phone shows it in.
+  replaceFacetGroups(data) {
+    const sidebar = this.container.querySelector('.search-sidebar');
+    if (!sidebar) return;
+    redrawFacetGroups(sidebar, () => {
+      sidebar.querySelectorAll('.facet-group').forEach(group => group.remove());
+      const end = sidebar.querySelector('.filter-panel-bottom-close');
+      this.renderFacets(data).querySelectorAll('.facet-group').forEach(group => sidebar.insertBefore(group, end));
+    });
+  }
+
   renderAdvancedFiltersToggle() {
     // Only render the toggle when the user arrived via a deep-link that
     // uses the advanced filter keys (ancestor / entidad) OR already opted
@@ -1581,11 +1723,10 @@ class SearchPage {
       const decadeBase = Math.floor(year / 10) * 10;
 
       if (!centuries.has(centuryNum)) {
-        centuries.set(centuryNum, { decades: new Map(), total: 0, years: [] });
+        centuries.set(centuryNum, { decades: new Map(), total: 0 });
       }
       const century = centuries.get(centuryNum);
       century.total += count;
-      century.years.push(yearStr);
 
       if (!century.decades.has(decadeBase)) {
         century.decades.set(decadeBase, new Map());
@@ -1612,7 +1753,6 @@ class SearchPage {
       }
 
       const isCenturyActive = df && df.level === 'century' && df.label === centuryText;
-      const existingYears = centuryData.years;
 
       const li = document.createElement('li');
       const row = document.createElement('div');
@@ -1631,7 +1771,7 @@ class SearchPage {
       checkbox.checked = isCenturyActive;
       checkbox.addEventListener('change', () => {
         this.handleDateSelect(checkbox.checked ? {
-          level: 'century', label: centuryText, years: existingYears
+          level: 'century', label: centuryText, years: centuryYears(centuryNum)
         } : null);
       });
 
@@ -1666,7 +1806,6 @@ class SearchPage {
 
       for (const [decadeBase, yearsMap] of sortedDecades) {
         const decadeLabel = this._i18n.decadeLabel.replace('{decade}', decadeBase);
-        const decadeExistingYears = Array.from(yearsMap.keys());
 
         // Drill-down: if a decade is selected, only show that decade
         if (df && df.level === 'decade' && df.label !== decadeLabel) continue;
@@ -1698,7 +1837,7 @@ class SearchPage {
         decadeCb.checked = isDecadeActive;
         decadeCb.addEventListener('change', () => {
           this.handleDateSelect(decadeCb.checked ? {
-            level: 'decade', label: decadeLabel, years: decadeExistingYears
+            level: 'decade', label: decadeLabel, years: decadeYears(decadeBase, centuryNum)
           } : null);
         });
 
@@ -2397,7 +2536,7 @@ if (typeof document !== 'undefined') {
 // this file as a classic <script>; `typeof module` is undefined there,
 // so the block is a no-op.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { normalizeDigitalStatus, makeLevelSort, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, isSearchableTerm, MIN_QUERY_TERM_LENGTH, tokenizeRawQuery, parseQueryParams, centuryLabel, centuryPivotValue };
+  module.exports = { SearchPage, normalizeDigitalStatus, makeLevelSort, selectFacetCounts, buildPivotScopedFiltersPure, PIVOT_KEYS, isSearchableTerm, MIN_QUERY_TERM_LENGTH, tokenizeRawQuery, parseQueryParams, centuryLabel, centuryPivotValue };
 }
 
-// Version: v1.8.0
+// Version: v1.8.1

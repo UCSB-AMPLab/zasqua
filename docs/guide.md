@@ -12,7 +12,7 @@
   The guide is linear. Follow the numbered legs in order; each step
   produces verified output that the next step consumes.
 
-  Version: v1.8.0
+  Version: v1.8.1
 -->
 
 # Run Your Own Instance
@@ -105,23 +105,38 @@ them from the manifest. Hugo 0.158 renamed `languageCode` to `locale`;
 an older `hugo.toml` that still sets `languageCode` builds, with a
 deprecation warning from Hugo. Without a `language`, the site is in `en-US`.
 
-The place page names a place's country from its ISO 3166-1 alpha-3
-code, using `themes/base/data/countries.yaml` (every assigned code, in
+The place page names a place's country from its ISO 3166-1 code, of three
+letters (`COL`) or two (`CO`), using `themes/base/data/countries.yaml` (every assigned code, in
 English and Spanish). To change a name, add a `place.countries.<CODE>`
-key to your i18n bundle; it takes precedence over the data file.
+key with the three-letter code to your i18n bundle; it takes precedence over the data file.
 
 **Core** (descriptions + repositories) is always required and needs no
-manifest flag. Every optional module must be explicitly enabled:
+manifest flag. The other modules are off until you enable them, except
+`iiif` and `ocr`, explained below the table:
 
 | Module | Flag | What it adds |
 |--------|------|--------------|
-| Hierarchy | `hierarchy = true` | Parent-child breadcrumb navigation and hierarchy pages |
+| Hierarchy | `hierarchy = true` | Collection tree on repository pages and on descriptions that contain others |
 | Entities | `entities = true` | Entity authority records and the entity explorer (`/entidades/`) |
 | Entities graph | `entities_graph = true` | Bipartite co-occurrence graph on entity detail pages |
 | Places | `places = true` | Geographic authority records and the place explorer (`/lugares/`) |
-| Places map | `places_map = true` | Clustered marker map on the place explorer |
+| Places map | `places_map = true` | Map in the place explorer, and on the page of each place with coordinates |
 | IIIF viewer | `iiif = true` | Deep-zoom IIIF viewer on description pages |
 | OCR full text | `ocr = true` | Full-text OCR content indexed for search |
+
+`iiif` and `ocr` can also be `"auto"`, which is the default and does the same
+as `true`: the viewer and the text are used for each description that has them.
+Set them to `false` to leave them out of the site even when the data includes
+them. With `iiif = false`, the page still gives the address of the IIIF
+manifest in its Reuse section.
+
+With `hierarchy = false`, the pages of repositories and of descriptions that
+contain others give a link to search their contents instead of the tree. The
+links to the levels above a description are always shown.
+
+`places_map` needs a MapTiler key and style (see section 7). With
+`places_map = false`, the place explorer keeps its search, filters and
+results, and a place's page keeps its coordinates.
 
 Run `zasqua validate` after editing the manifest to confirm the file is
 well-formed and that your data files match the modules you have enabled.
@@ -132,9 +147,10 @@ well-formed and that your data files match the modules you have enabled.
 
 Zasqua consumes a six-file JSON contract: `descriptions.json`,
 `repositories.json`, `entities.json`, `entity_links.json`, `places.json`,
-`place_links.json`. All six files must exist in the `exports/` directory
-of your instance, even if some are empty arrays. Three more files are
-optional: `description_links.json` (links between related descriptions),
+`place_links.json`. The first two must always exist in the `exports/`
+directory of your instance. The entity files are required when the `entities`
+module is on, and the place files when `places` is on; a file may be an empty
+array. Three more files are optional: `description_links.json` (links between related descriptions),
 `publisher.json` and `vocabulary.json`.
 
 You have two paths depending on where your data comes from.
@@ -169,6 +185,16 @@ Other importers available in the current release:
 | `zasqua import collectiveaccess <file>` | CollectiveAccess web-services JSON file |
 | `zasqua import fisqua <dir>` | Fisqua cataloguing system passthrough |
 
+An import replaces the contract files in its output folder only when the
+new ones pass the conformance check. It also removes any contract file that
+the source does not have, such as `vocabulary.json` when you import a
+spreadsheet over a Fisqua export, and names the files it removed. An EAD3
+file has no records of people or places, so that import keeps the ones your
+site already has. If the
+import fails, the files already there are not changed; if the new files fail
+the check, you can find them in `import-failed/` inside the output folder,
+where the next import deletes them.
+
 Every importer takes `--out <dir>` (staging directory, default
 `import-out/`) and `--standard <std>` (descriptive standard, default
 `isadg`). The CollectiveAccess importer also takes `--entity-prefix` and
@@ -180,7 +206,8 @@ Two flags override the default for any format: `--trusted` skips
 sanitisation, and `--sanitize` applies it (programmatically, the `trusted`
 option). Use `--sanitize` on a Fisqua export that did not come from a
 source you control, and `--trusted` on a spreadsheet whose markup you want
-kept.
+kept. The people and places your site already has are copied by the EAD3
+importer as they are, with either flag.
 
 The `zasqua-template` repository ships a small bilingual sample dataset
 in `exports/` to demonstrate a working Core + Hierarchy + Entities +
@@ -209,7 +236,7 @@ referential integrity (for example, that every `repository_code` in
 `descriptions.json` exists in `repositories.json`) is the curator's
 responsibility upstream, handled before data reaches Zasqua. The one
 exception is `description_links.json`: a warning names each code in it that
-`descriptions.json` does not have.
+`descriptions.json` does not have. A pair of a code with itself is ignored.
 
 For full JSON Schema conformance against the versioned contract schemas,
 add `--strict`:
@@ -251,11 +278,24 @@ The build runs seven stages in order:
 1. **Precompute links** — builds the entity and place link shards
 2. **Derive children** — computes `children/` hierarchy shards from
    `descriptions.json`
-3. **Install** — runs `npm ci` inside the instance directory
+3. **Install** — runs `npm ci` inside the instance directory, unless its
+   packages are already installed
 4. **Generate content** — enriches the raw JSON into Hugo-ready data files
 5. **Populate static data** — copies runtime shards into `static/data/`
 6. **Hugo** — renders all pages; output lands in `public/`
-7. **Pagefind** — builds the search index over the rendered HTML
+7. **Pagefind** — builds the search indexes from the data files of stage 4;
+   text you add only to a page or a template is not searchable
+
+A build that succeeds replaces the site an earlier one left in `public/`, so
+pages you withdrew are not published again; a build that fails leaves it as it
+was. The folders with the records written by `zasqua mets`, `zasqua eac` and
+`zasqua places` stay whole, and so do hidden files at the top of `public/`,
+such as `.git`. If you write the records to another folder inside `public/`
+with `METS_DIR`, `EAC_DIR` or `PLACES_DIR`, set the same variable when you
+build. Anything else you add to `public/` by hand is deleted: put your own
+files in `static/`, and Hugo copies them on every build. If `public` is a link
+to another folder, only the data files of people, places and relations are
+deleted from it.
 
 A successful run prints:
 
@@ -284,8 +324,19 @@ descriptive metadata) to `METS_DIR`, which defaults to `public/mets/` — so a
 single-bucket deployment runs `zasqua build` then `zasqua mets` and serves both
 together at `/mets/{reference_code}.xml`. A deployment that hosts METS on a
 separate domain sets `METS_DIR` to a staging directory outside `public/` and
-points the reuse-section link at it with `mets_base_url`. METS configuration
-lives in `hugo.toml [params]`:
+points the reuse-section link at it with `mets_base_url`.
+
+When a description's `date_certainty` is `approximate` or `uncertain`,
+`dc:date` carries the sign of the Extended Date/Time Format (EDTF, ISO
+8601-2): `1750~` is approximate and `1750?` is uncertain. An interval takes
+the sign on both dates, `1750~/1760~`. A second `dc:description` says in the
+site's language that the date is approximate or uncertain and explains the
+sign. A date written as text, such as `12 de marzo de 1750`, stays as it is
+and has only the explanation. You can change the wording with the `mets.*`
+keys of your i18n bundle. All other dates are written as they are in
+`date_expression`.
+
+METS configuration lives in `hugo.toml [params]`:
 
 - `mets_creator_name` / `mets_creator_url` — the METS CREATOR agent (default:
   the site `title`, and `about_url`/`source_url`).
@@ -294,9 +345,10 @@ lives in `hugo.toml [params]`:
 - `mets_base_url` — the public URL base for the reuse-section METS link
   (default: `/mets`, served with the site).
 
-`dc:rights` is data-driven: a repository's `image_reproduction_text` for a
-digitised item, else the record's own reproduction/access conditions, else the
-optional house default, else omitted. IIIF manifests, when a record supplies
+`dc:rights` comes from the first of these that has text: for an item with
+`has_digital`, the repository's `attribution` and then its `image_reproduction_text`; the
+record's own reproduction or access conditions; the repository's
+`catalogue_licence`; the optional house default. Otherwise it is omitted. IIIF manifests, when a record supplies
 `iiif_manifest_url`, are referenced from `<fileSec>` — the engine never
 generates IIIF.
 
@@ -454,9 +506,9 @@ directly from a GitHub Actions build job.
 - All pages are static HTML with no runtime server dependency.
 - Pagefind search runs entirely in the browser from the pre-built index
   in `public/pagefind/`.
-- If you enable the places map module (`places_map = true`), the map
-  tiles are served from a separate PMTiles source configured in
-  `zasqua.manifest.toml`.
+- The maps of places use a MapTiler style. Set `maptiler_key` and
+  `maptiler_style_id` in `hugo.toml [params]`; without them the maps cannot be
+  drawn.
 
 ---
 
@@ -718,9 +770,17 @@ before 1.6.0; that default is deprecated, and from 2.0.0 the engine loads
 no brand fonts unless you name them. The Material Symbols icon font is
 always loaded, because the templates draw their icons with it.
 
-For a hero image, add a `static/img/hero.jpg` file to your theme
-directory. If no hero image is present, the base theme renders the hero
-area in the `--color-primary-dark` tone.
+For a hero image, add the file to your theme directory, for example as
+`static/img/hero.jpg`, and name it in your theme's CSS:
+
+```css
+.hero {
+  background-image: url('/img/hero.jpg');
+  background-size: cover;
+}
+```
+
+Without it, the hero area has the `--color-primary-dark` tone.
 
 ### Colophon
 

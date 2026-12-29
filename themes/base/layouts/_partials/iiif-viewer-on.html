@@ -1,0 +1,9 @@
+{{/*
+  Whether a description page has the IIIF viewer: the record has a manifest
+  address and `iiif` is not false in zasqua.manifest.toml. "auto", true and a
+  manifest without the key all show it.
+
+  Usage: {{ if partial "iiif-viewer-on.html" . }}
+*/}}
+{{- return and .Params.iiif_manifest_url (ne hugo.Data.manifest.modules.iiif false) -}}
+{{/* Version: v1.8.1 */}}

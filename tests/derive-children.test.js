@@ -40,7 +40,7 @@
  * Tests operate entirely on synthetic in-memory arrays — no file I/O,
  * no full corpus, no real exports/ directory required.
  *
- * @version v1.6.0
+ * @version v1.8.1
  */
 
 import { describe, it, expect } from 'vitest';
@@ -117,6 +117,29 @@ describe('deriveChildren — shard grouping', () => {
 // ---------------------------------------------------------------------------
 // Behavior 2: Field set and order (the shard contract)
 // ---------------------------------------------------------------------------
+
+describe('deriveChildren — child_count', () => {
+  it('counts the children when the export gives no count, so the tree opens every level', () => {
+    const { shards } = deriveChildren([
+      makeDesc({ id: 1, reference_code: 'f' }),
+      makeDesc({ id: 2, reference_code: 's', parent_id: 1, child_count: undefined }),
+      makeDesc({ id: 3, reference_code: 'i1', parent_reference_code: 's' }),
+      makeDesc({ id: 4, reference_code: 'i2', parent_id: 2 }),
+    ]);
+    const child = [...shards.values()].flatMap(s => s.results).find(c => c.reference_code === 's');
+    expect(child.child_count).toBe(2);
+  });
+
+  it('keeps the count the export gives', () => {
+    const { shards } = deriveChildren([
+      makeDesc({ id: 1, reference_code: 'f' }),
+      makeDesc({ id: 2, reference_code: 's', parent_id: 1, child_count: 7 }),
+      makeDesc({ id: 3, reference_code: 'i1', parent_id: 2 }),
+    ]);
+    const child = [...shards.values()].flatMap(s => s.results).find(c => c.reference_code === 's');
+    expect(child.child_count).toBe(7);
+  });
+});
 
 describe('deriveChildren — field set and order', () => {
   it('each child has exactly 9 contract fields in the fixed order', () => {
@@ -389,6 +412,15 @@ describe('deriveChildren — parent_reference_code fallback', () => {
     expect(shards.has(1)).toBe(false);
   });
 
+  it('uses parent_reference_code when no record has the parent_id', () => {
+    const { shards, warnings } = deriveChildren([
+      { id: 1, reference_code: 'f1', title: 'F', description_level: 'fonds' },
+      { id: 2, reference_code: 'f1-1', title: 'S', description_level: 'series', parent_id: '1', parent_reference_code: 'f1' },
+    ]);
+    expect(shards.get(1).results.map(c => c.reference_code)).toEqual(['f1-1']);
+    expect(warnings).toEqual([]);
+  });
+
   it('warns and skips when parent_reference_code resolves to nothing', () => {
     const descs = [
       makeDesc({ id: 1, parent_id: null, reference_code: 'co-ahr-t001' }),
@@ -449,4 +481,4 @@ describe('deriveChildren — local_identifier', () => {
   });
 });
 
-// Version: v1.6.0
+// Version: v1.8.1

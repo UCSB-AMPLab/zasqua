@@ -51,7 +51,7 @@
  * cards use, document-relations.js, relation-paths.js and
  * relation-panel.js.
  *
- * @version v1.8.0
+ * @version v1.8.1
  */
 
 // Render-time vocabulary read from data attributes on #entity-intro
@@ -384,13 +384,16 @@ document.addEventListener('DOMContentLoaded', async function() {
   // Fetch the entity-links shard + doc-entities sidecar in parallel.
   // The sidecar is optional (graph still renders without it; every doc
   // node just falls back to hollow), so a fetch failure on the sidecar
-  // is non-fatal. The entity-links shard is mandatory.
+  // is non-fatal, and it is not fetched when the template leaves the graph
+  // out because the entities_graph module is off. The entity-links shard is
+  // mandatory.
+  var hasGraph = !!document.getElementById('entity-graph-frame');
   var linksPromise = fetch('/data/entity-links/' + entityCode + '.json')
     .then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     });
-  var docEntitiesPromise = fetch('/data/doc-entities/' + entityCode + '.json')
+  var docEntitiesPromise = !hasGraph ? {} : fetch('/data/doc-entities/' + entityCode + '.json')
     .then(function (res) { return res.ok ? res.json() : {}; })
     .catch(function () { return {}; });
   try {
@@ -400,6 +403,13 @@ document.addEventListener('DOMContentLoaded', async function() {
   } catch (err) {
     console.error('[entity] Failed to load shard:', err);
     timelineEl.innerHTML = '<p class="text-stone-500 text-sm">' + escapeHtml(_entityI18n.shardError || '') + '</p>';
+    return;
+  }
+
+  if (!links.length) {
+    timelineEl.innerHTML = '<p class="text-stone-500 text-sm">' + escapeHtml(_entityI18n.noLinkedDescriptions || '') + '</p>';
+    var viewToggle = document.getElementById('entity-view-toggle');
+    if (viewToggle) viewToggle.style.display = 'none';
     return;
   }
 
@@ -415,11 +425,18 @@ document.addEventListener('DOMContentLoaded', async function() {
   wireToggleButtons();
 
   // Auto-switch to graph if ?vista=red
-  if (new URLSearchParams(window.location.search).get('vista') === 'red') {
+  if (hasGraph && new URLSearchParams(window.location.search).get('vista') === 'red') {
     setTimeout(function() { switchView('graph'); }, 0);
   }
 
   // --- Intro sentence with view links ---
+
+  // intro-views:start
+  // The views the sentence links to, in order
+  function introViews(withGraph) {
+    return withGraph ? ['timeline', 'graph'] : ['timeline'];
+  }
+  // intro-views:end
 
   function buildIntro(allLinks) {
     var introEl = document.getElementById('entity-intro');
@@ -438,25 +455,18 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     introEl.innerHTML = text;
 
-    // "una línea de tiempo" link
-    var tlLink = document.createElement('button');
-    tlLink.type = 'button';
-    tlLink.className = 'entity-view-link active';
-    tlLink.textContent = _entityI18n.viewTimeline || '';
-    tlLink.dataset.view = 'timeline';
-    tlLink.addEventListener('click', function() { switchView('timeline'); });
-    introEl.appendChild(tlLink);
-
-    introEl.appendChild(document.createTextNode(', '));
-
-    // "una red" link
-    var graphLink = document.createElement('button');
-    graphLink.type = 'button';
-    graphLink.className = 'entity-view-link';
-    graphLink.textContent = _entityI18n.viewGraph || '';
-    graphLink.dataset.view = 'graph';
-    graphLink.addEventListener('click', function() { switchView('graph'); });
-    introEl.appendChild(graphLink);
+    // "una línea de tiempo" and "una red" links
+    var viewText = { timeline: _entityI18n.viewTimeline, graph: _entityI18n.viewGraph };
+    introViews(hasGraph).forEach(function(view, i) {
+      if (i) introEl.appendChild(document.createTextNode(', '));
+      var link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'entity-view-link' + (view === currentView ? ' active' : '');
+      link.textContent = viewText[view] || '';
+      link.dataset.view = view;
+      link.addEventListener('click', function() { switchView(view); });
+      introEl.appendChild(link);
+    });
 
     introEl.appendChild(document.createTextNode(_entityI18n.sep || ''));
 
@@ -809,11 +819,19 @@ document.addEventListener('DOMContentLoaded', async function() {
       color: entityColors[mappedType] || entityColors.person
     });
 
-    // Document nodes from this entity's links
+    // Document nodes from this entity's links. A document's title and date
+    // come from any of its links, as on its timeline card.
+    var linksByDocument = new Map();
+    allLinks.forEach(function (l) {
+      if (!linksByDocument.has(l.reference_code)) linksByDocument.set(l.reference_code, []);
+      linksByDocument.get(l.reference_code).push(l);
+    });
     for (var i = 0; i < filtered.length; i++) {
       var link = filtered[i];
       if (!graphNodes.has(link.reference_code)) {
-        graphNodes.set(link.reference_code, documentNode(link));
+        var shown = cardDescription(linksByDocument.get(link.reference_code));
+        shown.role = link.role;
+        graphNodes.set(link.reference_code, documentNode(shown));
         graphEdges.push({ source: entityCode, target: link.reference_code, role: link.role });
       }
       var docNode = graphNodes.get(link.reference_code);
@@ -1616,4 +1634,4 @@ function escapeHtml(str) {
             .replace(/"/g, '&quot;');
 }
 
-// Version: v1.8.0
+// Version: v1.8.1
