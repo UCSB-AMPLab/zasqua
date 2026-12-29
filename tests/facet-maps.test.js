@@ -32,7 +32,7 @@ const SEARCH = JSON.parse(
 describe('scopedFacetsFromEntities (entity-explorer.js)', () => {
   it('counts type and function codes that are inherited names', () => {
     const facets = entityExplorer.scopedFacetsFromEntities([
-      { entity_type: '__proto__', primary_function: 'constructor', date_earliest: '1701', date_latest: '1702' },
+      { entity_type: '__proto__', primary_function: 'constructor', date_earliest: '1701', date_latest: '1702', year: '1701' },
       { entity_type: '__proto__', primary_function: 'constructor' },
       { entity_type: 'person' },
     ]);
@@ -40,9 +40,9 @@ describe('scopedFacetsFromEntities (entity-explorer.js)', () => {
     expect(facets.entity_type.__proto__).toBe(2);
     expect(facets.primary_function.constructor).toBe(2);
     expect(facets.entity_type.constructor).toBeUndefined();
-    expect(facets.year).toEqual(Object.assign(Object.create(null), { 1701: 1, 1702: 1 }));
-    expect(facets.century['18']).toBe(1);
-    expect(facets.decade['1700']).toBe(1);
+    // By the year it begins, as the graph filters it
+    expect(facets.year).toEqual(Object.assign(Object.create(null), { 1701: 1 }));
+    expect([facets.century, facets.decade].map(Object.keys)).toEqual([[], []]);
   });
 });
 

@@ -86,7 +86,6 @@
     graph.applyFilters(filters);
   };
 
-  sidebar._visibleCodeSource = function() { return graph.getVisibleEntityCodes(); };
   sidebar._visibleEntitiesSource = function() { return graph.getVisibleEntities(); };
 
   var viewportToggle = document.getElementById('viewport-filter-toggle');
@@ -150,12 +149,24 @@
   sidebar.init();
 
   if (graph.graphInstance && typeof graph.graphInstance.onZoom === 'function') {
-    graph.graphInstance.onZoom(function() {
-      graph.updateTooltipPosition && graph.updateTooltipPosition();
+    // The list is made again when the entities in view are others: the view
+    // has moved, or they have. Every search redraws the graph, which calls
+    // this too, so making it again each time would never end.
+    var refresh = function() {
       if (!sidebar.viewportFilter) return;
       clearTimeout(rerunDebounced);
-      rerunDebounced = setTimeout(function() { sidebar.search(); }, 250);
+      rerunDebounced = setTimeout(function() {
+        var inView = graph.getVisibleEntities().map(function(e) { return e.entity_code; }).sort().join();
+        if (!sidebar.viewportFilter || inView === sidebar.inView) return;
+        sidebar.state.page = 1;
+        sidebar.search();
+      }, 250);
+    };
+    graph.graphInstance.onZoom(function() {
+      graph.updateTooltipPosition && graph.updateTooltipPosition();
+      refresh();
     });
+    if (graph.graphInstance.onEngineStop) graph.graphInstance.onEngineStop(refresh);
   }
 })();
 

@@ -150,8 +150,9 @@ function ownCount(group, value) {
 // Facet counts for the entities in the graph viewport, as
 // { entity_type, primary_function, year, century, decade } maps of
 // value → count. Every map has no prototype, so a value such as
-// "__proto__" is counted like any other. An entity's lifespan (under 200
-// years) adds it once to each year, century and decade it covers.
+// "__proto__" is counted like any other. The year is the one an entity's
+// dates begin in, by which the graph filters. Centuries and decades are
+// left empty: the tree of dates then adds up their years.
 function scopedFacetsFromEntities(visible) {
   const scopedFacets = {
     entity_type: Object.create(null),
@@ -167,26 +168,7 @@ function scopedFacetsFromEntities(visible) {
     if (e.primary_function) {
       scopedFacets.primary_function[e.primary_function] = (scopedFacets.primary_function[e.primary_function] || 0) + 1;
     }
-    const yEarly = parseInt(e.date_earliest, 10);
-    const yLate = parseInt(e.date_latest, 10);
-    if (!Number.isNaN(yEarly) && !Number.isNaN(yLate) && yEarly <= yLate && yLate - yEarly < 200) {
-      const seenCenturies = new Set();
-      const seenDecades = new Set();
-      for (let y = yEarly; y <= yLate; y++) {
-        const ys = String(y);
-        scopedFacets.year[ys] = (scopedFacets.year[ys] || 0) + 1;
-        const c = String(Math.floor((y - 1) / 100) + 1);
-        const d = String(Math.floor(y / 10) * 10);
-        if (!seenCenturies.has(c)) {
-          seenCenturies.add(c);
-          scopedFacets.century[c] = (scopedFacets.century[c] || 0) + 1;
-        }
-        if (!seenDecades.has(d)) {
-          seenDecades.add(d);
-          scopedFacets.decade[d] = (scopedFacets.decade[d] || 0) + 1;
-        }
-      }
-    }
+    if (e.year) scopedFacets.year[e.year] = (scopedFacets.year[e.year] || 0) + 1;
   }
   return scopedFacets;
 }
@@ -610,12 +592,9 @@ class EntityExplorer {
     // the in-memory graph nodes whose data is currently visible in the
     // canvas viewport. We bypass Pagefind because an unfiltered query on
     // the 92k entity index would block the WASM thread for tens of
-    // seconds. The host wires _visibleEntitiesSource (and the
-    // lower-level _visibleCodeSource for post-filtering with other
-    // facets) so the explorer doesn't need a direct reference to the
-    // graph instance.
+    // seconds. The host wires _visibleEntitiesSource so the explorer
+    // doesn't need a direct reference to the graph instance.
     this.viewportFilter = false;
-    this._visibleCodeSource = null;
     this._visibleEntitiesSource = null;
 
     // Callback hooks — set by wiring script in themes/base/layouts/entidades/list.html
@@ -721,6 +700,58 @@ class EntityExplorer {
     this.search();
   }
 
+  // A search with too many results to list, which can take over ten seconds.
+  // Pagefind answers in order, those nobody waits for included, so these go
+  // to a copy of it with a worker of its own, where they hold back no other
+  // search. Here too they go one by one: one overtaken before its turn is
+  // left out, and gives null.
+  searchMany(query, options, current) {
+    const search = (this._manyDone || Promise.resolve()).then(async () => {
+      const pagefind = current() && await this.pagefindForMany();
+      if (!current()) return null;
+      try {
+        return await pagefind.search(query, options);
+      } catch (e) {
+        if (pagefind === this.pagefind) throw e;
+        console.warn('The second copy of Pagefind failed:', e);
+        this._pagefindForMany = null;
+        if (pagefind.destroy) pagefind.destroy().catch(() => {});
+        return current() ? this.pagefind.search(query, options) : null;
+      }
+    });
+    this._manyDone = search.catch(() => {});
+    return search;
+  }
+
+  // The module gives one worker for each address it is loaded from, so the
+  // address of a copy loaded after another failed is new. Its
+  // filters are loaded first, since a search counts only those that are.
+  pagefindForMany() {
+    if (!this._pagefindForMany) {
+      this._manyLoads = (this._manyLoads || 0) + 1;
+      this._pagefindForMany = import(`/pagefind-entities/pagefind.js?many=${this._manyLoads}`)
+        .then(async pagefind => {
+          await pagefind.options({ basePath: '/pagefind-entities/' });
+          await pagefind.init();
+          // Pagefind leaves out a filter it could not load, without an
+          // error, and a search for one of its values then finds nothing
+          const loaded = await pagefind.filters();
+          const missing = Object.keys(await this.warmFilters()).filter(key => !(key in loaded));
+          if (missing.length) {
+            pagefind.destroy();
+            throw new Error('Filters not loaded: ' + missing.join(', '));
+          }
+          return pagefind;
+        })
+        .catch(e => {
+          console.warn('Could not load a second copy of Pagefind:', e);
+          this._pagefindForMany = null;
+          return this.pagefind;
+        });
+    }
+    return this._pagefindForMany;
+  }
+
   // Loads the data of every filter, once; a failed load can be tried again.
   // Until it is in, the counts of a search cover only the filters it used.
   warmFilters() {
@@ -757,8 +788,8 @@ class EntityExplorer {
   parseUrlParams() {
     const params = new URLSearchParams(window.location.search);
     this.state.q = params.get('q') || '';
-    this.state.entity_type = params.getAll('tipo');
-    this.state.primary_function = params.getAll('funcion');
+    this.state.entity_type = [...new Set(params.getAll('tipo'))];
+    this.state.primary_function = [...new Set(params.getAll('funcion'))];
     this.state.sort = params.get('orden') || '';
     this.state.page = parseInt(params.get('pagina'), 10) || 1;
 
@@ -855,6 +886,13 @@ class EntityExplorer {
     if (!current()) return;
 
     try {
+      // On a page opened from a link with filters, their counts say whether
+      // there are too many results
+      if (!this.state.q && !isPreSearch && !this.viewportFilter && !this.globalFilters) {
+        await this.warmFilters().catch(() => { /* Pagefind then searches without them */ });
+        if (!current()) return;
+      }
+
       if (isPreSearch) {
         // Reset left-sidebar facets to global counts — the user has cleared
         // all filters, so other options should reappear at their full counts.
@@ -881,26 +919,21 @@ class EntityExplorer {
 
       // Filter-only with too many results: skip the slow Pagefind scan
       // and show the same warning prompt as description-search.
-      // Viewport-only mode bypasses Pagefind entirely (synthesises hits
-      // from in-memory graph nodes), so the threshold doesn't apply there.
-      const onlyViewportActive = this.viewportFilter
-        && this.state.entity_type.length === 0
-        && this.state.primary_function.length === 0
-        && this.state.dateFilter === null;
-      if (!this.state.q && hasActiveFilters && !this.skipBrowsePrompt && !onlyViewportActive) {
+      // The threshold doesn't apply with the viewport filter, which leaves
+      // the entities visible in the graph, never too many to list.
+      if (!this.state.q && hasActiveFilters && !this.skipBrowsePrompt && !this.viewportFilter) {
         const estimated = this.estimateFilterCount();
         if (estimated > 10000) {
           // When the pivot / triple sidecars are loaded AND the current
           // active-dimension count is 1 or 2, render the SIDEBAR from
           // pre-computed cross-facet intersection counts immediately —
-          // no WASM wait. The MAIN-PANE total is DEFERRED until the
-          // Pagefind overload search resolves, so the sidebar and
-          // main-pane can never contradict each other. No placeholder /
-          // approximate / derived total is displayed while Pagefind is
-          // in flight: summing pivot values for a main-pane total is
-          // infeasible for multi-value filter fields (records can carry
-          // multiple values per entity), so we show a pending state in
-          // the main pane instead.
+          // no WASM wait. With only the type or only the function in use
+          // the total is exact, since an entity has one of each at most.
+          // With both, the estimate is an upper limit, and the pivots
+          // count a date by every century an entity lived in, not by the
+          // year it begins: the main pane then shows a pending state until
+          // the Pagefind overload search resolves, so it cannot contradict
+          // the sidebar.
 
           // Shared pfOverload construction — both branches pass the
           // same Pagefind arguments so they stay observationally
@@ -916,19 +949,21 @@ class EntityExplorer {
           const pivotScoped = this.buildPivotScopedFilters();
           if (pivotScoped) {
             // Pivot-scoped branch: sidebar paints synchronously from
-            // pivots/triples; main-pane shows overload-pending with
-            // total: null so the two panes cannot contradict.
+            // pivots/triples; main-pane shows the total when it is
+            // known, and overload-pending with total: null otherwise.
+            const inUse = ['entity_type', 'primary_function'].filter(key => this.state[key].length);
+            const known = inUse.length === 1 && !this.state.dateFilter && !!(this.globalFilters || {})[inUse[0]];
             const sidebarEl = document.getElementById('sidebar-facets');
             if (sidebarEl) this.renderSidebarFacets(sidebarEl, pivotScoped);
             this.renderSearchResults({
               hits: [],
               filters: pivotScoped,
-              total: null,
+              total: known ? estimated : null,
               page: 1,
               total_pages: 0,
               query: '',
               browsePrompt: true,
-              browsePromptMode: 'overload-pending'
+              browsePromptMode: known ? 'overload' : 'overload-pending'
             });
             // Fire-and-forget Pagefind overload. When it lands, re-
             // render sidebar AND main-pane with authoritative
@@ -936,9 +971,7 @@ class EntityExplorer {
             // browsePromptMode: 'overload'. On .catch, leave the
             // pivot-scoped sidebar in place and keep the main-pane in
             // pending state; the user's next action recovers.
-            this.pagefind.search(this.state.q || null, {
-              filters: pfOverloadArg
-            }).then(overloadSearch => {
+            this.searchMany(null, { filters: pfOverloadArg }, current).then(overloadSearch => {
               if (!current()) return;
               const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
               const el = document.getElementById('sidebar-facets');
@@ -965,9 +998,7 @@ class EntityExplorer {
           // absent, 0 or 3+ active pivot dims). Await Pagefind, then
           // render sidebar + main-pane together from the authoritative
           // overloadSearch result.
-          const overloadSearch = await this.pagefind.search(this.state.q || null, {
-            filters: pfOverloadArg
-          });
+          const overloadSearch = await this.searchMany(null, { filters: pfOverloadArg }, current);
           if (!current()) return;
           const scopedOverloadFilters = this._buildScopedFacetCounts(overloadSearch);
           const sidebarEl = document.getElementById('sidebar-facets');
@@ -1020,21 +1051,20 @@ class EntityExplorer {
       const [sortField, sortDir] = effectiveSort.split(':');
       const pfSort = { [sortField]: sortDir };
 
-      // Viewport-only fast path: when the user has no other filters active
-      // and the viewport toggle is on, render result cards directly from
-      // the in-memory graph node data instead of going through Pagefind. A
-      // null/null Pagefind search on the 92k entity index blocks the WASM
-      // thread for tens of seconds; the visible viewport is at most ~100
-      // entities, so we just synthesise hit objects from getVisibleEntities.
-      const viewportOnly = this.viewportFilter && Object.keys(pfFilters).length === 0 && !this.state.q;
+      // With the viewport filter, the list is what the graph shows, taken
+      // from its nodes. The graph has applied the other filters to them
+      // (onFilterChanged above), so nothing is searched.
       const query = this.state.q || null;
       const filterArg = Object.keys(pfFilters).length ? pfFilters : undefined;
       let search;
       let allResults;
-      if (viewportOnly) {
+      if (this.viewportFilter) {
         const visible = (typeof this._visibleEntitiesSource === 'function')
           ? (this._visibleEntitiesSource() || [])
           : [];
+        // Those in view can have become fewer than the page needs
+        this.state.page = Math.min(this.state.page, Math.ceil(visible.length / this.perPage) || 1);
+        this.inView = visible.map(e => e.entity_code).sort().join();
         // Sort client-side per current sort selection (default count desc).
         const sortKey = (this.state.sort || 'count:desc').split(':');
         visible.sort((a, b) => {
@@ -1042,10 +1072,10 @@ class EntityExplorer {
             return this._coll.compare(a.label || '', b.label || '') * (sortKey[1] === 'desc' ? -1 : 1);
           }
           if (sortKey[0] === 'date') {
-            return ((a.date_earliest || '') < (b.date_earliest || '') ? -1 : 1) * (sortKey[1] === 'desc' ? -1 : 1);
+            const from = [a, b].map(e => parseInt(e.date_earliest, 10) || 0);
+            return (from[0] - from[1] || (a.date_earliest || '').localeCompare(b.date_earliest || '')) * (sortKey[1] === 'desc' ? -1 : 1);
           }
-          // count:desc default
-          return (b.linked_count || 0) - (a.linked_count || 0);
+          return ((b.linked_count || 0) - (a.linked_count || 0)) * (sortKey[1] === 'asc' ? -1 : 1);
         });
         // Synthesise Pagefind-style hit objects so renderResultCard works.
         allResults = visible.map(e => ({
@@ -1055,6 +1085,7 @@ class EntityExplorer {
             meta: {
               title: e.label,
               entity_type: e.entity_type,
+              primary_function: e.primary_function || '',
               linked_count: String(e.linked_count || 0),
               date_earliest: e.date_earliest || '',
               date_latest: e.date_latest || '',
@@ -1066,22 +1097,14 @@ class EntityExplorer {
         // left sidebar facets narrow to reflect what's actually in the
         // graph viewport (and empty facet groups disappear).
         const scopedFacets = scopedFacetsFromEntities(visible);
-        search = { results: allResults, filters: scopedFacets };
+        search = { results: allResults, filters: scopedFacets, totalFilters: scopedFacets };
       } else {
-        search = await this.pagefind.search(query, {
-          filters: filterArg,
-          sort: pfSort
-        });
+        const options = { filters: filterArg, sort: pfSort };
+        search = !query && this.estimateFilterCount() > 10000
+          ? await this.searchMany(query, options, current)
+          : await this.pagefind.search(query, options);
         if (!current()) return;
         allResults = search.results;
-        // Combine viewport with other filters: post-filter by visible code set.
-        if (this.viewportFilter && typeof this._visibleCodeSource === 'function') {
-          const visibleCodes = this._visibleCodeSource() || new Set();
-          allResults = search.results.filter(r => {
-            const m = (r.url || '').match(/\/(ne-[^/]+)\//);
-            return m && visibleCodes.has(m[1]);
-          });
-        }
       }
 
       const total = allResults.length;
@@ -1111,7 +1134,7 @@ class EntityExplorer {
         query: this.state.q
       });
 
-      if (!viewportOnly && !this.hasAllCounts(search)) {
+      if (!this.viewportFilter && !this.hasAllCounts(search)) {
         this.recountFacets(query, filterArg, search, current, counts => {
           const el = document.getElementById('sidebar-facets');
           if (el) redrawFacetGroups(el, () => this.renderSidebarFacets(el, counts, false));
@@ -1206,7 +1229,8 @@ class EntityExplorer {
     //   overload         → filter-only with too many results to scan via Pagefind
     //   overload-pending → pivot-scoped sidebar rendered; main-pane total
     //                      awaiting Pagefind overload .then() resolution.
-    //                      The pending state carries NO numeric total — we
+    //                      Used with a date or with two filters, whose
+    //                      total is not known before. It carries no number — we
     //                      render "Calculando total\u2026" instead so
     //                      the sidebar and main-pane cannot contradict
     //                      each other during the in-flight window.
@@ -1276,7 +1300,8 @@ class EntityExplorer {
         const gen = this._allGen = this._searchGen = (this._searchGen || 0) + 1;
         await new Promise(r => setTimeout(r, 0));
         try {
-          const search = await this.pagefind.search(null);
+          const search = await this.searchMany(null, {}, () => gen === this._searchGen);
+          if (!search) return;
           const total = search.results.length;
           const totalPages = Math.ceil(total / this.perPage);
           const pageResults = search.results.slice(0, this.perPage);

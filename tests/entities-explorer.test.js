@@ -10,6 +10,8 @@
  *   - the function and the date leave in the graph the entities they leave
  *     in the list;
  *   - a search overtaken by a later one renders nothing;
+ *   - the total of a type or a function is shown at once, and a search with
+ *     too many results to list holds back no other;
  *   - a node hidden by the filters has no area for the pointer;
  *   - a decade in the address is the same decade when read again;
  *   - the address keeps the entity in the graph when a filter changes, and
@@ -26,7 +28,7 @@
  * Version: v1.8.1
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { buildSmokeInstance, readPage, BUILD_TIMEOUT_MS } from './helpers/smoke-build.js';
@@ -44,7 +46,7 @@ function sidebar(address, state) {
   const self = Object.create(EntityExplorer.prototype);
   const received = [];
   Object.assign(self, {
-    pagefind: { search: async () => ({ results: [] }) },
+    pagefind: { search: async () => ({ results: [] }), filters: async () => ({}) },
     state: { q: '', entity_type: [], primary_function: [], sort: '', page: 1, dateFilter: null, ...state },
     onFilterChanged: f => received.push([[...f.entityTypes], f.searchQuery]),
     getTotalEntityCount: () => 0,
@@ -116,6 +118,17 @@ describe('the function and the date', () => {
     expect(await drawn({})).toHaveLength(7);
   });
 
+  it('leave out of the list an entity drawn only for a picked relation', () => {
+    const { g } = graph();
+    g._getViewportBounds = () => ({ minX: -9, maxX: 9, minY: -9, maxY: 9 });
+    for (const [id, entity_type] of [['ne-1', 'person'], ['ne-2', 'family']]) g.graphNodes.set(id, { id, type: 'entity', entity_type, x: 0, y: 0 });
+    g.entityMeta.set('ne-1', { date_earliest: '1655-01-01', date_latest: '1712-12-31' });
+    g.selection = { picked: true, people: new Set(['ne-1', 'ne-2']), docs: new Set() };
+    g.applyFilters({ entityTypes: new Set(['person']) });
+    expect(g.graphNodes.get('ne-2')._visible).toBe(true);
+    expect(g.getVisibleEntities().map(e => [e.entity_code, e.date_earliest, e.date_latest])).toEqual([['ne-1', '1655-01-01', '1712-12-31']]);
+  });
+
   it('read a year written as a number, before 1000 too', async () => {
     const { g } = graph();
     g.entityIndexMap = new Map([['ne-9', { entity_code: 'ne-9', date_earliest: 987 }], ['ne-8', { entity_code: 'ne-8' }], ['ne-7', { entity_code: 'ne-7', date_earliest: '987' }]]);
@@ -128,7 +141,7 @@ describe('the function and the date', () => {
 describe('a search overtaken by a later one', () => {
   it('renders nothing, whether listed or too many to list', async () => {
     for (const estimate of [20000, 5]) {
-      const { self } = sidebar('', { entity_type: ['person'] });
+      const { self } = sidebar('', { entity_type: ['person'], primary_function: ['Escribano'] });
       const rendered = [];
       let answer;
       self.estimateFilterCount = () => estimate;
@@ -137,6 +150,7 @@ describe('a search overtaken by a later one', () => {
       const first = self.search();
       await new Promise(r => setTimeout(r, 5));
       self.state.entity_type = [];
+      self.state.primary_function = [];
       await self.search();
       answer({ results: [] });
       await first;
@@ -145,6 +159,119 @@ describe('a search overtaken by a later one', () => {
       expect(rendered).not.toContain('overload');
       expect(rendered).not.toContain('list');
     }
+  });
+});
+
+describe('a filter with too many results to list', () => {
+  const wait = () => new Promise(r => setTimeout(r, 5));
+  // `many` answers when told to; the other copy of Pagefind at once
+  function explorer(state) {
+    const { self } = sidebar('', state);
+    delete self.estimateFilterCount;
+    self.warmFilters = async () => self.globalFilters;
+    self.globalFilters = { entity_type: { person: 77000, family: 4 }, primary_function: { Escribano: 12000, Alcalde: 200 } };
+    const asked = [], answers = [], rendered = [];
+    self._pagefindForMany = Promise.resolve({
+      search: (q, o) => { asked.push(Object.keys(o.filters || {}).join()); return new Promise(r => answers.push(n => r({ results: Array(n).fill({}) }))); },
+    });
+    self.renderSearchResults = d => rendered.push([d.browsePromptMode || 'list', d.total]);
+    self.perPage = 20;
+    self.hasAllCounts = () => true;
+    return { self, asked, answers, rendered };
+  }
+
+  it('shows the total of a type before Pagefind answers', async () => {
+    const { self, answers, rendered } = explorer({ entity_type: ['person'] });
+    await self.search();
+    expect(rendered).toEqual([['overload', 77000]]);
+    await wait();
+    answers[0](77000);
+    await wait();
+    expect(rendered).toEqual([['overload', 77000], ['overload', 77000]]);
+  });
+
+  it('waits for the total of a date', async () => {
+    const { self, rendered } = explorer({ dateFilter: { level: 'century', label: 'XIX', years: ['1801', '1802'] } });
+    self.globalFilters.year = { 1801: 9000, 1802: 9000 };
+    await self.search();
+    expect(rendered).toEqual([['overload-pending', null]]);
+  });
+
+  it('lists what the graph shows under its filter, without a search', async () => {
+    const { self, asked } = explorer({ entity_type: ['person'] });
+    const drawn = [];
+    self.renderSearchResults = d => drawn.push([d.total, d.hits.map(h => h.meta.title), d.filters.entity_type]);
+    self._buildScopedFacetCounts = Object.getPrototypeOf(self)._buildScopedFacetCounts;
+    self.viewportFilter = true;
+    self._visibleEntitiesSource = () => [{ entity_code: 'ne-2', label: 'B', entity_type: 'person', primary_function: 'Alcalde' }];
+    self.pagefind.search = () => { throw new Error('searched'); };
+    await self.search();
+    await wait();
+    self.state.page = 2;
+    await self.search();
+    expect(drawn.map(d => d.slice(0, 2))).toEqual([[1, ['B']], [1, ['B']]]);
+    expect(asked).toEqual([]);
+  });
+
+  it('is recognised on a page opened from a link', async () => {
+    const { self, rendered } = explorer({ entity_type: ['person'] });
+    const filters = self.globalFilters;
+    self.globalFilters = null;
+    self.warmFilters = async () => { self.globalFilters = filters; return filters; };
+    self.pagefind.search = () => { throw new Error('searched in the first copy'); };
+    await self.search();
+    expect(rendered).toEqual([['overload', 77000]]);
+  });
+
+  it('waits for the total of two', async () => {
+    const { self, answers, rendered } = explorer({ entity_type: ['person'], primary_function: ['Escribano'] });
+    await self.search();
+    await wait();
+    answers[0](11500);
+    await wait();
+    expect(rendered).toEqual([['overload-pending', null], ['overload', 11500]]);
+  });
+
+  it('holds back no later filter', async () => {
+    const { self, rendered } = explorer({ entity_type: ['person'] });
+    await self.search();
+    await wait();
+    self.state = { ...self.state, entity_type: [], primary_function: ['Alcalde'] };
+    await self.search();
+    expect(rendered[rendered.length - 1]).toEqual(['list', 0]);
+  });
+
+  it('is not searched when another has overtaken it before its turn', async () => {
+    const { self, asked, answers } = explorer({ entity_type: ['person'] });
+    await self.search();
+    await wait();
+    self.state = { ...self.state, primary_function: ['Escribano'] };
+    await self.search();
+    self.state = { ...self.state, entity_type: [] };
+    await self.search();
+    expect(asked).toEqual(['entity_type']);
+    answers[0](77000);
+    await wait();
+    expect(asked).toEqual(['entity_type', 'primary_function']);
+  });
+
+  it('is searched in the first copy when the second fails, which is then loaded again', async () => {
+    const { self } = explorer({ entity_type: ['person'] });
+    self._pagefindForMany = Promise.resolve({ search: async () => { throw new Error('worker lost'); } });
+    self.pagefind.search = async () => ({ results: [{}] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await self.searchMany(null, {}, () => true)).results).toHaveLength(1);
+    expect(self._pagefindForMany).toBe(null);
+    warn.mockRestore();
+  });
+
+  it('is still searched when the second copy cannot be loaded', async () => {
+    const { self } = sidebar('', {});
+    self.pagefind.search = async () => ({ results: [{}, {}] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await self.searchMany(null, {}, () => true)).results).toHaveLength(2);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 
@@ -223,11 +350,23 @@ describe('Back to the page as it was opened', () => {
     let toggle = null;
     toggle = el();
     let g, s;
-    class Graph { constructor() { g = this; } init() {} }
-    class Sidebar { constructor() { s = this; this.viewportFilter = false; this.state = {}; this.searches = 0; } init() {} search() { this.searches++; } clearFocalCard() {} }
+    let zoomed, inView = ['ne-1', 'ne-2'];
+    class Graph { constructor() { g = this; this.graphInstance = { onZoom: f => { zoomed = f; } }; } init() {} getVisibleEntities() { return inView.map(entity_code => ({ entity_code })); } }
+    class Sidebar { constructor() { s = this; this.viewportFilter = false; this.state = {}; this.searches = 0; } init() {} search() { this.searches++; this.inView = inView.slice().sort().join(); } clearFocalCard() {} }
     new Function('document', 'location', 'InfiniteBipartiteExplorer', 'EntityExplorer', read('entidades-wiring.js'))(
       { getElementById: id => (id === 'viewport-filter-toggle' ? toggle : null) }, { search: '' }, Graph, Sidebar);
     toggle.on.click();
+    // The graph is redrawn by every search, and the list is made again
+    // only when other entities are in view
+    vi.useFakeTimers();
+    const before = s.searches;
+    const afterRedraw = () => { zoomed(); vi.advanceTimersByTime(1000); return s.searches - before; };
+    s.state.page = 2;
+    expect([afterRedraw(), s.state.page]).toEqual([0, 2]);
+    inView = [];
+    expect([afterRedraw(), afterRedraw(), s.state.page]).toEqual([1, 1, 1]);
+    vi.useRealTimers();
+    s.searches = before;
     expect([s.viewportFilter, label.textContent, toggle.attrs['aria-pressed']]).toEqual([true, 'on', 'true']);
     g.onEmptied();
     expect([s.viewportFilter, label.textContent, toggle.attrs['aria-pressed'], toggle.classes.size]).toEqual([false, 'off', 'false', 0]);

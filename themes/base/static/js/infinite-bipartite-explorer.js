@@ -388,7 +388,8 @@
       .d3AlphaDecay(0.02)    // Slow decay keeps the layout settling gently rather than snapping
       .d3VelocityDecay(0.3)  // Moderate friction so nodes glide into place without overshooting
       // Do NOT set cooldownTime — omit entirely so the simulation runs continuously
-      // Do NOT set onEngineStop — omit entirely so the layout never freezes
+      // Do NOT fix the nodes in onEngineStop, or the layout freezes. The host
+      // page uses it to list the entities in view once they settle
       .onNodeHover(this.handleHover.bind(this))
       .onNodeClick(this.handleNodeClick.bind(this))
       // Pin a node where the user drops it so a hand-arranged layout stays put
@@ -1185,6 +1186,8 @@
       // The list finds an entity by the year its dates begin in, and by no
       // other of its years; the search index has the same one
       var from = rec.date_earliest;
+      if (from) meta.date_earliest = String(from);
+      if (rec.date_latest) meta.date_latest = String(rec.date_latest);
       var year = typeof from === 'string' ? /^(\d{4})(?:-|$)/.exec(from.trim()) : null;
       if (typeof from === 'number') meta.year = String(Math.trunc(from));
       else if (year) meta.year = String(Number(year[1]));
@@ -1254,28 +1257,6 @@
     if (newDocNodes.length > 0) this._resolveExpandability(newDocNodes);
   };
 
-  // -----------------------------------------------------------------------
-  // Visible-viewport entity codes — used by the entity explorer's
-  // "filter to graph viewport" toggle. Returns the set of entity codes
-  // whose nodes currently render inside the canvas viewport rectangle.
-  // -----------------------------------------------------------------------
-
-  InfiniteBipartiteExplorer.prototype.getVisibleEntityCodes = function () {
-    var codes = new Set();
-    var bounds = this._getViewportBounds();
-    if (!bounds) return codes;
-    this.graphNodes.forEach(function (node, id) {
-      if (node.type !== 'entity') return;
-      if (node.x === undefined || node.y === undefined) return;
-      if (node._visible === false) return;
-      if (node.x >= bounds.minX && node.x <= bounds.maxX &&
-          node.y >= bounds.minY && node.y <= bounds.maxY) {
-        codes.add(id);
-      }
-    });
-    return codes;
-  };
-
   // Returns full entity records for nodes currently inside the viewport,
   // including label, type, and linked_count, so the explorer can render
   // result cards without going through Pagefind.
@@ -1287,7 +1268,8 @@
     this.graphNodes.forEach(function (node, id) {
       if (node.type !== 'entity') return;
       if (node.x === undefined || node.y === undefined) return;
-      if (node._visible === false) return;
+      // One drawn only for a picked relation is not among the results
+      if (node._visible === false || node._matches === false) return;
       if (node.x >= bounds.minX && node.x <= bounds.maxX &&
           node.y >= bounds.minY && node.y <= bounds.maxY) {
         var meta = self.entityMeta.get(id) || {};
@@ -1295,6 +1277,10 @@
           entity_code: id,
           label: node.label || meta.label || id,
           entity_type: node.entity_type || meta.entity_type || 'person',
+          primary_function: meta.primary_function,
+          date_earliest: meta.date_earliest,
+          date_latest: meta.date_latest,
+          year: meta.year,
           linked_count: node.linked_count || meta.linked_count || 0,
           thin: !!meta.thin
         });
@@ -1836,6 +1822,7 @@
         }
 
         node._visible = visible || !!(picked && picked.people.has(node.id));
+        node._matches = visible;
       }
     });
 
